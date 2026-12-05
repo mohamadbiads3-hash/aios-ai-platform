@@ -244,7 +244,7 @@ export default function Builder() {
   const projectTitleRef = useRef('')
   const publishedUrlRef = useRef('')
   const builderTargetRef = useRef('web')
-  const pendingStartRef = useRef(null)
+  const [pendingStart, setPendingStart] = useState(null)
   const lastLiveParseRef = useRef(0)
   const previewStorageRef = useRef(null)
   if (!previewStorageRef.current) {
@@ -479,7 +479,7 @@ export default function Builder() {
       await db.upsert('projects', { title: resolvedTitle, target: resolvedTarget, messages: [], files: [], updatedAt: new Date().toISOString() }, id)
     } catch { /* persist effect will retry on first change */ }
     refreshProjects()
-    if (promptText) pendingStartRef.current = promptText
+    if (promptText) setPendingStart(promptText)
     return id
   }
 
@@ -528,13 +528,12 @@ export default function Builder() {
   // Start a build queued from the home prompt once the fresh workspace
   // has rendered with empty state (avoids stale-closure project mixing).
   useEffect(() => {
-    if (view !== 'workspace' || !loaded || planBusy) return
-    const pending = pendingStartRef.current
-    if (!pending) return
-    pendingStartRef.current = null
+    if (view !== 'workspace' || !loaded || planBusy || !pendingStart) return
+    const pending = pendingStart
+    setPendingStart(null)
     askPlan(pending, { fresh: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, loaded, activeProjectId, planBusy])
+  }, [view, loaded, activeProjectId, planBusy, pendingStart])
 
   const retrySave = () => {
     if (!savePayloadRef.current) return
@@ -1150,10 +1149,12 @@ ${research.notes}`
   const askPlan = async (typed, { fresh = false } = {}) => {
     if (settings.provider === 'local' && !settings.localModel) {
       pushToast('اختر نموذجاً محلياً أولاً', 'warn')
+      setDraft(typed)
       return
     }
     if (settings.provider !== 'local' && !settings.cloudModel) {
       pushToast('اختر نموذجاً من إعدادات النماذج أولاً', 'warn')
+      setDraft(typed)
       return
     }
     setPlanBusy(true)
