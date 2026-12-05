@@ -195,6 +195,7 @@ export default function Builder() {
   const [activeFile, setActiveFile] = useState('')
   const [log, setLog] = useState([])
   const [showLog, setShowLog] = useState(true)
+  const [showBuildSettings, setShowBuildSettings] = useState(false)
   const [fullPreview, setFullPreview] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [loadError, setLoadError] = useState('')
@@ -1740,94 +1741,34 @@ ${research.notes}`
 
   return (
     <div className="h-full flex flex-col min-h-0 gap-2 p-2 sm:p-3">
-      {/* شريط الأدوات العلوي */}
-      <div className="shrink-0 flex items-center gap-1.5 px-2 md:px-3 py-1.5 rounded-2xl border border-white/[0.07] bg-[#080C16]/80 shadow-lg shadow-black/30">
-        <button onClick={goHome} aria-label="العودة إلى مشاريعي" title="مشاريعي" className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-300 hover:bg-white/[0.06] shrink-0">
-          <Icon name="ArrowRight" size={13} />
-        </button>
-        <span className="w-6 h-6 rounded-lg bg-gradient-to-br from-emerald-400/25 to-teal-500/15 border border-emerald-300/20 flex items-center justify-center shrink-0">
-          <Icon name="LayoutTemplate" size={12} className="text-emerald-300" />
-        </span>
-        <input
-          value={projectTitle}
-          onChange={(e) => setProjectTitle(e.target.value)}
-          onBlur={saveProjectTitle}
-          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
-          aria-label="عنوان المشروع"
-          title="عنوان المشروع — يُحفظ عند الخروج من الحقل"
-          className="w-28 sm:w-44 truncate border-b border-transparent bg-transparent text-[11.5px] font-bold text-slate-100 outline-none transition hover:border-white/15 focus:border-emerald-300/40"
-        />
-        {publishedUrl && (
-          <a href={publishedUrl} target="_blank" rel="noopener noreferrer" className="chip shrink-0 border-emerald-300/30 bg-emerald-400/10 font-bold text-emerald-200" title={publishedUrl}>
-            منشور
-          </a>
-        )}
-        <span className={`chip ${busy ? 'chip-accent' : ''}`}>
-          {busy ? <><Icon name="Loader2" size={8} className="animate-spin" /> {elapsed}ث</> : `${files.length} ملف`}
-        </span>
-        {errors.length > 0 && (
-          <button onClick={() => { setTab('console'); if (!wide) setMobileView('preview') }} className="chip border-rose-400/40 bg-rose-400/10 text-rose-200">
-            <Icon name="AlertTriangle" size={8} /> {errors.length} خطأ
-          </button>
-        )}
-        <span role="status" aria-live="polite" className={`text-[9px] shrink-0 ${saveStatus === 'error' ? 'text-rose-300' : 'text-slate-500'}`}>
-          {!loaded ? 'جارٍ التحميل' : saveStatus === 'pending' ? 'بانتظار الحفظ' : saveStatus === 'saving' ? 'جارٍ الحفظ…' : saveStatus === 'error' ? 'فشل الحفظ' : 'محفوظ'}
-        </span>
-        {saveStatus === 'error' && <button onClick={retrySave} aria-label="إعادة محاولة حفظ المشروع" className="text-[9px] text-rose-200 underline underline-offset-2 shrink-0">أعد المحاولة</button>}
-        <div className="flex-1" />
-        <button onClick={() => setShowHelp(true)} aria-label="عرض اختصارات لوحة المفاتيح" className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06]" title="اختصارات">
-          <Icon name="Key" size={13} />
-        </button>
-        <button onClick={() => projectMultiFilesRef.current?.click()} aria-label="استيراد عدة ملفات مصدر" className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06]" title="استيراد ملفات مصدر نصية متعددة">
-          <Icon name="FileCode2" size={13} />
-        </button>
-        <button onClick={() => projectFilesRef.current?.click()} aria-label="استيراد مجلد مشروع" className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06]" title="استيراد مجلد ملفات مصدر نصية">
-          <Icon name="FolderOpen" size={13} />
-        </button>
-        <button onClick={() => importRef.current?.click()} aria-label="استيراد مشروع JSON" className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06]" title="استيراد مشروع">
-          <Icon name="UploadCloud" size={13} />
-        </button>
-        <input ref={importRef} aria-label="ملف JSON للمشروع" type="file" accept=".json,application/json" className="hidden" onChange={(e) => { importJson(e.target.files?.[0]); e.target.value = '' }} />
-        <input ref={projectMultiFilesRef} aria-label="ملفات مصدر وأصول ويب للمشروع" type="file" multiple accept=".html,.htm,.css,.scss,.sass,.less,.js,.mjs,.cjs,.jsx,.ts,.tsx,.json,.md,.mdx,.txt,.xml,.yml,.yaml,.vue,.svelte,.astro,.php,.py,.sql,.toml,.ini,.sh,.bat,.ps1,.go,.rs,.java,.c,.h,.cpp,.hpp,.cs,.rb,.swift,.kt,.png,.jpg,.jpeg,.gif,.webp,.avif,.svg,.ico,.mp3,.wav,.ogg,.m4a,.aac,.mp4,.webm,.mov,.glb,.gltf,.woff,.woff2,.ttf,.otf" className="hidden" onChange={(e) => { importSourceFiles(e.target.files); e.target.value = '' }} />
-        <input ref={projectFilesRef} aria-label="مجلد ملفات المشروع" type="file" multiple webkitdirectory="" accept=".html,.htm,.css,.scss,.sass,.less,.js,.mjs,.cjs,.jsx,.ts,.tsx,.json,.md,.mdx,.txt,.xml,.yml,.yaml,.vue,.svelte,.astro,.php,.py,.sql,.toml,.ini,.sh,.bat,.ps1,.go,.rs,.java,.c,.h,.cpp,.hpp,.cs,.rb,.swift,.kt,.png,.jpg,.jpeg,.gif,.webp,.avif,.svg,.ico,.mp3,.wav,.ogg,.m4a,.aac,.mp4,.webm,.mov,.glb,.gltf,.woff,.woff2,.ttf,.otf" className="hidden" onChange={(e) => { importSourceFiles(e.target.files); e.target.value = '' }} />
-        <button onClick={exportJson} aria-label="تصدير المشروع كملف JSON" className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06]" title="تصدير المشروع">
-          <Icon name="FileArchive" size={13} />
-        </button>
-        <button onClick={exportZip} aria-label="تصدير المشروع كملف ZIP" className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06]" title="تصدير ZIP">
-          <Icon name="Download" size={13} />
-        </button>
-        <button onClick={publishProject} aria-label="نشر المعاينة سحابيًا" className="p-1.5 rounded-lg text-slate-500 hover:text-cyan-300 hover:bg-cyan-400/[0.08]" title="نشر المعاينة (رابط عام)">
-          <Icon name="Globe" size={13} />
-        </button>
-        <button onClick={clearProject} aria-label="تفريغ المحادثة وملفات المشروع" className="p-1.5 rounded-lg text-slate-500 hover:text-rose-300 hover:bg-rose-500/10" title="تفريغ">
-          <Icon name="Trash2" size={13} />
-        </button>
-      </div>
-
-      <div ref={splitRef} className="flex flex-1 min-h-0 flex-col gap-2 lg:flex-row">
+      <div ref={splitRef} className="flex flex-1 min-h-0 flex-col gap-2 lg:flex-row overflow-hidden rounded-[20px] border border-white/[0.07] bg-[#05070d]/80 shadow-2xl shadow-black/50">
         {/* المحادثة */}
         <div
-          className={`${mobileView === 'chat' ? 'flex' : 'hidden'} lg:flex flex-col min-w-0 min-h-0 rounded-2xl border border-white/[0.07] bg-[#070B13]/70 overflow-hidden flex-1 lg:flex-none`}
+          className={`${mobileView === 'chat' ? 'flex' : 'hidden'} lg:flex flex-col min-w-0 min-h-0 border-l border-white/[0.06] flex-1 lg:flex-none`}
           style={wide ? { width: `${splitPct}%` } : undefined}
         >
           <div className="flex shrink-0 items-center gap-2 px-3 pt-3 pb-1">
             <button type="button" onClick={() => navigate('/settings')} aria-label="الحساب والإعدادات" title="الحساب والإعدادات" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-slate-300 transition hover:border-emerald-300/30 hover:text-emerald-200">
               <Icon name="UserCheck" size={14} />
             </button>
-            <span className="max-w-[190px] truncate rounded-full bg-emerald-400 px-3 py-1.5 text-[11px] font-extrabold text-[#052e22]" title={projectTitle}>{projectTitle || 'مشروع جديد'}</span>
+            <button type="button" onClick={() => { const next = window.prompt('اسم المشروع', projectTitle); if (next && next.trim() && next.trim() !== projectTitle) renameProject(activeProjectIdRef.current, next.trim()) }} title="إعادة تسمية المشروع" className="max-w-[190px] truncate rounded-full bg-emerald-400 px-3 py-1.5 text-[11px] font-extrabold text-[#052e22] transition hover:bg-emerald-300">{projectTitle || 'مشروع جديد'}</button>
+            <span role="status" aria-live="polite" className={`text-[9px] shrink-0 ${saveStatus === 'error' ? 'text-rose-300' : 'text-slate-600'}`}>
+              {saveStatus === 'pending' ? 'بانتظار الحفظ' : saveStatus === 'saving' ? 'جارٍ الحفظ…' : saveStatus === 'error' ? 'فشل الحفظ' : 'محفوظ'}
+            </span>
+            {saveStatus === 'error' && <button onClick={retrySave} aria-label="إعادة محاولة حفظ المشروع" className="shrink-0 text-[9px] text-rose-200 underline underline-offset-2">أعد المحاولة</button>}
             {busy && (
               <span className="ms-auto inline-flex shrink-0 items-center gap-1.5 text-[10px] font-semibold text-emerald-300">
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-300" /> جارٍ البناء
               </span>
             )}
           </div>
+          {(planBusy || busy) && (
+            <div className="mx-3 mt-1 flex shrink-0 items-center gap-2 rounded-xl border border-emerald-300/20 bg-emerald-400/[0.06] px-3 py-2">
+              <Icon name="Loader2" size={13} className="animate-spin text-emerald-300 shrink-0" />
+              <span className="text-[11px] font-semibold text-emerald-100">{planBusy ? 'يفكر…' : 'جارٍ البناء…'}</span>
+            </div>
+          )}
           <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto scroll-thin px-3 md:px-4 py-3 space-y-3">
-            {(planBusy || busy) && (
-              <div className="mb-2 flex items-center gap-2 rounded-xl border border-emerald-300/20 bg-emerald-400/[0.06] px-3 py-2">
-                <Icon name="Loader2" size={13} className="animate-spin text-emerald-300 shrink-0" />
-                <span className="text-[11px] font-semibold text-emerald-100">{planBusy ? 'يفكر…' : 'جارٍ البناء…'}</span>
-              </div>
-            )}
             {messages.length === 0 && (
               <div className="anim-fade-up">
                 <p className="text-[13px] font-bold text-white mb-1">ماذا نبني اليوم؟</p>
@@ -1944,8 +1885,9 @@ ${research.notes}`
           <BuildLogPanel showLog={showLog} busy={busy} log={log} onHide={() => setShowLog(false)} />
 
           {/* إعدادات البناء + المُدخل */}
-          <div className="shrink-0 px-3 md:px-4 pt-1.5 pb-[calc(env(safe-area-inset-bottom,0px)+10px)] border-t border-white/[0.06]">
-            <div className="flex flex-wrap items-center gap-1 mb-1.5">
+          <div className="shrink-0 px-2 pb-[calc(env(safe-area-inset-bottom,0px)+8px)]">
+            {showBuildSettings && (
+            <div className="mb-1.5 flex flex-wrap items-center gap-1 rounded-xl border border-white/[0.07] bg-white/[0.02] p-1.5">
               <select
                 value={gameMode}
                 onChange={(event) => setGameMode(event.target.value)}
@@ -1992,16 +1934,14 @@ ${research.notes}`
                 <button onClick={() => setShowLog(true)} className="chip">إظهار السجل</button>
               )}
             </div>
+            )}
 
+            <div className="rounded-2xl border border-white/[0.08] bg-[#0A0E16]/90 p-2">
             <PlanPanel planBusy={planBusy} plan={plan} onApprove={approvePlan} onRedo={redoPlan} onReject={rejectPlan} />
 
-            <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-300/25 bg-emerald-400/[0.08] px-2 py-1 text-[10px] font-bold text-emerald-200"><Icon name="Sparkles" size={11} /> إنشاء</span>
-              <button type="button" onClick={() => setShowLog((v) => !v)} aria-pressed={showLog} className="inline-flex items-center gap-1 rounded-lg border border-white/[0.08] bg-white/[0.03] px-2 py-1 text-[10px] font-semibold text-slate-300 transition hover:text-white"><Icon name="ListTree" size={11} /> السجل</button>
-              <button type="button" onClick={() => navigate('/settings')} className="inline-flex items-center gap-1 rounded-lg border border-white/[0.08] bg-white/[0.03] px-2 py-1 text-[10px] font-semibold text-slate-300 transition hover:text-white"><Icon name="Cloud" size={11} /> {settings.provider === 'local' ? 'محلي' : settings.provider === 'cloudkey' ? 'بمفتاحي' : 'سحابي'}</button>
-            </div>
+            {/* شرائح الأدوات انتقلت أسفل حقل الإدخال داخل بطاقة الإدخال */}
             <div className="flex items-end gap-1.5">
-              <div className="field rounded-2xl px-2 py-1.5 flex-1 min-w-0">
+              <div className="flex-1 min-w-0 px-1">
                 <textarea
                   aria-label="وصف التطبيق أو طلب التعديل"
                   value={draft}
@@ -2032,6 +1972,12 @@ ${research.notes}`
                 </button>
               )}
             </div>
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300/25 bg-emerald-400/[0.08] px-2.5 py-1 text-[10px] font-bold text-emerald-200"><Icon name="Sparkles" size={11} /> إنشاء</span>
+              <button type="button" onClick={() => setShowLog((v) => !v)} aria-pressed={showLog} className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[10px] font-semibold text-slate-300 transition hover:text-white"><Icon name="ListTree" size={11} /> السجل</button>
+              <button type="button" onClick={() => navigate('/settings')} className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[10px] font-semibold text-slate-300 transition hover:text-white"><Icon name="Cloud" size={11} /> {settings.provider === 'local' ? 'محلي' : settings.provider === 'cloudkey' ? 'بمفتاحي' : 'سحابي'} <Icon name="ChevronDown" size={9} /></button>
+              <button type="button" onClick={() => setShowBuildSettings((v) => !v)} aria-pressed={showBuildSettings} className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[10px] font-semibold text-slate-300 transition hover:text-white"><Icon name="Sliders" size={11} /> إعدادات البناء</button>
+            </div>
             <div className="flex items-center gap-1.5 mt-1 overflow-x-auto scroll-thin">
               {IMPROVEMENTS.slice(0, 5).map((im) => (
                 <button
@@ -2045,7 +1991,8 @@ ${research.notes}`
               ))}
               <button onClick={editLast} className="chip shrink-0"><Icon name="Pencil" size={8} /> عدّل رسالتي</button>
             </div>
-            <button onClick={() => setMobileView('preview')} className="lg:hidden w-full mt-1.5 text-[11px] text-violet-300 py-1.5 rounded-lg border border-violet-400/25 bg-violet-500/10">
+            </div>
+            <button onClick={() => setMobileView('preview')} className="lg:hidden w-full mt-1.5 text-[11px] font-bold text-emerald-200 py-1.5 rounded-lg border border-emerald-300/25 bg-emerald-400/[0.08]">
               عرض المعاينة {files.length ? `• ${files.length} ملف` : ''}{errors.length ? ` • ${errors.length} خطأ` : ''}
             </button>
           </div>
@@ -2062,45 +2009,54 @@ ${research.notes}`
         </div>
 
         {/* المعاينة والمحرر */}
-        <div className={`${mobileView === 'preview' ? 'flex' : 'hidden'} lg:flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden rounded-2xl border border-white/[0.07] bg-[#050810]/80`}>
-          <div className="shrink-0 flex items-center gap-1 px-2 md:px-3 py-1.5 border-b border-white/[0.06] overflow-x-auto scroll-thin">
-            <button onClick={() => setMobileView('chat')} className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:bg-white/[0.06] shrink-0">
+        <div className={`${mobileView === 'preview' ? 'flex' : 'hidden'} lg:flex flex-col flex-1 min-w-0 min-h-0 bg-[#050810]`}>
+          <div className="shrink-0 flex items-center gap-1.5 px-2 md:px-3 py-2 border-b border-white/[0.06] overflow-x-auto scroll-thin">
+            <button onClick={() => setMobileView('chat')} className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:bg-white/[0.06] shrink-0" aria-label="المحادثة">
               <Icon name="MessageSquare" size={14} />
             </button>
-            <div className="flex rounded-lg border border-white/10 bg-white/[0.03] p-0.5 shrink-0">
-              {[['preview', 'معاينة', 'Eye'], ['code', 'الكود', 'Code2'], ['assets', 'الأصول', 'Image'], ['history', 'النسخ', 'History'], ['notes', 'ملاحظات', 'FileText']].map(([id, label, icon]) => (
-                <button
-                  key={id}
-                  onClick={() => setTab(id)}
-                  aria-label={label}
-                  aria-pressed={tab === id}
-                  className={`flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-semibold transition-all ${tab === id ? 'bg-emerald-400/15 text-emerald-100 border border-emerald-300/25' : 'text-slate-400 hover:text-slate-200 border border-transparent'}`}
-                >
-                  <Icon name={icon} size={10} /> <span className="hidden sm:inline">{label}</span>
-                </button>
-              ))}
+            <button onClick={goHome} aria-label="العودة إلى مشاريعي" title="مشاريعي" className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-300 hover:bg-white/[0.06] shrink-0">
+              <Icon name="ArrowRight" size={13} />
+            </button>
+            <div className="flex shrink-0 items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.03] p-0.5">
+              <button onClick={() => setTab('preview')} aria-label="معاينة" aria-pressed={tab === 'preview'} className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold transition-all ${tab === 'preview' ? 'bg-white/[0.09] text-white' : 'text-slate-400 hover:text-slate-200'}`}>
+                <Icon name="Eye" size={11} /> معاينة
+              </button>
+              <button onClick={() => setTab('code')} aria-label="الملفات" aria-pressed={tab === 'code'} className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold transition-all ${tab === 'code' ? 'bg-white/[0.09] text-white' : 'text-slate-400 hover:text-slate-200'}`}>
+                <Icon name="Code2" size={11} /> الملفات
+              </button>
             </div>
-
+            <button onClick={() => setTab('assets')} aria-label="الأصول" title="الأصول" className={`rounded-lg p-1.5 shrink-0 ${tab === 'assets' ? 'bg-emerald-400/15 text-emerald-200' : 'text-slate-500 hover:text-slate-200'}`}>
+              <Icon name="Image" size={13} />
+            </button>
+            <button onClick={() => setTab('history')} aria-label="النسخ" title="النسخ السابقة" className={`rounded-lg p-1.5 shrink-0 ${tab === 'history' ? 'bg-emerald-400/15 text-emerald-200' : 'text-slate-500 hover:text-slate-200'}`}>
+              <Icon name="History" size={13} />
+            </button>
+            <button onClick={() => setTab('notes')} aria-label="ملاحظات" title="ملاحظات المشروع" className={`hidden rounded-lg p-1.5 shrink-0 sm:block ${tab === 'notes' ? 'bg-emerald-400/15 text-emerald-200' : 'text-slate-500 hover:text-slate-200'}`}>
+              <Icon name="FileText" size={13} />
+            </button>
+            <button onClick={() => setTab('console')} aria-label="وحدة التحكم والتنبيهات" title="وحدة التحكم والتنبيهات" className={`relative rounded-lg p-1.5 shrink-0 ${tab === 'console' ? 'bg-emerald-400/15 text-emerald-200' : 'text-slate-500 hover:text-slate-200'}`}>
+              <Icon name="Terminal" size={13} />
+              {(errors.length + warnings.length) > 0 && <span className="absolute -left-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-amber-400 px-0.5 text-[8px] font-extrabold text-[#3a2a00]">{errors.length + warnings.length}</span>}
+            </button>
             {busy && (
               <span className="inline-flex shrink-0 items-center gap-1.5 text-[10px] font-semibold text-amber-300">
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-300" /> جارٍ البناء…
               </span>
             )}
-            <span dir="ltr" className="hidden shrink-0 font-mono text-[9px] text-slate-600 md:inline">files · {files.length}</span>
 
             {tab === 'preview' && (
               <>
-                <div className="flex rounded-lg border border-white/10 bg-white/[0.03] p-0.5 shrink-0">
+                <div className="flex shrink-0 items-center gap-0.5 rounded-lg border border-white/[0.08] bg-white/[0.02] p-0.5">
                   {DEVICES.map((d) => (
                     <button
                       key={d.id}
                       onClick={() => setDevice(d.id)}
                       aria-label={`عرض المعاينة بحجم ${d.label}`}
                       aria-pressed={device === d.id}
-                      className={`p-1 rounded-md transition-all ${device === d.id ? 'bg-emerald-400/15 text-emerald-200' : 'text-slate-400 hover:text-slate-200'}`}
+                      className={`rounded-md p-1 transition-all ${device === d.id ? 'bg-white/[0.09] text-white' : 'text-slate-400 hover:text-slate-200'}`}
                       title={d.label}
                     >
-                      <Icon name={d.icon} size={10} />
+                      <Icon name={d.icon} size={11} />
                     </button>
                   ))}
                 </div>
@@ -2109,43 +2065,72 @@ ${research.notes}`
                     <Icon name="Repeat" size={9} /> {orientation === 'portrait' ? 'عمودي' : 'أفقي'}
                   </button>
                 )}
-                <div className="flex items-center gap-1 shrink-0">
+                <div className="flex shrink-0 items-center gap-1">
                   <button onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.1).toFixed(2)))} aria-label="تصغير المعاينة" className="p-1 rounded text-slate-500 hover:text-slate-200"><Icon name="Minimize2" size={10} /></button>
-                  <span aria-label={`تكبير المعاينة ${Math.round(zoom * 100)} بالمئة`} className="text-[9px] text-slate-500 font-mono w-7 text-center">{Math.round(zoom * 100)}%</span>
+                  <span aria-label={`تكبير المعاينة ${Math.round(zoom * 100)} بالمئة`} className="w-7 text-center font-mono text-[9px] text-slate-500">{Math.round(zoom * 100)}%</span>
                   <button onClick={() => setZoom((z) => Math.min(1.5, +(z + 0.1).toFixed(2)))} aria-label="تكبير المعاينة" className="p-1 rounded text-slate-500 hover:text-slate-200"><Icon name="Plus" size={10} /></button>
                 </div>
               </>
             )}
 
             <div className="flex-1" />
-            <span className={`text-[9px] px-1.5 py-0.5 rounded-md shrink-0 ${html ? 'text-emerald-300 bg-emerald-400/10' : 'text-slate-500 bg-white/[0.04]'}`}>
-              {html ? `${files.length} ملف · ${kb(html.length)}` : 'فارغ'}
-            </span>
-            {(warnings.length > 0 || boundaryWarnings.length > 0) && (
-              <button onClick={() => setTab('console')} aria-label="عرض تنبيهات التحقق وحدود المعاينة" className="shrink-0 text-[9px] px-1.5 py-0.5 rounded-md text-amber-300 bg-amber-400/10">
-                {warnings.length + boundaryWarnings.length} تنبيه
-              </button>
+            {publishedUrl && (
+              <a href={publishedUrl} target="_blank" rel="noopener noreferrer" className="chip shrink-0 border-emerald-300/30 bg-emerald-400/10 font-bold text-emerald-200" title={publishedUrl}>
+                منشور
+              </a>
             )}
-            <button onClick={() => setPreviewKey((k) => k + 1)} aria-label="إعادة تحميل المعاينة" className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-white/[0.06] shrink-0" title="إعادة تحميل المعاينة">
+            <span dir="ltr" className="hidden shrink-0 font-mono text-[9px] text-slate-600 md:inline">files · {files.length}</span>
+            <span role="status" aria-live="polite" className={`hidden shrink-0 text-[9px] sm:inline ${saveStatus === 'error' ? 'text-rose-300' : 'text-slate-600'}`}>
+              {saveStatus === 'pending' ? 'بانتظار الحفظ' : saveStatus === 'saving' ? 'جارٍ الحفظ…' : saveStatus === 'error' ? 'فشل الحفظ' : 'محفوظ'}
+            </span>
+            {saveStatus === 'error' && <button onClick={retrySave} aria-label="إعادة محاولة حفظ المشروع" className="shrink-0 text-[9px] text-rose-200 underline underline-offset-2">أعد المحاولة</button>}
+            <button onClick={() => setShowHelp(true)} aria-label="عرض اختصارات لوحة المفاتيح" title="اختصارات" className="hidden p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06] shrink-0 md:block">
+              <Icon name="Key" size={13} />
+            </button>
+            <button onClick={() => projectMultiFilesRef.current?.click()} aria-label="استيراد عدة ملفات مصدر" title="استيراد ملفات مصدر نصية متعددة" className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06] shrink-0">
+              <Icon name="FileCode2" size={13} />
+            </button>
+            <button onClick={() => projectFilesRef.current?.click()} aria-label="استيراد مجلد مشروع" title="استيراد مجلد ملفات مصدر نصية" className="hidden p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06] shrink-0 md:block">
+              <Icon name="FolderOpen" size={13} />
+            </button>
+            <button onClick={() => importRef.current?.click()} aria-label="استيراد مشروع JSON" title="استيراد مشروع" className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06] shrink-0">
+              <Icon name="UploadCloud" size={13} />
+            </button>
+            <button onClick={exportJson} aria-label="تصدير المشروع كملف JSON" title="تصدير JSON" className="hidden p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06] shrink-0 md:block">
+              <Icon name="FileArchive" size={13} />
+            </button>
+            <button onClick={exportZip} aria-label="تصدير المشروع كملف ZIP" title="تصدير ZIP" className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-300 hover:bg-emerald-400/[0.08] shrink-0">
+              <Icon name="Download" size={13} />
+            </button>
+            <button onClick={publishProject} aria-label="نشر المعاينة سحابيًا" title="نشر المعاينة (رابط عام)" className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-300 hover:bg-emerald-400/[0.08] shrink-0">
+              <Icon name="Globe" size={13} />
+            </button>
+            <button onClick={() => setPreviewKey((k) => k + 1)} aria-label="إعادة تحميل المعاينة" title="إعادة تحميل المعاينة" className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-white/[0.06] shrink-0">
               <Icon name="RefreshCw" size={13} />
             </button>
             {tab === 'preview' && html && (
-              <button onClick={() => setFullPreview(true)} aria-label="فتح المعاينة بملء الشاشة" className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-white/[0.06] shrink-0" title="ملء الشاشة">
+              <button onClick={() => setFullPreview(true)} aria-label="فتح المعاينة بملء الشاشة" title="ملء الشاشة" className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-white/[0.06] shrink-0">
                 <Icon name="Maximize2" size={13} />
               </button>
             )}
-            <button onClick={copyProject} className="hidden sm:block p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-white/[0.06] shrink-0" title="نسخ كود المشروع">
+            <button onClick={copyProject} className="hidden p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-white/[0.06] shrink-0 sm:block" title="نسخ كود المشروع">
               <Icon name="Copy" size={13} />
             </button>
-            <button onClick={downloadAll} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-white/[0.06] shrink-0" title="تحميل كل الملفات">
+            <button onClick={downloadAll} className="hidden p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-white/[0.06] shrink-0 md:block" title="تحميل كل الملفات">
               <Icon name="Download" size={13} />
             </button>
-            <button onClick={downloadMerged} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-white/[0.06] shrink-0" title="تحميل كملف واحد">
+            <button onClick={downloadMerged} className="hidden p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-white/[0.06] shrink-0 lg:block" title="تحميل كملف واحد">
               <Icon name="FileArchive" size={13} />
             </button>
-            <button onClick={openWindow} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-white/[0.06] shrink-0" title="فتح في نافذة مستقلة">
+            <button onClick={openWindow} className="hidden p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-white/[0.06] shrink-0 md:block" title="فتح في نافذة مستقلة">
               <Icon name="ExternalLink" size={13} />
             </button>
+            <button onClick={clearProject} aria-label="تفريغ المحادثة وملفات المشروع" title="تفريغ" className="p-1.5 rounded-lg text-slate-500 hover:text-rose-300 hover:bg-rose-500/10 shrink-0">
+              <Icon name="Trash2" size={13} />
+            </button>
+            <input ref={importRef} aria-label="ملف JSON للمشروع" type="file" accept=".json,application/json" className="hidden" onChange={(e) => { importJson(e.target.files?.[0]); e.target.value = '' }} />
+            <input ref={projectMultiFilesRef} aria-label="ملفات مصدر وأصول ويب للمشروع" type="file" multiple accept=".html,.htm,.css,.scss,.sass,.less,.js,.mjs,.cjs,.jsx,.ts,.tsx,.json,.md,.mdx,.txt,.xml,.yml,.yaml,.vue,.svelte,.astro,.php,.py,.sql,.toml,.ini,.sh,.bat,.ps1,.go,.rs,.java,.c,.h,.cpp,.hpp,.cs,.rb,.swift,.kt,.png,.jpg,.jpeg,.gif,.webp,.avif,.svg,.ico,.mp3,.wav,.ogg,.m4a,.aac,.mp4,.webm,.mov,.glb,.gltf,.woff,.woff2,.ttf,.otf" className="hidden" onChange={(e) => { importSourceFiles(e.target.files); e.target.value = '' }} />
+            <input ref={projectFilesRef} aria-label="مجلد ملفات المشروع" type="file" multiple webkitdirectory="" accept=".html,.htm,.css,.scss,.sass,.less,.js,.mjs,.cjs,.jsx,.ts,.tsx,.json,.md,.mdx,.txt,.xml,.yml,.yaml,.vue,.svelte,.astro,.php,.py,.sql,.toml,.ini,.sh,.bat,.ps1,.go,.rs,.java,.c,.h,.cpp,.hpp,.cs,.rb,.swift,.kt,.png,.jpg,.jpeg,.gif,.webp,.avif,.svg,.ico,.mp3,.wav,.ogg,.m4a,.aac,.mp4,.webm,.mov,.glb,.gltf,.woff,.woff2,.ttf,.otf" className="hidden" onChange={(e) => { importSourceFiles(e.target.files); e.target.value = '' }} />
           </div>
 
           {tab === 'code' && (
@@ -2427,6 +2412,7 @@ ${research.notes}`
             <div className="flex-1 min-h-0 overflow-y-auto scroll-thin p-3">
               <h3 className="text-[11.5px] font-bold text-slate-100 mb-2 flex items-center gap-1.5">
                 <Icon name="AlertTriangle" size={12} className="text-amber-300" /> أخطاء وتنبيهات المعاينة
+                <span dir="ltr" className="ms-auto font-mono text-[9.5px] font-normal text-slate-500">&lt;_ وحدة التحكم</span>
                 {errors.length > 0 && <button type="button" onClick={fixPreviewErrors} disabled={busy} className="ms-auto rounded-md bg-rose-500/15 px-2 py-1 text-[9px] font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-50">إصلاح الأخطاء الملتقطة</button>}
                 {consoleLines.length > 0 && (
                   <button onClick={() => setConsoleLines([])} className="text-[9.5px] text-slate-500 hover:text-slate-300">تفريغ</button>
