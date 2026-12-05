@@ -465,9 +465,13 @@ async function doOp(body) {
     const title = String(body.title || body.app || '').trim()
     if (!title) return { ok: false, op: op, error: 'حدّد عنوان النافذة أو اسمها' }
     if (WIN) {
+      const stripped = title.replace(/^\*/, '')
       const out = await psScript([
         '$w = New-Object -ComObject WScript.Shell',
-        'if ($w.AppActivate(' + psq(title) + ')) { "ok" } else { throw "لم أجد نافذة بهذا العنوان" }'
+        '$cands = @(' + psq(title) + ', ' + psq(stripped) + ')',
+        '$done = $false',
+        'foreach ($c in $cands) { if ($w.AppActivate($c)) { $done = $true; break } }',
+        'if ($done) { "ok" } else { throw "لم أجد نافذة بهذا العنوان" }'
       ])
       if (out.code !== 0) return { ok: false, op: op, error: out.err || 'لم أجد النافذة' }
       return r({ focused: title })

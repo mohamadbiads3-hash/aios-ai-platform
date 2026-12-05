@@ -71,6 +71,15 @@ export default function Chat({ capabilityId, setCapabilityId }) {
   const [findQuery, setFindQuery] = useState('')
   const [findIdx, setFindIdx] = useState(0)
   const [showTemplates, setShowTemplates] = useState(false)
+  const [msgFilter, setMsgFilter] = useState('all')
+  const [selectMode, setSelectMode] = useState(false)
+  const [selectedIds, setSelectedIds] = useState(() => new Set())
+  const [quickPrompts, setQuickPrompts] = useState(() => { try { return JSON.parse(localStorage.getItem('aios_chat_quick_prompts') || '[]') } catch { return [] } })
+  const [improving, setImproving] = useState(false)
+  const [rewriting, setRewriting] = useState(false)
+  const draftRef = useRef('')
+  const busyRef = useRef(false)
+  const prevConvRef = useRef(activeId)
 
   const skipSync = useRef(null)
   const scrollRef = useRef(null)
@@ -128,6 +137,150 @@ export default function Chat({ capabilityId, setCapabilityId }) {
     await saveTextFile(lines.join('\n'), name, 'text/markdown;charset=utf-8')
     pushToast('نُزّلت المحادثة كاملة كملف Markdown', 'ok')
   }
+
+  /* مزود النموذج الحالي لمهام جانبية خفيفة (تحسين صياغة/عناوين/إعادة صياغة) */
+  const callCurrentModel = async (system, userText) => {
+    if (settings.provider === 'local') {
+      if (!settings.localModel) throw new Error('اختر نموذجًا محليًا أولًا')
+      return await ollamaChat({ model: settings.localModel, messages: [{ role: 'system', content: system }, { role: 'user', content: userText }], temperature: 0.4, numCtx: Math.max(settings.numCtx || 8192, 8192) })
+    }
+    if (settings.provider === 'cloudkey') {
+      if (!settings.cloudModel) throw new Error('اختر نموذج المزود أولًا من الإعدادات')
+      return await keyedCloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system, messages: [{ role: 'user', content: userText }] })
+    }
+    if (!settings.cloudModel) throw new Error('اختر نموذج Manus أولًا من الإعدادات')
+    return await cloudChat({ model: settings.cloudModel, system, messages: [{ role: 'user', content: userText }], profile: settings.cloudProfile })
+  }
+
+  useEffect(() => { draftRef.current = draft }, [draft])
+  useEffect(() => { busyRef.current = busy }, [busy])
+
+  /* مسودة منفصلة محفوظة لكل محادثة */
+  useEffect(() => {
+    const prev = prevConvRef.current
+    if (prev === activeId) return
+    try {
+      const map = JSON.parse(localStorage.getItem('aios_chat_drafts') || '{}')
+      if (prev) { if (draftRef.current) map[prev] = draftRef.current; else delete map[prev] }
+      localStorage.setItem('aios_chat_drafts', JSON.stringify(map))
+      setDraft(map[activeId] || '')
+    } catch { setDraft('') }
+    prevConvRef.current = activeId
+  }, [activeId])
+
+  /* إرسال مجدول: يُحفظ في المتصفح ويُرسل تلقائيًا عند حلول وقته والمحادثة مفتوحة */
+  const loadSched = () => { try { return JSON.parse(localStorage.getItem('aios_scheduled_sends') || '[]') } catch { return [] } }
+  const saveSched = (list) => { try { localStorage.setItem('aios_scheduled_sends', JSON.stringify(list)) } catch { /* ignore */ } }
+  const scheduleCurrentDraft = () => {
+    const text = draft.trim()
+    if (!text) { pushToast('اكتب الرسالة أولًا ثم جدولها', 'warn'); return }
+    const minsInput = window.prompt('إرسال الرسالة بعد كم دقيقة؟ (1 – 1440)', '30')
+    if (minsInput == null) return
+    const mins = Math.round(Number(minsInput))
+    if (!Number.isFinite(mins) || mins < 1 || mins > 1440) { pushToast('عدد دقائق غير صالح', 'warn'); return }
+    saveSched([...loadSched(), { id: uid(), convId: activeId, text, at: Date.now() + mins * 60000 }])
+    setDraft('')
+    pushToast(`ستُرسل رسالتك بعد ${mins} دقيقة في هذه المحادثة — أبقِ المنصة مفتوحة`, 'ok')
+  }
+  useEffect(() => {
+    const tick = () => {
+      const now = Date.now()
+      const list = loadSched()
+      if (!list.length) return
+      const due = list.filter((e) => e.at <= now)
+      if (!due.length) return
+      const remain = list.filter((e) => e.at > now)
+      const ready = due.filter((e) => e.convId === convIdRef.current && !busyRef.current)
+      const hold = due.filter((e) => !(e.convId === convIdRef.current && !busyRef.current))
+      saveSched([...remain, ...hold])
+      for (const e of ready) { send(e.text); pushToast('أُرسلت رسالتك المجدولة الآن', 'ok') }
+    }
+    const t = setInterval(tick, 15000)
+    tick()
+    return () => clearInterval(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const improveDraft = async () => {
+    const text = draft.trim()
+    if (!text || improving) return
+    setImproving(true)
+    try {
+      const out = await callCurrentModel('أنت محرر لغوي. أعد صياغة رسالة المستخدم بوضوح واحترافية مع الحفاظ على كل المعلومات والنية، وأعد النص المحسّن فقط دون أي مقدمات أو شرح.', text)
+      const cleaned = String(out || '').trim()
+      if (cleaned) { setDraft(cleaned.slice(0, 12000)); pushToast('حُسّنت صياغة مسودتك — راجعها قبل الإرسال', 'ok') }
+    } catch (err) { pushToast(err?.message || 'تعذّر تحسين الصياغة', 'warn') } finally { setImproving(false) }
+  }
+
+  const rewriteStyle = async (m, styleLabel, instruction) => {
+    if (rewriting || busy) return
+    setRewriting(true)
+    try {
+      const out = await callCurrentModel(`أنت محرر. ${instruction} حافظ على كل المعلومات المهمة، وأعد الرد الجديد فقط.`, String(m.content || '').slice(0, 8000))
+      const cleaned = String(out || '').trim()
+      if (!cleaned) throw new Error('أعاد النموذج ردًا فارغًا')
+      const msg = { id: uid(), role: 'assistant', content: cleaned, model: settings.provider === 'local' ? (settings.localModel || 'local') : 'cloud', ms: 0 }
+      const next = [...messagesRef.current, msg]
+      messagesRef.current = next
+      setMessages(next)
+      updateConversation(activeId, { messages: next })
+      pushToast(`أُعيدت صياغة الرد: ${styleLabel}`, 'ok')
+    } catch (err) { pushToast(err?.message || 'تعذّرت إعادة الصياغة', 'warn') } finally { setRewriting(false) }
+  }
+
+  const aiTitle = async () => {
+    if (!messages.length) { pushToast('لا رسائل بعد لتسميتها', 'warn'); return }
+    try {
+      const sample = messages.slice(0, 6).map((m) => `${m.role === 'user' ? 'المستخدم' : 'المساعد'}: ${String(m.content || '').slice(0, 300)}`).join('\n')
+      const out = await callCurrentModel('ولّد عنوانًا قصيرًا (3-6 كلمات) لهذه المحادثة بالعربية. أعد العنوان فقط دون علامات اقتباس أو نقطة في النهاية.', sample)
+      const title = String(out || '').trim().replace(/^["«]|["».]$/g, '').slice(0, 60)
+      if (title) { updateConversation(activeId, { title }); pushToast(`العنوان الجديد: ${title}`, 'ok') }
+    } catch (err) { pushToast(err?.message || 'تعذّر توليد العنوان', 'warn') }
+  }
+
+  const exportSelectedMD = async () => {
+    const sel = messages.filter((m) => selectedIds.has(m.id))
+    if (!sel.length) return
+    const title = conv?.title || 'محادثة'
+    const lines = [`# مقتطف من محادثة: ${title}`, `تُصدير بتاريخ: ${new Date().toLocaleString('ar-EG-u-nu-latn')}`, '']
+    for (const m of sel) lines.push(`## ${m.role === 'user' ? 'أنت' : 'المساعد'}${m.model ? ` (${m.model})` : ''}`, '', String(m.content || ''), '')
+    await saveTextFile(lines.join('\n'), `selected-${Date.now()}.md`, 'text/markdown;charset=utf-8')
+    pushToast(`نُزّل ${sel.length} رسالة محددة كملف Markdown`, 'ok')
+  }
+
+  const addQuickPrompt = () => {
+    const label = window.prompt('اسم الاختصار (يظهر على الزر):')
+    if (!label) return
+    const text = window.prompt('نص الرسالة التي ستُملأ في حقل الكتابة عند الضغط على الزر:')
+    if (!text) return
+    const next = [...quickPrompts, { label: label.trim().slice(0, 30), text: text.trim().slice(0, 2000) }].slice(-12)
+    setQuickPrompts(next)
+    try { localStorage.setItem('aios_chat_quick_prompts', JSON.stringify(next)) } catch { /* ignore */ }
+    pushToast('أُضيف الاختصار إلى أزرارك السريعة', 'ok')
+  }
+
+  const historySuggestions = useMemo(() => {
+    const seen = new Set()
+    const out = []
+    for (const c of conversations) {
+      if (c.id === activeId) continue
+      for (const m of c.messages || []) {
+        if (m.role !== 'user') continue
+        const t = String(m.content || '').trim().replace(/\s+/g, ' ')
+        if (t.length < 8 || seen.has(t)) continue
+        seen.add(t)
+        out.push(t.slice(0, 70))
+        if (out.length >= 5) return out
+      }
+    }
+    return out
+  }, [conversations, activeId])
+
+  const convStats = useMemo(() => {
+    const u = messages.filter((m) => m.role === 'user').length
+    const chars = messages.reduce((s, m) => s + String(m.content || '').length, 0)
+    return { u, a: messages.length - u, tokens: Math.round(chars / 4) }
+  }, [messages])
 
   useEffect(() => { convIdRef.current = activeId }, [activeId])
   useEffect(() => { messagesRef.current = messages }, [messages])
@@ -897,7 +1050,18 @@ export default function Chat({ capabilityId, setCapabilityId }) {
         ) : (
           <div className="max-w-3xl mx-auto px-3 md:px-6 py-4 space-y-4">
             {messages.map((m, mi) => (
-              <div key={m.id} data-msg={m.id} className={`anim-fade-up ${findMatches[findIdx] === mi ? 'rounded-2xl ring-2 ring-amber-300/70 ring-offset-2 ring-offset-[#070A12]' : ''}`}>
+              <div key={m.id} data-msg={m.id} className={`anim-fade-up ${msgFilter !== 'all' && m.role !== msgFilter ? 'hidden' : ''} ${findMatches[findIdx] === mi ? 'rounded-2xl ring-2 ring-amber-300/70 ring-offset-2 ring-offset-[#070A12]' : ''} ${selectMode ? 'relative' : ''}`}>
+                {selectMode && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedIds((prev) => { const next = new Set(prev); if (next.has(m.id)) next.delete(m.id); else next.add(m.id); return next })}
+                    aria-pressed={selectedIds.has(m.id)}
+                    aria-label={selectedIds.has(m.id) ? 'إلغاء تحديد الرسالة' : 'تحديد الرسالة للتصدير'}
+                    className={`absolute -top-1.5 start-1 z-10 flex h-6 w-6 items-center justify-center rounded-full border text-[11px] font-black ${selectedIds.has(m.id) ? 'bg-amber-400 border-amber-300 text-[#451a03]' : 'bg-[#0B101E] border-white/25 text-slate-400'}`}
+                  >
+                    {selectedIds.has(m.id) ? '✓' : ''}
+                  </button>
+                )}
                 {m.role === 'user' ? (
                   <div className="flex justify-start">
                     <div className="max-w-[88%] rounded-2xl rounded-tr-md bg-indigo-500/[0.14] border border-indigo-400/20 px-3.5 py-2.5">
@@ -1124,6 +1288,14 @@ export default function Chat({ capabilityId, setCapabilityId }) {
                             {m.ms ? ` · ${(m.ms / 1000).toFixed(1)}s` : ''}
                             {m.content ? ` · ~${Math.round(m.content.length / 4)}t` : ''}
                           </span>
+                          {m.role === 'assistant' && m.content && messages.filter((x) => x.role === 'assistant').at(-1)?.id === m.id && (
+                            <span className="flex items-center gap-1">
+                              <span className="text-[9px] text-slate-600">أعد الصياغة:</span>
+                              <button type="button" disabled={rewriting || busy} onClick={() => rewriteStyle(m, 'أقصر', 'اختصر الرد التالي إلى أهم النقاط في نصف طوله تقريبًا مع الحفاظ على كل المعلومات المهمة.')} className="rounded-full border border-white/10 px-2 py-0.5 text-[9.5px] font-bold text-slate-300 hover:bg-white/[0.06] disabled:opacity-40">أقصر</button>
+                              <button type="button" disabled={rewriting || busy} onClick={() => rewriteStyle(m, 'رسمي', 'أعد صياغة الرد التالي بأسلوب رسمي مهني واضح دون تغيير مضمونه.')} className="rounded-full border border-white/10 px-2 py-0.5 text-[9.5px] font-bold text-slate-300 hover:bg-white/[0.06] disabled:opacity-40">رسمي</button>
+                              <button type="button" disabled={rewriting || busy} onClick={() => rewriteStyle(m, 'بمثال عملي', 'أضف مثالًا عمليًا واحدًا واضحًا يشرح فكرة الرد، ثم أعد الرد كاملًا مع المثال مدمجًا.')} className="rounded-full border border-white/10 px-2 py-0.5 text-[9.5px] font-bold text-slate-300 hover:bg-white/[0.06] disabled:opacity-40">بمثال</button>
+                            </span>
+                          )}
                         </div>
                       )}
 
@@ -1171,6 +1343,34 @@ export default function Chat({ capabilityId, setCapabilityId }) {
           </div>
         )}
       </div>
+
+      {!!messages.length && (
+        <div className="shrink-0 px-3 md:px-5 pt-2">
+          <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-1.5">
+            <div className="flex items-center gap-1" role="group" aria-label="تصفية الرسائل المعروضة">
+              {[['all', 'الكل'], ['user', 'أنا'], ['assistant', 'المساعد']].map(([id, label]) => (
+                <button key={id} type="button" onClick={() => setMsgFilter(id)} aria-pressed={msgFilter === id} className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${msgFilter === id ? 'bg-indigo-400 text-[#1e1b4b]' : 'border border-white/10 text-slate-400 hover:text-slate-100'}`}>{label}</button>
+              ))}
+            </div>
+            <span className="text-[9.5px] text-slate-500">{convStats.u} منك · {convStats.a} رد · ~{convStats.tokens.toLocaleString('en-US')} رمز تقديري</span>
+            <span className="ms-auto flex items-center gap-1.5">
+              <button type="button" onClick={() => { setSelectMode((v) => !v); setSelectedIds(new Set()) }} aria-pressed={selectMode} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold ${selectMode ? 'bg-amber-400 text-[#451a03]' : 'border border-white/10 text-slate-300 hover:bg-white/[0.06]'}`}>
+                <Icon name="CheckSquare" size={10} /> تحديد رسائل
+              </button>
+              <button type="button" onClick={aiTitle} className="inline-flex items-center gap-1 rounded-full border border-white/10 px-2.5 py-1 text-[10px] font-bold text-slate-300 hover:bg-white/[0.06]">
+                <Icon name="Sparkles" size={10} /> سمِّ المحادثة بالذكاء
+              </button>
+            </span>
+          </div>
+          {selectMode && (
+            <div className="mx-auto mt-1.5 flex max-w-3xl items-center gap-1.5 rounded-xl border border-amber-300/25 bg-amber-400/[0.06] px-2.5 py-1.5">
+              <span className="text-[10.5px] font-bold text-amber-100">{selectedIds.size} رسالة محددة</span>
+              <button type="button" disabled={!selectedIds.size} onClick={exportSelectedMD} className="rounded-lg bg-amber-400 px-2.5 py-1 text-[10.5px] font-extrabold text-[#451a03] disabled:opacity-40 inline-flex items-center gap-1"><Icon name="Download" size={10} /> تصدير المحدد Markdown</button>
+              <button type="button" onClick={() => { setSelectMode(false); setSelectedIds(new Set()) }} className="ms-auto text-[10.5px] font-bold text-slate-300 hover:text-white">إلغاء التحديد</button>
+            </div>
+          )}
+        </div>
+      )}
 
       {findOpen && (
         <div className="shrink-0 px-3 md:px-5 pt-2" role="search">
@@ -1313,6 +1513,23 @@ export default function Chat({ capabilityId, setCapabilityId }) {
               <Icon name="FileText" size={17} />
             </button>
             <button
+              onClick={scheduleCurrentDraft}
+              className="p-2 rounded-xl text-slate-400 hover:text-slate-200 hover:bg-white/[0.06] transition-colors shrink-0"
+              title="جدولة إرسال المسودة بعد دقائق (تبقى المحادثة مفتوحة)"
+              aria-label="جدولة إرسال الرسالة"
+            >
+              <Icon name="Clock" size={17} />
+            </button>
+            <button
+              onClick={improveDraft}
+              disabled={improving || !draft.trim()}
+              className="p-2 rounded-xl text-slate-400 hover:text-slate-200 hover:bg-white/[0.06] transition-colors shrink-0 disabled:opacity-40"
+              title="حسّن صياغة المسودة بالنموذج الحالي"
+              aria-label="تحسين صياغة المسودة"
+            >
+              <Icon name={improving ? 'Loader2' : 'Wand2'} size={17} className={improving ? 'animate-spin' : ''} />
+            </button>
+            <button
               onClick={() => send('لخّص محادثتنا حتى الآن: ما تم إنجازه، القرارات المهمة، وما هو قادم')}
               disabled={busy || !messages.length}
               className="p-2 rounded-xl text-slate-400 hover:text-slate-200 hover:bg-white/[0.06] transition-colors shrink-0 disabled:opacity-40"
@@ -1378,6 +1595,23 @@ export default function Chat({ capabilityId, setCapabilityId }) {
               </button>
             )}
           </div>
+
+          {(quickPrompts.length > 0 || historySuggestions.length > 0) && (
+            <div className="flex flex-wrap items-center gap-1.5 mt-1.5 px-1">
+              {quickPrompts.map((p, i) => (
+                <span key={i} className="inline-flex items-center gap-0.5 rounded-full border border-violet-300/25 bg-violet-400/[0.08] ps-2.5 pe-1 py-0.5">
+                  <button type="button" onClick={() => setDraft(p.text)} className="text-[10px] font-bold text-violet-100" title={p.text}>{p.label}</button>
+                  <button type="button" onClick={() => { const next = quickPrompts.filter((_, j) => j !== i); setQuickPrompts(next); try { localStorage.setItem('aios_chat_quick_prompts', JSON.stringify(next)) } catch { /* ignore */ } }} aria-label={`حذف الاختصار ${p.label}`} className="p-0.5 text-slate-500 hover:text-rose-300"><Icon name="X" size={9} /></button>
+                </span>
+              ))}
+              {historySuggestions.slice(0, quickPrompts.length ? 2 : 5).map((t) => (
+                <button key={t} type="button" onClick={() => setDraft(t)} title={t} className="max-w-[220px] truncate rounded-full border border-white/[0.09] bg-white/[0.03] px-2.5 py-0.5 text-[10px] font-semibold text-slate-300 hover:border-indigo-300/30">{t}</button>
+              ))}
+              <button type="button" onClick={addQuickPrompt} className="inline-flex items-center gap-0.5 rounded-full border border-dashed border-white/20 px-2 py-0.5 text-[10px] font-bold text-slate-400 hover:text-slate-100" title="أضف زر اختصار خاص بك">
+                <Icon name="Plus" size={10} /> اختصاري
+              </button>
+            </div>
+          )}
 
           <div className="flex items-center justify-between mt-1.5 px-1 gap-2">
             <span className="text-[9.5px] text-slate-600 truncate">

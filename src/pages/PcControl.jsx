@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import ControlDeck from '../components/ControlDeck'
 import QuickConnect from '../components/QuickConnect'
 import Icon from '../components/Icon'
@@ -26,6 +26,18 @@ export default function PcControl() {
   const [clipHistory, setClipHistory] = useState(() => { try { return JSON.parse(localStorage.getItem('aios_clip_history') || '[]') } catch { return [] } })
   const [schedTime, setSchedTime] = useState('22:00')
   const [schedAction, setSchedAction] = useState('lock')
+  // التحكم المرئي بالشاشة والفأرة
+  const [viewShot, setViewShot] = useState('')
+  const [shotGallery, setShotGallery] = useState([])
+  const [screenSize, setScreenSize] = useState(null)
+  const [clickMode, setClickMode] = useState('single')
+  const [dragStart, setDragStart] = useState(null)
+  const [hoverPoint, setHoverPoint] = useState(null)
+  const [liveView, setLiveView] = useState(false)
+  const [winList, setWinList] = useState([])
+  const [mouseXY, setMouseXY] = useState({ x: '', y: '' })
+  const [typeText, setTypeText] = useState('')
+  const [a11y, setA11y] = useState(null)
 
   const pushClipHistory = (text) => {
     if (!String(text || '').trim()) return
@@ -183,6 +195,121 @@ export default function PcControl() {
     lines.push(freed ? '   حُرّر النموذج من الذاكرة — الجهاز عاد كما كان قبل الاختبار.' : '   تعذّر تأكيد التحرير الفوري؛ سيُفرغ Ollama النموذج بعد مهلة keep_alive.')
     lines.push('تم: النموذج الأنسب لجهازك مطبق الآن في المحادثة والإعدادات بسياق آمن.')
     return lines.join('\n')
+  }
+
+  /* ── التحكم المرئي: لقطة شاشة تفاعلية (نقر/سحب/تمرير على الصورة نفسها) ── */
+  const refreshScreenInfo = async () => {
+    const r = await pcDo({ op: 'screen.info' })
+    if (r.screen?.width) setScreenSize({ w: r.screen.width, h: r.screen.height })
+    return r.screen
+  }
+  const captureView = async () => {
+    const r = await pcDo({ op: 'shot.capture' })
+    if (r.dataUrl) {
+      setViewShot(r.dataUrl)
+      if (!screenSize) await refreshScreenInfo().catch(() => {})
+      return 'التُقطت الشاشة — انقر أي نقطة في الصورة لتنفيذ نمط النقر المختار عليها'
+    }
+    throw new Error(r.note || 'تعذّرت اللقطة (قد تكون الصورة أكبر من حد العرض)')
+  }
+  const burstCapture = async () => {
+    const shots = []
+    for (let i = 0; i < 5; i += 1) {
+      const r = await pcDo({ op: 'shot.capture' }).catch(() => null)
+      if (r?.dataUrl) shots.push(r.dataUrl)
+      await new Promise((res) => setTimeout(res, 700))
+    }
+    if (!shots.length) throw new Error('تعذّرت اللقطات المتسلسلة')
+    setShotGallery((prev) => [...shots, ...prev].slice(0, 15))
+    setViewShot(shots[shots.length - 1])
+    return `التُقطت ${shots.length} لقطات متسلسلة — في المعرض أسفل الصورة`
+  }
+  const pointFromEvent = (e) => {
+    const rect = e.currentTarget.getBoundingClientRect()
+    const relX = (e.clientX - rect.left) / rect.width
+    const relY = (e.clientY - rect.top) / rect.height
+    const w = screenSize?.w || e.currentTarget.naturalWidth || 1920
+    const h = screenSize?.h || e.currentTarget.naturalHeight || 1080
+    return { x: Math.max(0, Math.round(relX * w)), y: Math.max(0, Math.round(relY * h)) }
+  }
+  const onShotClick = async (e) => {
+    if (!online || busyAction) return
+    const pt = pointFromEvent(e)
+    if (clickMode === 'drag') {
+      if (!dragStart) {
+        setDragStart(pt)
+        pushToast(`نقطة بداية السحب: (${pt.x}, ${pt.y}) — انقر نقطة النهاية الآن`, 'info')
+        return
+      }
+      const from = dragStart
+      setDragStart(null)
+      await runAction('سحب مرئي على الشاشة', async () => {
+        await pcDo({ op: 'mouse.drag', x1: from.x, y1: from.y, x2: pt.x, y2: pt.y })
+        return `سُحب من (${from.x}, ${from.y}) إلى (${pt.x}, ${pt.y})`
+      })
+      return
+    }
+    if (clickMode === 'scroll') {
+      await runAction('تمرير عند النقطة', async () => {
+        await pcDo({ op: 'mouse.move', x: pt.x, y: pt.y })
+        await pcDo({ op: 'mouse.scroll', delta: -3 })
+        return `مُرِّر للأسفل عند (${pt.x}, ${pt.y})`
+      })
+      return
+    }
+    await runAction('نقر على الشاشة', async () => {
+      await pcDo({ op: 'mouse.click', x: pt.x, y: pt.y, button: clickMode === 'right' ? 'right' : 'left', count: clickMode === 'double' ? 2 : 1 })
+      return `نُقر (${pt.x}, ${pt.y}) — ${clickMode === 'double' ? 'نقر مزدوج' : clickMode === 'right' ? 'نقر أيمن (قائمة سياقية)' : 'نقر أيسر'}`
+    })
+  }
+  useEffect(() => {
+    if (!liveView) return undefined
+    let stopped = false
+    const tick = async () => {
+      try {
+        const r = await pcDo({ op: 'shot.capture' })
+        if (r.dataUrl && !stopped) setViewShot(r.dataUrl)
+      } catch { /* تجاهل لقطة فاشلة أثناء البث */ }
+    }
+    tick()
+    const timer = setInterval(tick, 2000)
+    return () => { stopped = true; clearInterval(timer) }
+  }, [liveView])
+
+  const loadWindows = async () => {
+    const r = await pcDo({ op: 'window.list' })
+    const list = Array.isArray(r.windows) ? r.windows : []
+    setWinList(list)
+    return list.length ? `وُجدت ${list.length} نافذة مفتوحة — أزرار التركيز والإغلاق بجانب كل واحدة` : 'لا نوافذ مرئية حاليًا'
+  }
+
+  const flattenA11y = (node, out = []) => {
+    if (!node) return out
+    if (Array.isArray(node.actions) && node.actions.length) out.push(node)
+    for (const c of node.children || []) flattenA11y(c, out)
+    return out
+  }
+  const loadA11y = async () => {
+    const r = await pcDo({ op: 'a11y.tree', depth: 4, maxNodes: 140 })
+    if (!r.tree) throw new Error('لم تُقرأ شجرة عناصر النافذة الأمامية')
+    const flat = flattenA11y(r.tree)
+    setA11y({ tree: r.tree, pid: r.pid, hwnd: r.hwnd, windowName: r.window, flat })
+    return `قُرئت عناصر «${r.window || 'النافذة الأمامية'}» (${r.count} عنصرًا — ${flat.length} قابل للضغط مباشرة أدناه)`
+  }
+  const A11Y_ACTION_LABELS = { invoke: 'ضغط', toggle: 'تبديل', select: 'اختيار', expand: 'توسيع', collapse: 'طي', setValue: 'ضع قيمة' }
+  const invokeA11y = async (node, action) => {
+    const win = winList.find((w) => Number(w.pid) === Number(a11y?.pid))
+    const app = win?.app || promptFor('اسم عملية النافذة (مثال: notepad)')
+    if (!app) throw new Error('أُلغي')
+    let value
+    if (action === 'setValue') {
+      value = promptFor('القيمة المراد وضعها في هذا الحقل')
+      if (value == null) throw new Error('أُلغي')
+    }
+    return runAction(`UI: ${A11Y_ACTION_LABELS[action] || action}`, async () => {
+      await pcDo({ op: 'a11y.invoke', pid: a11y.pid, hwnd: a11y.hwnd, app, target: node.id, action, expectedName: node.name || '', automationId: node.automationId || '', controlType: node.controlType || '', ...(action === 'setValue' ? { value } : {}) })
+      return `نُفّذ «${A11Y_ACTION_LABELS[action] || action}» على «${node.name || node.controlType}»`
+    })
   }
 
   const launchComfy = async () => {
@@ -475,6 +602,128 @@ export default function PcControl() {
             ثم تطبيق الأنسب لجهازك بسياق آمن، ثم توليد تجريبي وقياس بصمته الفعلية، وأخيرًا تحريره من الذاكرة —
             حتى لا يعلّق الحاسوب. النتائج تظهر في سجل الإجراءات أدناه.
           </p>
+        </section>
+
+        <section className="mt-4 rounded-2xl border border-white/[0.08] bg-white/[0.02] p-4" aria-label="التحكم المرئي بالشاشة والفأرة">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="flex items-center gap-1.5 text-[14px] font-extrabold text-white"><Icon name="MousePointerClick" size={15} className="text-emerald-300" /> التحكم المرئي بالشاشة والفأرة</h2>
+            <span className="ms-auto flex flex-wrap gap-1.5">
+              <button type="button" disabled={!online || busyAction} onClick={() => runAction('لقطة شاشة', captureView)} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-3 py-1.5 text-[11px] font-extrabold text-[#052e22] disabled:opacity-40"><Icon name="Camera" size={11} /> التقط الشاشة</button>
+              <button type="button" disabled={!online || busyAction} onClick={() => runAction('لقطات متسلسلة', burstCapture)} className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.04] px-3 py-1.5 text-[11px] font-bold text-slate-100 disabled:opacity-40"><Icon name="Images" size={11} /> لقطات متسلسلة ×5</button>
+              <button type="button" disabled={!online} onClick={() => setLiveView((v) => !v)} aria-pressed={liveView} className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-bold disabled:opacity-40 ${liveView ? 'bg-rose-400 text-[#4c0519]' : 'border border-white/[0.1] bg-white/[0.04] text-slate-100'}`}>
+                <Icon name={liveView ? 'Square' : 'Video'} size={11} /> {liveView ? 'إيقاف البث المباشر' : 'عرض مباشر للشاشة'}
+              </button>
+            </span>
+          </div>
+
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5" role="group" aria-label="نمط النقر على الصورة">
+            <span className="text-[11px] font-bold text-slate-400">عند النقر على الصورة:</span>
+            {[['single', 'نقر أيسر'], ['double', 'نقر مزدوج'], ['right', 'نقر أيمن'], ['drag', 'سحب بين نقطتين'], ['scroll', 'تمرير عند النقطة']].map(([id, label]) => (
+              <button key={id} type="button" onClick={() => { setClickMode(id); setDragStart(null) }} aria-pressed={clickMode === id} className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold ${clickMode === id ? 'bg-emerald-400 text-[#052e22]' : 'border border-white/[0.09] bg-white/[0.03] text-slate-200'}`}>{label}</button>
+            ))}
+            <span className="text-[10px] text-slate-500">
+              {screenSize ? `دقة الشاشة ${screenSize.w}×${screenSize.h}` : 'ستُقرأ الدقة مع أول لقطة'}
+              {hoverPoint ? ` · المؤشر فوق اللقطة: ${hoverPoint.x}, ${hoverPoint.y}` : ''}
+              {dragStart ? ` · بداية السحب: ${dragStart.x}, ${dragStart.y} — انقر النهاية` : ''}
+              {liveView ? ' · بث مباشر كل ثانيتين' : ''}
+            </span>
+          </div>
+
+          {viewShot ? (
+            <div className="mt-2.5">
+              <img
+                src={viewShot}
+                alt="لقطة شاشة حية من جهازك — انقر أي نقطة للتنفيذ عليها"
+                className="w-full max-w-3xl rounded-xl border border-white/10 cursor-crosshair"
+                onClick={onShotClick}
+                onMouseMove={(e) => setHoverPoint(pointFromEvent(e))}
+                onMouseLeave={() => setHoverPoint(null)}
+              />
+              {!!shotGallery.length && (
+                <div className="mt-2 flex flex-wrap gap-1.5" aria-label="معرض اللقطات المتسلسلة">
+                  {shotGallery.map((s, i) => (
+                    <button key={i} type="button" onClick={() => setViewShot(s)} className="rounded-lg overflow-hidden border border-white/10 hover:border-emerald-300/50" aria-label={`عرض اللقطة ${i + 1}`}>
+                      <img src={s} alt="" className="h-14 w-24 object-cover" />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="mt-2.5 flex min-h-[140px] flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-white/[0.12] p-4 text-center">
+              <Icon name="Monitor" size={20} className="text-slate-600" />
+              <p className="text-[11px] text-slate-400">{online ? 'اضغط «التقط الشاشة» ثم انقر أي نقطة في الصورة لتنفيذ النقر عليها مباشرة' : 'شغّل الجسر أولاً لتفعيل التحكم المرئي'}</p>
+            </div>
+          )}
+
+          <div className="mt-3 grid gap-3 lg:grid-cols-2">
+            <div className="rounded-xl border border-white/[0.07] bg-black/20 p-3">
+              <p className="flex items-center gap-1.5 text-[11.5px] font-extrabold text-slate-100"><Icon name="AppWindow" size={12} className="text-emerald-300" /> النوافذ المفتوحة</p>
+              <button type="button" disabled={!online || !!busyAction} onClick={() => runAction('قائمة النوافذ', loadWindows)} className="mt-1.5 inline-flex items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1.5 text-[10.5px] font-bold text-slate-100 disabled:opacity-40"><Icon name="RefreshCw" size={10} /> تحديث قائمة النوافذ</button>
+              {!!winList.length && (
+                <ul className="mt-2 space-y-1 max-h-44 overflow-y-auto scroll-thin">
+                  {winList.map((w, i) => (
+                    <li key={`${w.pid}-${i}`} className="flex items-center gap-1.5 rounded-lg bg-white/[0.03] border border-white/[0.06] px-2 py-1.5">
+                      <Icon name="AppWindow" size={11} className="shrink-0 text-slate-500" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[11px] font-semibold text-slate-100">{w.title || w.app}</span>
+                        <span className="block text-[9px] text-slate-500">{w.app} · pid {w.pid}</span>
+                      </span>
+                      <button type="button" disabled={!online || !!busyAction} onClick={() => runAction('تركيز نافذة', async () => { await pcDo({ op: 'window.focus', title: w.title || w.app }); return `رُكّزت نافذة «${w.title || w.app}»` })} className="rounded-md bg-emerald-400/15 px-2 py-1 text-[10px] font-bold text-emerald-100 disabled:opacity-40">تركيز</button>
+                      <button type="button" disabled={!online || !!busyAction} onClick={() => runAction('إغلاق نافذة', async () => { if (!confirmFor(`إغلاق نافذة «${w.title || w.app}»؟ قد يفقد البرنامج عملًا غير محفوظ.`)) throw new Error('أُلغي من المستخدم'); await pcDo({ op: 'window.close', title: w.title || w.app }); return `أُغلقت نافذة «${w.title || w.app}»` })} className="rounded-md bg-rose-500/15 px-2 py-1 text-[10px] font-bold text-rose-100 disabled:opacity-40">إغلاق</button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="rounded-xl border border-white/[0.07] bg-black/20 p-3">
+              <p className="flex items-center gap-1.5 text-[11.5px] font-extrabold text-slate-100"><Icon name="Mouse" size={12} className="text-emerald-300" /> فأرة وكتابة دقيقة</p>
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                <input type="number" value={mouseXY.x} onChange={(e) => setMouseXY((v) => ({ ...v, x: e.target.value }))} placeholder="X" aria-label="إحداثي X" dir="ltr" className="field w-20 rounded-lg px-2 py-1.5 text-[11px] text-slate-100 outline-none" />
+                <input type="number" value={mouseXY.y} onChange={(e) => setMouseXY((v) => ({ ...v, y: e.target.value }))} placeholder="Y" aria-label="إحداثي Y" dir="ltr" className="field w-20 rounded-lg px-2 py-1.5 text-[11px] text-slate-100 outline-none" />
+                <button type="button" disabled={!online || !!busyAction || mouseXY.x === '' || mouseXY.y === ''} onClick={() => runAction('تحريك المؤشر', async () => { await pcDo({ op: 'mouse.move', x: Number(mouseXY.x), y: Number(mouseXY.y) }); return `حُرّك المؤشر إلى (${mouseXY.x}, ${mouseXY.y})` })} className="rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1.5 text-[10.5px] font-bold text-slate-100 disabled:opacity-40">تحريك</button>
+                <button type="button" disabled={!online || !!busyAction || mouseXY.x === '' || mouseXY.y === ''} onClick={() => runAction('نقر عند الإحداثيات', async () => { await pcDo({ op: 'mouse.click', x: Number(mouseXY.x), y: Number(mouseXY.y) }); return `نُقر عند (${mouseXY.x}, ${mouseXY.y})` })} className="rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1.5 text-[10.5px] font-bold text-slate-100 disabled:opacity-40">نقر هنا</button>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <input value={typeText} onChange={(e) => setTypeText(e.target.value)} placeholder="نص يُكتب في النافذة المركّزة الآن…" aria-label="نص الكتابة عند المؤشر" className="field min-w-[160px] flex-1 rounded-lg px-2 py-1.5 text-[11px] text-slate-100 outline-none" />
+                <button type="button" disabled={!online || !!busyAction || !typeText.trim()} onClick={() => runAction('كتابة عند المؤشر', async () => { const r = await pcDo({ op: 'key.type', text: typeText }); return `كُتب ${r.typed || typeText.length} حرفًا (عبر الحافظة ثم لصق Ctrl+V — ستتغير محتويات حافظتك)` })} className="rounded-lg bg-emerald-400 px-2.5 py-1.5 text-[10.5px] font-extrabold text-[#052e22] disabled:opacity-40">اكتب الآن</button>
+              </div>
+              <p className="mt-1 text-[9.5px] text-slate-500">الكتابة تتم بلصق النص عبر الحافظة (Ctrl+V) في النافذة المركّزة حاليًا — ركّز الحقل أولًا بالنقر على الصورة.</p>
+            </div>
+          </div>
+
+          <div className="mt-3 rounded-xl border border-white/[0.07] bg-black/20 p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="flex items-center gap-1.5 text-[11.5px] font-extrabold text-slate-100"><Icon name="Accessibility" size={12} className="text-emerald-300" /> عناصر النافذة الأمامية (UI Automation)</p>
+              <button type="button" disabled={!online || !!busyAction} onClick={() => runAction('قراءة عناصر النافذة', loadA11y)} className="ms-auto inline-flex items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1.5 text-[10.5px] font-bold text-slate-100 disabled:opacity-40"><Icon name="ScanSearch" size={10} /> اقرأ عناصر النافذة الأمامية</button>
+            </div>
+            {a11y ? (
+              <div className="mt-2">
+                <p className="text-[10px] text-slate-500">النافذة: <b className="text-slate-200">{a11y.windowName || '—'}</b> · عناصر قابلة للضغط: {a11y.flat.length} (تُقرأ أسماء العناصر فقط — لا تُقرأ كلمات المرور أو قيم الحقول)</p>
+                <ul className="mt-1.5 space-y-1 max-h-48 overflow-y-auto scroll-thin">
+                  {a11y.flat.slice(0, 40).map((n) => (
+                    <li key={n.id} className="flex flex-wrap items-center gap-1.5 rounded-lg bg-white/[0.03] border border-white/[0.06] px-2 py-1.5">
+                      <Icon name="MousePointerClick" size={10} className="shrink-0 text-slate-500" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[11px] font-semibold text-slate-100">{n.name || n.automationId || n.controlType}</span>
+                        <span className="block text-[9px] text-slate-500">{String(n.controlType || '').replace('ControlType.', '')}{n.bounds?.width ? ` · ${n.bounds.width}×${n.bounds.height} عند (${n.bounds.x}, ${n.bounds.y})` : ''}</span>
+                      </span>
+                      {(n.actions || []).filter((a) => a !== 'setValue').map((a) => (
+                        <button key={a} type="button" disabled={!online || !!busyAction} onClick={() => invokeA11y(n, a)} className="rounded-md bg-emerald-400/15 px-2 py-1 text-[10px] font-bold text-emerald-100 disabled:opacity-40">{A11Y_ACTION_LABELS[a] || a}</button>
+                      ))}
+                      {(n.actions || []).includes('setValue') && (
+                        <button type="button" disabled={!online || !!busyAction} onClick={() => invokeA11y(n, 'setValue')} className="rounded-md bg-sky-400/15 px-2 py-1 text-[10px] font-bold text-sky-100 disabled:opacity-40">ضع قيمة</button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                {a11y.flat.length > 40 && <p className="mt-1 text-[9.5px] text-slate-500">…و{String(a11y.flat.length - 40)} عناصر أخرى — ركّز نافذة أصغر ثم أعد القراءة.</p>}
+              </div>
+            ) : (
+              <p className="mt-1.5 text-[10.5px] text-slate-500">ركّز أي نافذة (مثل المفكرة أو المتصفح) ثم اضغط القراءة: تظهر أزرارها وخياراتها الحقيقية القابلة للضغط بالاسم مباشرة.</p>
+            )}
+          </div>
         </section>
 
         <section className="mt-4 rounded-2xl border border-white/[0.08] bg-white/[0.02] p-4" aria-label="نموذج توليد الصور المحلي ComfyUI">
