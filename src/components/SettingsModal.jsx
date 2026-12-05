@@ -6,6 +6,7 @@ import { useApp } from '../hooks/useAppState'
 import { CLOUD_PROFILES, CLOUD_PROVIDERS, findCloudProvider, keyedCloudCheck } from '../engine'
 import { listManusModels } from '../lib/manus-api'
 import { clearProviderKey, readProviderKey, writeProviderKey } from '../lib/provider-key-store'
+import { assessModel, loadCachedDeviceProfile, deviceKnown, FIT_TIERS } from '../lib/deviceProfile'
 
 function Coach({ title, steps }) {
   return (
@@ -37,6 +38,12 @@ export default function SettingsModal({ open, onClose }) {
   const [manusBusy, setManusBusy] = useState(false)
   const [manusError, setManusError] = useState('')
   const navigate = useNavigate()
+  const deviceProfile = loadCachedDeviceProfile()
+  const localFit = (() => {
+    if (!settings.localModel || !deviceKnown(deviceProfile)) return null
+    const meta = (ollama.models || []).find((m) => m.name === settings.localModel) || { name: settings.localModel }
+    return assessModel(meta, deviceProfile, { numCtx: settings.numCtx })
+  })()
 
   useEffect(() => {
     if (!open || settings.provider !== 'cloud') return undefined
@@ -260,8 +267,25 @@ export default function SettingsModal({ open, onClose }) {
                 <option key={n} value={n} className="bg-slate-900">{n.toLocaleString('en-US')} رمز</option>
               ))}
             </select>
+            {localFit && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                <span className={`chip ${localFit.tier === 'ideal' ? 'chip-on' : localFit.tier === 'risk' ? 'border border-rose-400/30 bg-rose-500/10 text-rose-200' : localFit.tier === 'tight' ? 'border border-amber-400/30 bg-amber-500/10 text-amber-200' : 'chip-accent'}`} title={localFit.reason}>
+                  {FIT_TIERS[localFit.tier].short} على جهازك{localFit.footprint ? ` · ~${localFit.footprint.totalGB} ج.ب` : ''}
+                </span>
+                {localFit.recommendedCtx && localFit.recommendedCtx !== settings.numCtx && (
+                  <button
+                    type="button"
+                    onClick={() => setSettings({ numCtx: localFit.recommendedCtx })}
+                    className="text-[9.5px] px-2 py-1 rounded-lg border border-emerald-400/30 bg-emerald-500/10 text-emerald-100 hover:bg-emerald-500/20"
+                  >
+                    طبّق سياق الجهاز الموصى به: {localFit.recommendedCtx.toLocaleString('en-US')}
+                  </button>
+                )}
+              </div>
+            )}
             <p className="text-[9.5px] text-slate-500 mt-1.5 leading-relaxed">
               هذان الضبطان يُطبّقان على نماذج Ollama المحلية. المحرّك السحابي يدير هذه القيم تلقائياً.
+              كما يقصّ المحرك السياق تلقائيًا لما يوصي به جهازك عند الحاجة حتى لا تتجاوز الذاكرة الآمنة.
             </p>
 
             <div className="mt-3 space-y-2">

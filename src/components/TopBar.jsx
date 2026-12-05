@@ -4,6 +4,7 @@ import Icon from './Icon'
 import { useApp } from '../hooks/useAppState'
 import { formatBytes, CLOUD_PROFILES, findCloudProfile } from '../engine'
 import { saveTextFile } from '../fileExport'
+import { assessModel, loadCachedDeviceProfile, FIT_TIERS, deviceKnown } from '../lib/deviceProfile'
 
 function useOutside(ref, onClose) {
   useEffect(() => {
@@ -165,20 +166,29 @@ export default function TopBar({ onOpenMenu, onOpenCapabilities, onOpenSettings,
                   </p>
                 )}
 
-                {ollama.models.map((m) => (
+                {ollama.models.map((m) => {
+                  const dev = loadCachedDeviceProfile()
+                  const fitA = deviceKnown(dev) ? assessModel(m, dev, { numCtx: settings.numCtx }) : null
+                  return (
                   <button
                     key={m.name}
-                    onClick={() => { setSettings({ provider: 'local', localModel: m.name }); setModelOpen(false) }}
+                    onClick={() => {
+                      if (fitA?.tier === 'risk' && !window.confirm(`تحذير: هذا النموذج خطير على جهازك\n\n${fitA.reason}\n\nاختياره قد يعلّق الحاسوب. متابعة؟`)) return
+                      setSettings({ provider: 'local', localModel: m.name, ...(fitA ? { numCtx: Math.min(settings.numCtx || 8192, fitA.recommendedCtx || 8192) } : {}) })
+                      setModelOpen(false)
+                    }}
                     className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition-colors ${isLocal && settings.localModel === m.name ? 'bg-indigo-500/15 border border-indigo-400/25' : 'hover:bg-white/[0.05] border border-transparent'}`}
                   >
                     <Icon name="Cpu" size={12} className="text-indigo-300 shrink-0" />
                     <span className="flex-1 text-right min-w-0">
                       <span className="block text-[11.5px] text-slate-100 truncate ltr text-right" dir="ltr">{m.name}</span>
-                      <span className="block text-[9.5px] text-slate-500">{formatBytes(m.size)}</span>
+                      <span className="block text-[9.5px] text-slate-500">{formatBytes(m.size)}{fitA?.footprint ? ` · ~${fitA.footprint.totalGB} ج.ب ذاكرة` : ''}</span>
                     </span>
+                    {fitA && <span className={`chip shrink-0 ${fitA.tier === 'ideal' ? 'chip-on' : fitA.tier === 'risk' ? 'border border-rose-400/30 bg-rose-500/10 text-rose-200' : fitA.tier === 'tight' ? 'border border-amber-400/30 bg-amber-500/10 text-amber-200' : 'chip-accent'}`} title={fitA.reason}>{FIT_TIERS[fitA.tier].short}</span>}
                     {isLocal && settings.localModel === m.name && <Icon name="Check" size={12} className="text-indigo-300" />}
                   </button>
-                ))}
+                  )
+                })}
               </div>
 
               <button

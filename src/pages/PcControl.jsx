@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import ControlDeck from '../components/ControlDeck'
 import QuickConnect from '../components/QuickConnect'
 import Icon from '../components/Icon'
-import { pcInfo, pcPing, pcDo, pcExec, pcFile, comfyPing, comfyGenerate } from '../engine'
+import { pcInfo, pcPing, pcDo, pcExec, pcFile, comfyPing, comfyGenerate, ollamaTags, ollamaChat, ollamaPs, ollamaUnload } from '../engine'
+import { detectDeviceProfile, assessModel, recommendModel, getMemoryMode, FIT_TIERS } from '../lib/deviceProfile'
 import { useApp } from '../hooks/useAppState'
 import { saveBlobFile } from '../fileExport'
 
@@ -10,7 +11,7 @@ const COMFY_DIR = 'C:\\Users\\000\\Documents\\comfy\\ComfyUI'
 const COMFY_MODEL_NOTE = 'flux1-schnell-fp8.safetensors'
 
 export default function PcControl() {
-  const { pushToast, settings } = useApp()
+  const { pushToast, settings, setSettings } = useApp()
   const [online, setOnline] = useState(false)
   const [info, setInfo] = useState(null)
   const [checking, setChecking] = useState(false)
@@ -118,6 +119,71 @@ export default function PcControl() {
   }
   const confirmFor = (msg) => window.confirm(msg)
   const launchApp = (name) => doOut({ op: 'app.launch', name })
+
+  /**
+   * مهمة معقدة متسلسلة عبر الجسر: اكتشاف قدرات الجهاز الحقيقية (RAM/VRAM/CPU)
+   * ← جرد نماذج Ollama وتقييم ملاءمة كل منها ← اختيار الأنسب وتطبيقه في الإعدادات
+   * ← توليد تجريبي قصير بسياق آمن مع قياس زمنه ← قراءة بصمة الذاكرة الفعلية (api/ps)
+   * ← تحرير النموذج من الذاكرة حتى لا يبقى مضغوطًا على الجهاز.
+   */
+  const runDeviceFitTask = async () => {
+    if (!online) throw new Error('جسر التحكم غير متصل — شغّله أولاً من بطاقة الاتصال أعلاه')
+    const platform = info?.platform || (/Win/i.test(navigator.userAgent || '') ? 'win32' : 'linux')
+    const lines = []
+    lines.push('① اكتشاف قدرات الجهاز عبر الجسر…')
+    const device = await detectDeviceProfile({
+      platform,
+      exec: async (cmd) => {
+        const r = await pcExec(cmd, undefined, { shell: platform === 'win32' ? 'powershell.exe' : undefined })
+        return String(r.output || '')
+      },
+    })
+    lines.push(`   المعالج: ${device.cpuName || 'غير معروف'} · ‎${device.cores || '—'}‎ خيطًا`)
+    lines.push(`   RAM: ‎${device.ramGB || '—'}‎ ج.ب كلّية · حر الآن ‎${device.freeRamGB ?? '—'}‎ ج.ب`)
+    lines.push(`   كرت الشاشة: ${device.gpuName || 'غير معروف'} · VRAM ‏‎${device.vramGB || '—'}‎ ج.ب · حر ‎${device.freeVramGB ?? '—'}‎ ج.ب`)
+    lines.push(`   المصدر: ${device.source === 'bridge' ? 'قياس حقيقي من الجهاز' : 'المتصفح فقط'} · وضع الذاكرة: ${getMemoryMode()}`)
+
+    lines.push('② جرد نماذج Ollama وتقييم ملاءمة كل منها…')
+    const models = await ollamaTags()
+    if (!models.length) throw new Error('Ollama لا يرد أو لا توجد نماذج مثبتة — افتح مركز النماذج ونزّل نموذجًا.')
+    const numCtxPref = settings.numCtx || 8192
+    for (const m of models) {
+      const a = assessModel(m, device, { numCtx: numCtxPref })
+      lines.push(`   · ${m.name}: ${FIT_TIERS[a.tier].label} (~${a.footprint?.totalGB ?? '—'} ج.ب عند سياق ${numCtxPref.toLocaleString('en-US')})`)
+    }
+
+    lines.push('③ اختيار الأنسب لجهازك وتطبيقه…')
+    const rec = recommendModel(models, device, { numCtx: numCtxPref })
+    if (!rec.model) throw new Error(rec.reason)
+    lines.push(`   ← ${rec.reason}`)
+    setSettings({ provider: 'local', localModel: rec.model.name, numCtx: Math.min(numCtxPref, rec.assessment.recommendedCtx || numCtxPref) })
+
+    lines.push(`④ توليد تجريبي قصير بسياق آمن (${Math.min(numCtxPref, rec.assessment.recommendedCtx || numCtxPref).toLocaleString('en-US')} رمز)…`)
+    const started = Date.now()
+    const reply = await ollamaChat({
+      model: rec.model.name,
+      modelMeta: rec.model,
+      device,
+      temperature: 0.2,
+      numCtx: Math.min(4096, rec.assessment.recommendedCtx || 4096),
+      messages: [{ role: 'user', content: 'اكتب جملة واحدة قصيرة بالعربية تؤكد أنك تعمل الآن على هذا الحاسوب.' }],
+    })
+    lines.push(`   الرد (${((Date.now() - started) / 1000).toFixed(1)}ث): ${String(reply || '').trim().slice(0, 160)}`)
+
+    lines.push('⑤ قراءة البصمة الفعلية في الذاكرة ثم التحرير…')
+    const ps = await ollamaPs().catch(() => [])
+    const loaded = ps.find((p) => p.name === rec.model.name)
+    if (loaded) {
+      const gb = (n) => (n ? `${(n / 1e9).toFixed(2)} ج.ب` : '—')
+      lines.push(`   محمّل فعليًا: RAM/مجموع ‎${gb(loaded.size)}‎ · VRAM ‏‎${gb(loaded.vram)}‎`)
+    } else {
+      lines.push('   لم يظهر النموذج في api/ps بعد التوليد (قد يكون فُرّغ تلقائيًا).')
+    }
+    const freed = await ollamaUnload(rec.model.name).catch(() => false)
+    lines.push(freed ? '   حُرّر النموذج من الذاكرة — الجهاز عاد كما كان قبل الاختبار.' : '   تعذّر تأكيد التحرير الفوري؛ سيُفرغ Ollama النموذج بعد مهلة keep_alive.')
+    lines.push('تم: النموذج الأنسب لجهازك مطبق الآن في المحادثة والإعدادات بسياق آمن.')
+    return lines.join('\n')
+  }
 
   const launchComfy = async () => {
     const cmd = `if (Test-Path '${COMFY_DIR}\\main.py') { Start-Process python -ArgumentList "--listen 127.0.0.1 --port 8188 --enable-cors-header *" -WorkingDirectory "${COMFY_DIR}"; 'started' } else { 'NOT_FOUND ${COMFY_DIR}' }`
@@ -385,6 +451,26 @@ export default function PcControl() {
               </div>
             </div>
           )}
+        </section>
+
+        <section className="mt-4 rounded-2xl border border-white/[0.08] bg-white/[0.02] p-4" aria-label="ملاءمة النماذج المحلية لقدرات الجهاز">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="flex items-center gap-1.5 text-[14px] font-extrabold text-white"><Icon name="Gauge" size={15} className="text-emerald-300" /> النماذج المحلية على قدّ جهازك</h2>
+            <button
+              type="button"
+              disabled={!online || !!busyAction}
+              onClick={() => runAction('مهمة ملاءمة الجهاز المعقدة', runDeviceFitTask)}
+              className="ms-auto inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-3 py-2 text-[11.5px] font-extrabold text-[#052e22] disabled:opacity-40"
+            >
+              <Icon name={busyAction === 'مهمة ملاءمة الجهاز المعقدة' ? 'Loader2' : 'Cpu'} size={12} className={busyAction === 'مهمة ملاءمة الجهاز المعقدة' ? 'animate-spin' : ''} />
+              {busyAction === 'مهمة ملاءمة الجهاز المعقدة' ? 'جارٍ تنفيذ المهمة المعقدة…' : 'شغّل المهمة المعقدة'}
+            </button>
+          </div>
+          <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
+            سلسلة كاملة عبر الجسر: قياس المعالج والرام وكرت الشاشة الحقيقي، ثم تقييم كل نموذج مثبت،
+            ثم تطبيق الأنسب لجهازك بسياق آمن، ثم توليد تجريبي وقياس بصمته الفعلية، وأخيرًا تحريره من الذاكرة —
+            حتى لا يعلّق الحاسوب. النتائج تظهر في سجل الإجراءات أدناه.
+          </p>
         </section>
 
         <section className="mt-4 rounded-2xl border border-white/[0.08] bg-white/[0.02] p-4" aria-label="نموذج توليد الصور المحلي ComfyUI">

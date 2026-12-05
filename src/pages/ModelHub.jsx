@@ -6,8 +6,12 @@ import { useApp } from '../hooks/useAppState'
 import {
   ollamaPull, ollamaDelete, ollamaPs, ollamaUnload, ollamaVersion,
   formatBytes, formatSpeed, formatEta, getEndpoints, CLOUD_ENGINE,
-  diagnose, relayState,
+  diagnose, relayState, pcExec, pcInfo,
 } from '../engine'
+import {
+  assessModel, recommendModel, detectDeviceProfile, loadCachedDeviceProfile,
+  browserDeviceInfo, getMemoryMode, setMemoryMode, MEMORY_MODES, FIT_TIERS, deviceKnown,
+} from '../lib/deviceProfile'
 
 const CATALOG = [
   { name: 'qwen2.5:0.5b', title: 'Qwen 2.5 نصف مليار', gb: 0.4, tag: 'خفيف', ram: '٢ ج.ب', desc: 'نموذج محادثة بالغ الخفة للأجهزة محدودة الموارد.' },
@@ -32,8 +36,8 @@ const CATALOG = [
 const TAGS = ['الكل', 'خفيف', 'برمجة', 'عام', 'تفكير', 'صور', 'متقدم', 'تضمين']
 const MAX_CONCURRENT_PULLS = 2
 
-function Card({ children, className = '' }) {
-  return <section className={`rounded-2xl glass p-3.5 ${className}`}>{children}</section>
+function Card({ children, className = '', ...rest }) {
+  return <section className={`rounded-2xl glass p-3.5 ${className}`} {...rest}>{children}</section>
 }
 
 export default function ModelHub() {
@@ -53,6 +57,9 @@ export default function ModelHub() {
   const [customName, setCustomName] = useState('')
   const [diag, setDiag] = useState(null)
   const [diagBusy, setDiagBusy] = useState(false)
+  const [device, setDevice] = useState(() => loadCachedDeviceProfile() || browserDeviceInfo())
+  const [deviceBusy, setDeviceBusy] = useState(false)
+  const [memMode, setMemModeState] = useState(() => getMemoryMode())
   const controllers = useRef({})
   const stats = useRef({})
   const ollamaConnected = ollama.status === 'online'
@@ -101,6 +108,12 @@ export default function ModelHub() {
   const startPull = async (name, meta = {}) => {
     const clean = String(name || '').trim()
     if (!clean) { pushToast('اكتب اسم النموذج أولاً', 'warn'); return }
+    if (!meta.skipFitConfirm) {
+      try {
+        const a = assessModel({ name: clean }, device, { numCtx: settings.numCtx, mode: memMode })
+        if (a.tier === 'risk' && !window.confirm(`تحذير ملاءمة الجهاز\n\n${a.reason}\n\nهل تريد تنزيل ‎${clean}‎ رغم ذلك؟`)) return
+      } catch { /* التقدير اختياري */ }
+    }
     if (pulls[clean]?.active) return
     if (Object.keys(controllers.current).length >= MAX_CONCURRENT_PULLS) {
       pushToast(`يمكن تنزيل نموذجين بالتزامن كحد أقصى`, 'warn')
@@ -207,6 +220,56 @@ export default function ModelHub() {
     }
   }
 
+  const detectDevice = async () => {
+    setDeviceBusy(true)
+    try {
+      const platform = /Win/i.test(navigator.userAgent || '') ? 'win32' : 'linux'
+      const exec = async (cmd) => {
+        const r = await pcExec(cmd, undefined, { shell: platform === 'win32' ? 'powershell.exe' : undefined })
+        return String(r.output || '')
+      }
+      const profile = await detectDeviceProfile({ exec, platform })
+      setDevice(profile)
+      if (profile.source === 'bridge') {
+        pushToast(`اكتُشف جهازك: رام ‎${profile.ramGB || '—'}‎ ج.ب · كرت شاشة ‎${profile.gpuName || '—'}‎ · ‎${profile.cores || '—'}‎ خيطًا`, 'ok')
+      } else {
+        pushToast('الجسر غير متصل — اكتُفينا بمعلومات المتصفح التقريبية. شغّل الجسر من التحكم بالكمبيوتر لدقة كاملة.', 'warn')
+      }
+      return profile
+    } catch (err) {
+      pushToast(err?.message || 'تعذّر اكتشاف الجهاز', 'error')
+      return null
+    } finally {
+      setDeviceBusy(false)
+    }
+  }
+
+  const applyRecommendation = (dev = device) => {
+    if (!ollama.models.length) { pushToast('لا نماذج مثبتة بعد — نزّل نموذجًا أولاً', 'warn'); return }
+    const rec = recommendModel(ollama.models, dev, { numCtx: settings.numCtx, mode: memMode })
+    if (!rec.model) { pushToast(rec.reason, 'error'); return }
+    setSettings({ provider: 'local', localModel: rec.model.name, numCtx: rec.assessment.recommendedCtx })
+    pushToast(`${rec.reason} — طُبّق في المحادثة.`, 'ok')
+  }
+
+  const selectModelSafe = (m) => {
+    const a = assessModel(m, device, { numCtx: settings.numCtx, mode: memMode })
+    if (a.tier === 'risk') {
+      const ok = window.confirm(`تحذير: هذا النموذج خطير على جهازك\n\n${a.reason}\n\nقد يعلّق الحاسوب أو يبطئه بشدة. هل تريد اختياره رغم ذلك؟`)
+      if (!ok) return
+    } else if (a.tier === 'tight') {
+      pushToast(`انتبه: النموذج ثقيل على جهازك — ${a.reason}`, 'warn')
+    }
+    setSettings({ provider: 'local', localModel: m.name, numCtx: Math.min(settings.numCtx || 8192, a.recommendedCtx || 8192) })
+    pushToast(`تم اختيار ${m.name} بسياق آمن لجهازك (${(a.recommendedCtx || settings.numCtx || 8192).toLocaleString('en-US')})`, 'ok')
+  }
+
+  const changeMemMode = (mode) => {
+    setMemModeState(mode)
+    setMemoryMode(mode)
+    pushToast(`وضع الذاكرة: ${MEMORY_MODES[mode].label} — ${MEMORY_MODES[mode].desc}`, 'ok')
+  }
+
   const retryPull = (name, meta = {}) => {
     setPulls((p) => { const n = { ...p }; delete n[name]; return n })
     setTimeout(() => startPull(name, meta), 30)
@@ -215,18 +278,21 @@ export default function ModelHub() {
   const activePulls = Object.entries(pulls).filter(([, v]) => v.active)
   const failedPulls = Object.entries(pulls).filter(([, v]) => !v.active && v.error)
   const cancelledPulls = Object.entries(pulls).filter(([, v]) => !v.active && v.cancelled)
-  const deviceMem = Number(typeof navigator !== 'undefined' ? (navigator.deviceMemory || 0) : 0)
   const cancelAll = () => {
     for (const key of Object.keys(controllers.current)) {
       try { controllers.current[key].abort() } catch { /* تجاهل */ }
     }
   }
-  const fitLabel = (gb) => {
-    if (!deviceMem || !gb) return null
-    if (gb <= deviceMem * 0.4) return { text: 'خفيف', tone: 'chip-on' }
-    if (gb <= deviceMem * 0.65) return { text: 'مناسب لجهازك', tone: 'chip-accent' }
-    return { text: 'ثقيل على جهازك', tone: '' }
+  const hasDevice = deviceKnown(device)
+  const fitChip = (a) => {
+    const t = FIT_TIERS[a.tier] || FIT_TIERS.unknown
+    const toneCls = t.tone === 'emerald' ? 'chip-on' : t.tone === 'rose' ? 'border border-rose-400/30 bg-rose-500/10 text-rose-200' : t.tone === 'amber' ? 'border border-amber-400/30 bg-amber-500/10 text-amber-200' : t.tone === 'sky' ? 'chip-accent' : ''
+    return <span className={`chip ${toneCls}`} title={a.reason}>{t.short}</span>
   }
+  const currentAssessment = useMemo(() => {
+    const m = ollama.models.find((x) => x.name === settings.localModel)
+    return m ? assessModel(m, device, { numCtx: settings.numCtx, mode: memMode }) : null
+  }, [ollama.models, settings.localModel, settings.numCtx, device, memMode])
 
   return (
     <div className="h-full overflow-y-auto scroll-thin">
@@ -380,6 +446,48 @@ export default function ModelHub() {
           )}
         </div>
 
+        {/* ملاءمة الجهاز */}
+        <Card className="mb-3" aria-label="ملاءمة النماذج لقدرات الجهاز">
+          <div className="flex flex-wrap items-center gap-2 mb-2">
+            <Icon name="Gauge" size={13} className="text-emerald-300" />
+            <h2 className="text-[12px] font-bold text-slate-100">ملاءمة النماذج لجهازك</h2>
+            <span className={`chip ${hasDevice ? 'chip-on' : ''}`}>{hasDevice ? (device.source === 'bridge' ? 'بيانات حقيقية من الجهاز' : 'بيانات المتصفح التقريبية') : 'جهاز غير مكتشف بعد'}</span>
+            <div className="flex-1" />
+            <div className="flex items-center gap-1" role="group" aria-label="وضع الذاكرة">
+              {Object.entries(MEMORY_MODES).map(([id, m]) => (
+                <button
+                  key={id}
+                  onClick={() => changeMemMode(id)}
+                  aria-pressed={memMode === id}
+                  className={`text-[9.5px] px-2 py-1 rounded-lg border ${memMode === id ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-100' : 'border-white/[0.07] text-slate-400 hover:bg-white/[0.05]'}`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-1.5 text-[10.5px]">
+            <div className="rounded-lg bg-white/[0.03] border border-white/[0.06] px-2 py-1.5"><span className="text-slate-500 block text-[9px]">المعالج</span><b className="text-slate-100">{device.cores ? `‎${device.cores}‎ خيطًا` : '—'}</b>{device.cpuName ? <span className="block text-[9px] text-slate-500 truncate" title={device.cpuName}>{device.cpuName}</span> : null}</div>
+            <div className="rounded-lg bg-white/[0.03] border border-white/[0.06] px-2 py-1.5"><span className="text-slate-500 block text-[9px]">الذاكرة (RAM)</span><b className="text-slate-100">{device.ramGB ? `‎${device.ramGB}‎ ج.ب كلّية` : '—'}</b>{device.freeRamGB != null ? <span className="block text-[9px] text-slate-500">حر الآن ‎{device.freeRamGB}‎ ج.ب</span> : null}</div>
+            <div className="rounded-lg bg-white/[0.03] border border-white/[0.06] px-2 py-1.5"><span className="text-slate-500 block text-[9px]">كرت الشاشة</span><b className="text-slate-100 truncate block" title={device.gpuName || ''}>{device.gpuName || '—'}</b>{device.vramGB ? <span className="block text-[9px] text-slate-500">VRAM ‏‎{device.vramGB}‎ ج.ب{device.freeVramGB != null ? ` · حر ‎${device.freeVramGB}‎ ج.ب` : ''}</span> : null}</div>
+            <div className="rounded-lg bg-white/[0.03] border border-white/[0.06] px-2 py-1.5"><span className="text-slate-500 block text-[9px]">آخر اكتشاف</span><b className="text-slate-100">{device.probedAt ? new Date(device.probedAt).toLocaleString('ar-EG-u-nu-latn') : '—'}</b><span className="block text-[9px] text-slate-500">{MEMORY_MODES[memMode].desc}</span></div>
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <button onClick={detectDevice} disabled={deviceBusy} className="text-[10.5px] px-2.5 py-1.5 rounded-lg border border-emerald-400/30 bg-emerald-500/10 text-emerald-100 hover:bg-emerald-500/20 flex items-center gap-1.5 disabled:opacity-50">
+              {deviceBusy ? <Icon name="Loader2" size={11} className="animate-spin" /> : <Icon name="Cpu" size={11} />} اكتشاف قدرات الجهاز
+            </button>
+            <button onClick={() => applyRecommendation()} disabled={!ollama.models.length} className="text-[10.5px] px-2.5 py-1.5 rounded-lg btn-primary text-white font-semibold flex items-center gap-1.5 disabled:opacity-40">
+              <Icon name="Sparkles" size={11} /> اختر الأنسب لجهازي تلقائيًا
+            </button>
+            <span className="text-[9.5px] text-slate-500">يختار أكبر نموذج مثبّت يتسع بأمان في ذاكرتك، ويضبط طول السياق معه. التقدير محافظ ويتغير مع البرامج المفتوحة (ComfyUI/الألعاب).</span>
+          </div>
+          {currentAssessment && (currentAssessment.tier === 'tight' || currentAssessment.tier === 'risk') && (
+            <p className="mt-2 rounded-lg border border-amber-400/30 bg-amber-500/[0.08] px-2.5 py-1.5 text-[10.5px] text-amber-100" role="alert">
+              النموذج الحالي ‎{settings.localModel}‎ ‎{FIT_TIERS[currentAssessment.tier].label}‎ — {currentAssessment.reason}
+            </p>
+          )}
+        </Card>
+
         {(activePulls.length > 0 || failedPulls.length > 0 || cancelledPulls.length > 0) && (
           <Card className="mb-3">
             <div className="flex flex-wrap items-center gap-2 mb-2">
@@ -502,6 +610,7 @@ export default function ModelHub() {
               {visible.map((m) => {
                 const isActive = settings.localModel === m.name && settings.provider === 'local'
                 const inRam = loaded.find((l) => l.name === m.name)
+                const fitA = assessModel(m, device, { numCtx: settings.numCtx, mode: memMode })
                 return (
                   <div key={m.name} className="group flex items-center gap-2 px-2.5 py-2 rounded-xl border border-white/[0.06] bg-white/[0.02] hover:bg-white/[0.04] transition-colors">
                     <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border ${isActive ? 'bg-indigo-500/20 border-indigo-400/30 text-indigo-300' : 'bg-white/[0.04] border-white/[0.07] text-slate-400'}`}>
@@ -514,8 +623,10 @@ export default function ModelHub() {
                         {m.params ? ` · ${m.params}` : ''}
                         {m.quant ? ` · ${m.quant}` : ''}
                         {inRam ? ` · في الذاكرة${inRam.size ? ` · محمّل ${formatBytes(inRam.size)}` : ''}${inRam.vram ? ` · VRAM ${formatBytes(inRam.vram)}` : ''}${inRam.until && Number.isFinite(Date.parse(inRam.until)) ? ` · حتى ${new Date(inRam.until).toLocaleTimeString()}` : ''}` : ''}
+                        {fitA.footprint ? ` · ذاكرة متوقعة ~${fitA.footprint.totalGB} ج.ب` : ''}
                       </p>
                     </div>
+                    {hasDevice && fitChip(fitA)}
                     {isActive && <span className="chip chip-accent">نشط</span>}
                     {inRam && (
                       <button onClick={() => unload(m.name)} className="p-1.5 rounded-lg text-slate-500 hover:text-amber-300 hover:bg-amber-500/10" title="تحرير من الذاكرة" aria-label={`تحرير ${m.name} من الذاكرة`}>
@@ -531,7 +642,7 @@ export default function ModelHub() {
                       <Icon name="Copy" size={12} />
                     </button>
                     <button
-                      onClick={() => { setSettings({ provider: 'local', localModel: m.name }); pushToast(`تم اختيار ${m.name}`, 'ok') }}
+                      onClick={() => selectModelSafe(m)}
                       disabled={isActive}
                       className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-300 hover:bg-indigo-500/10 disabled:opacity-30"
                       title="استخدام"
@@ -599,7 +710,7 @@ export default function ModelHub() {
             {catalog.map((c) => {
               const pull = pulls[c.name]
               const installed = isInstalled(c.name)
-              const fit = fitLabel(c.gb)
+              const fitA = assessModel({ name: c.name, gb: c.gb }, device, { numCtx: settings.numCtx, mode: memMode })
               return (
                 <div key={c.name} className="rounded-xl border border-white/[0.07] bg-white/[0.025] p-2.5 flex flex-col">
                   <div className="flex items-start gap-1.5">
@@ -616,7 +727,7 @@ export default function ModelHub() {
                   <div className="flex items-center gap-1.5 mt-1.5 mb-1.5">
                     <span className="chip" title="حجم تقريبي للتنزيل"><Icon name="HardDrive" size={8} /> نحو {c.gb} ج.ب</span>
                     <span className="chip" title="تقدير تقريبي لذاكرة التشغيل؛ يتغير بحسب التكميم والسياق"><Icon name="Cpu" size={8} /> RAM نحو {c.ram}</span>
-                    {fit && <span className={`chip ${fit.tone}`}>{fit.text}</span>}
+                    {hasDevice && fitChip(fitA)}
                   </div>
 
                   {pull ? (
@@ -627,7 +738,10 @@ export default function ModelHub() {
                     />
                   ) : (
                     <button
-                      onClick={() => startPull(c.name, { title: c.title })}
+                      onClick={() => {
+                        if (fitA.tier === 'risk' && !window.confirm(`تحذير ملاءمة الجهاز\n\n${fitA.reason}\n\nتنزيله وتشغيله قد يعلّق جهازك. هل تريد التنزيل رغم ذلك؟`)) return
+                        startPull(c.name, { title: c.title, skipFitConfirm: true })
+                      }}
                       disabled={installed || (activePulls.length >= MAX_CONCURRENT_PULLS && !pull?.active)}
                       className={`w-full py-1.5 rounded-lg text-[10.5px] font-semibold flex items-center justify-center gap-1 transition-all ${installed ? 'bg-white/[0.04] text-slate-500 cursor-default' : 'btn-primary text-white'}`}
                     >
