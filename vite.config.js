@@ -288,6 +288,10 @@ export default defineConfig({
         target: process.env.LLM_DEV_PROXY_TARGET || 'http://127.0.0.1:8787',
         changeOrigin: true,
       },
+      '/api/rss': {
+        target: process.env.LLM_DEV_PROXY_TARGET || 'http://127.0.0.1:8787',
+        changeOrigin: true,
+      },
     },
   },
   // Pre-bundle ALL libraries that generated code may import.

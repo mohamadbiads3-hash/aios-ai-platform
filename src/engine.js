@@ -381,6 +381,12 @@ export async function ollamaChat({ model, messages, temperature = 0.7, numCtx = 
       if (piece) { full += piece; onToken?.(piece) }
     }
   }
+  try {
+    const key = 'aios_model_last_used'
+    const map = JSON.parse(localStorage.getItem(key) || '{}')
+    map[model] = new Date().toISOString()
+    localStorage.setItem(key, JSON.stringify(map))
+  } catch { /* التتبع اختياري */ }
   return full
 }
 

@@ -20,21 +20,52 @@ function tag(block, name) {
 
 export function parseNewsRss(xml, limit = 8) {
   const items = []
-  const blocks = String(xml || '').match(/<item>[\s\S]*?<\/item>/gi) || []
+  const blocks = String(xml || '').match(/<(item|entry)>[\s\S]*?<\/\1>/gi) || []
   for (const block of blocks.slice(0, limit * 2)) {
     const title = tag(block, 'title')
-    const link = tag(block, 'link')
+    let link = tag(block, 'link')
+    if (!link) {
+      const href = /<link[^>]*\bhref=["']([^"']+)["']/i.exec(block)
+      if (href) link = decodeXml(href[1])
+    }
     if (!title || !link || title.includes('أخبار Google') || title.includes('Google News')) continue
     const sourceMatch = /<source[^>]*>([\s\S]*?)<\/source>/i.exec(block)
     items.push({
       title: title.replace(/\s+/g, ' ').slice(0, 220),
       link,
-      pubDate: tag(block, 'pubDate'),
+      pubDate: tag(block, 'pubDate') || tag(block, 'published') || tag(block, 'updated'),
       source: sourceMatch ? decodeXml(sourceMatch[1]).replace(/<[^>]+>/g, ' ').trim() : 'Google News',
     })
     if (items.length >= limit) break
   }
   return items
+}
+
+/** حماية SSRF أساسية لعناوين الخلاصات العامة: https فقط، بلا مضيفين محليين/خاصين. */
+export function isPublicFeedUrl(raw) {
+  let u
+  try { u = new URL(String(raw || '')) } catch { return false }
+  if (u.protocol !== 'https:') return false
+  const h = u.hostname.toLowerCase()
+  if (h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal')) return false
+  if (/^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|0\.)/.test(h)) return false
+  if (h === '::1' || h.startsWith('[')) return false
+  return true
+}
+
+/** جلب خلاصة RSS/Atom عامة من الخادم (كثير منها يمنع CORS عن المتصفح). */
+export async function fetchRssFeed(rawUrl, limit = 12) {
+  if (!isPublicFeedUrl(rawUrl)) throw new Error('Feed URL must be a public https URL')
+  const res = await fetch(String(rawUrl), {
+    headers: { 'User-Agent': 'AIOS-RSS-Reader/1.0 (feed reader)', Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml' },
+    signal: AbortSignal.timeout(15000),
+    redirect: 'follow',
+  })
+  if (!res.ok) throw new Error(`Feed upstream ${res.status}`)
+  const declared = Number(res.headers.get('content-length') || 0)
+  if (declared > 2 * 1024 * 1024) throw new Error('Feed too large')
+  const xml = (await res.text()).slice(0, 2 * 1024 * 1024)
+  return parseNewsRss(xml, limit)
 }
 
 export async function fetchNewsItems(query, hl = 'ar') {

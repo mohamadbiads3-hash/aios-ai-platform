@@ -57,7 +57,12 @@ export function AppProvider({ children }) {
   const [activeId, setActiveId] = useState(null)
   const [toasts, setToasts] = useState([])
   const [lessons, setLessons] = useState([])
-  const [activityLog, setActivityLog] = useState([])
+  const [activityLog, setActivityLog] = useState(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem('aios_activity_v1') || '[]')
+      return Array.isArray(raw) ? raw.filter((x) => x && x.title).slice(0, 100) : []
+    } catch { return [] }
+  })
   const [workflows, setWorkflows] = useState([])
   const [services, setServices] = useState({ ollama: false, comfy: false, pc: false, checked: false })
   const timers = useRef({})
@@ -139,6 +144,7 @@ export function AppProvider({ children }) {
           provider: r.provider || null,
           model: r.model || null,
           pinned: !!r.pinned,
+          archived: !!r.archived,
           touchedAt: r.touchedAt || r.createdAt,
         }))
         setConversations(clean)
@@ -162,6 +168,7 @@ export function AppProvider({ children }) {
         provider: conv.provider || null,
         model: conv.model || null,
         pinned: !!conv.pinned,
+        archived: !!conv.archived,
         touchedAt: new Date().toISOString(),
       }
       db.upsert('conversations', payload, conv.id)
@@ -181,7 +188,7 @@ export function AppProvider({ children }) {
         touchedAt: new Date().toISOString(),
       }
       next[idx] = merged
-      if (patch.messages || patch.title || patch.pinned !== undefined) persistConversation(merged)
+      if (patch.messages || patch.title || patch.pinned !== undefined || patch.archived !== undefined) persistConversation(merged)
       return [...next].sort((a, b) => String(b.touchedAt || '').localeCompare(String(a.touchedAt || '')))
     })
   }, [persistConversation])
@@ -293,6 +300,11 @@ export function AppProvider({ children }) {
   }, [])
 
   const clearActivity = useCallback(() => setActivityLog([]), [])
+
+  /* سجل النشاط دائم عبر الجلسات (محلي على الجهاز فقط) */
+  useEffect(() => {
+    try { localStorage.setItem('aios_activity_v1', JSON.stringify(activityLog.slice(0, 100))) } catch { /* quota */ }
+  }, [activityLog])
 
   const addWorkflow = useCallback(({ title, prompt, cadence = 'عند الحاجة' } = {}) => {
     const item = {

@@ -226,6 +226,7 @@ export default function PcControl() {
         { label: 'إصدار Windows', icon: 'Info', run: () => execOut('[System.Environment]::OSVersion.VersionString; (Get-ItemProperty "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion").DisplayVersion') },
         { label: 'البرامج المثبتة', icon: 'Layout', run: () => execOut('Get-ItemProperty "HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*", "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*" -ErrorAction SilentlyContinue | Where-Object DisplayName | Select-Object -First 40 -ExpandProperty DisplayName') },
         { label: 'برامج بدء التشغيل', icon: 'Rocket', run: () => execOut('Get-CimInstance Win32_StartupCommand | Select-Object -First 25 | ForEach-Object { "$($_.Name) — $($_.Command)" }') },
+        { label: 'صحة الأقراص', icon: 'HardDrive', run: () => execOut('Get-PhysicalDisk | ForEach-Object { $d = $_; $wear = ""; try { $wear = (Get-StorageReliabilityCounter -PhysicalDisk $d -ErrorAction Stop).Wear } catch {}; "$($d.FriendlyName) — الحالة: $($d.HealthStatus) — الحرارة/الاستعمال: $wear" }') },
       ],
     },
     {
@@ -284,6 +285,9 @@ export default function PcControl() {
       title: 'العمليات والشبكة', icon: 'Activity',
       actions: [
         { label: 'أعلى العمليات ذاكرة', icon: 'Activity', run: () => execOut('Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 15 | ForEach-Object { "$($_.ProcessName) pid=$($_.Id) $([Math]::Round($_.WorkingSet64/1MB,1)) MB" }') },
+        { label: 'أعلى العمليات معالجًا', icon: 'Cpu', run: () => execOut('Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne "_Total" -and $_.Name -ne "Idle" } | Sort-Object PercentProcessorTime -Descending | Select-Object -First 12 | ForEach-Object { "$($_.Name) pid=$($_.IDProcess) CPU=$($_.PercentProcessorTime)%" }') },
+        { label: 'اتصالات الشبكة النشطة', icon: 'Globe', run: () => execOut('Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue | Group-Object OwningProcess | Sort-Object Count -Descending | Select-Object -First 12 | ForEach-Object { $n = try { (Get-Process -Id ([int]$_.Name) -ErrorAction Stop).ProcessName } catch { "?" }; "$n pid=$($_.Name) — $($_.Count) اتصالًا" }') },
+        { label: 'إيقاف خدمة ويندوز…', icon: 'Ban', run: () => { const name = promptFor('اسم الخدمة (مثال: Spooler أو WSearch)'); if (!name) throw new Error('أُلغي'); if (!confirmFor(`إيقاف خدمة «${name}» الآن؟ قد تتأثر برامج تستخدمها.`)) throw new Error('أُلغي من المستخدم'); return execOut(`Stop-Service -Name '${name.replace(/'/g, "''")}' -Force -ErrorAction Stop; "stopped"`) } },
         { label: 'إنهاء عملية بالاسم…', icon: 'X', run: () => { const name = promptFor('اسم العملية (مثال: notepad)'); if (!name) throw new Error('أُلغي'); if (!confirmFor(`إنهاء كل عمليات «${name}»؟`)) throw new Error('أُلغي من المستخدم'); return execOut(`Stop-Process -Name '${name.replace(/'/g, "''")}' -Force -ErrorAction SilentlyContinue; "done"`) } },
         { label: 'إنهاء عملية برقمها…', icon: 'X', run: () => { const pid = promptFor('رقم العملية PID'); if (!pid) throw new Error('أُلغي'); if (!confirmFor(`إنهاء العملية ${pid}؟`)) throw new Error('أُلغي من المستخدم'); return doOut({ op: 'proc.kill', pid: Number(pid) }) } },
         { label: 'عناوين IP المحلية', icon: 'Globe', run: () => execOut('Get-NetIPAddress -AddressFamily IPv4 | Where-Object IPAddress -notlike "169.*" | ForEach-Object { "$($_.InterfaceAlias): $($_.IPAddress)" }') },

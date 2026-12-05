@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { weatherLookup, currencyLookup } from '../weblive'
+import { weatherLookup, currencyLookup, rssLookup } from '../weblive'
 import { useNavigate } from 'react-router-dom'
 import Icon from '../components/Icon'
 import Chart from '../components/Chart'
@@ -175,6 +175,158 @@ function MorningBriefing() {
             </ul>
           )}
         </div>
+      </div>
+    </section>
+  )
+}
+
+function RssReader() {
+  const { pushToast } = useApp()
+  const [url, setUrl] = useState(() => { try { return localStorage.getItem('aios_rss_url') || 'https://news.google.com/rss?hl=ar&gl=EG&ceid=EG:ar' } catch { return '' } })
+  const [items, setItems] = useState([])
+  const [busy, setBusy] = useState(false)
+  const [loaded, setLoaded] = useState(false)
+  const load = async (target) => {
+    const feed = String(target ?? url).trim()
+    if (!feed) return
+    setBusy(true)
+    try { localStorage.setItem('aios_rss_url', feed) } catch { /* ignore */ }
+    const r = await rssLookup(feed).catch(() => null)
+    if (r?.items?.length) { setItems(r.items); setLoaded(true) }
+    else { setItems([]); setLoaded(true); pushToast('لم تُرجع الخلاصة عناصر — تحقق من الرابط (https عام) وحاول مجددًا', 'warn') }
+    setBusy(false)
+  }
+  return (
+    <section className="card p-3.5 anim-fade-up" aria-label="قارئ خلاصات RSS">
+      <div className="flex items-center gap-1.5">
+        <Icon name="Rss" size={14} className="text-orange-300" />
+        <h2 className="text-[12px] font-bold text-slate-100">قارئ خلاصات RSS</h2>
+        <span className="ms-auto text-[9.5px] text-slate-500">يجلب عبر خادم التطبيق عند حظر CORS</span>
+      </div>
+      <div className="mt-2 flex gap-1.5">
+        <input value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') load() }} dir="ltr" placeholder="https://example.com/feed.xml" aria-label="رابط خلاصة RSS" className="field min-w-0 flex-1 rounded-lg px-2 py-1.5 text-[11px] text-slate-100 outline-none text-left" />
+        <button type="button" disabled={busy || !url.trim()} onClick={() => load()} className="rounded-lg bg-orange-400 px-3 py-1.5 text-[11px] font-extrabold text-[#431407] disabled:opacity-40 inline-flex items-center gap-1">
+          <Icon name={busy ? 'Loader2' : 'RefreshCw'} size={11} className={busy ? 'animate-spin' : ''} /> قراءة
+        </button>
+      </div>
+      <div className="mt-1.5 flex flex-wrap gap-1">
+        {[['أخبار Google (عربي)', 'https://news.google.com/rss?hl=ar&gl=EG&ceid=EG:ar'], ['أخبار Google (إنجليزي)', 'https://news.google.com/rss?hl=en&gl=US&ceid=US:en']].map(([label, preset]) => (
+          <button key={preset} type="button" onClick={() => { setUrl(preset); load(preset) }} className="rounded-full border border-white/[0.09] bg-white/[0.03] px-2 py-0.5 text-[9.5px] font-bold text-slate-300 hover:border-orange-300/40">{label}</button>
+        ))}
+      </div>
+      {loaded && !items.length && !busy && <p className="mt-2 text-[11px] text-slate-500">لا عناصر — الصق رابط خلاصة RSS/Atom عام (https) ثم اضغط قراءة.</p>}
+      {!!items.length && (
+        <ul className="mt-2 space-y-1 max-h-44 overflow-y-auto scroll-thin">
+          {items.slice(0, 10).map((it, i) => (
+            <li key={i}>
+              <a href={it.link} target="_blank" rel="noopener noreferrer" className="group flex items-start gap-1.5 rounded-lg px-1.5 py-1 hover:bg-white/[0.04]">
+                <Icon name="ExternalLink" size={10} className="mt-0.5 shrink-0 text-slate-600 group-hover:text-orange-300" />
+                <span className="min-w-0">
+                  <span className="block truncate text-[11px] font-semibold text-slate-200 group-hover:text-white">{it.title}</span>
+                  <span className="block text-[9px] text-slate-500">{it.source}{it.pubDate ? ` · ${it.pubDate}` : ''}</span>
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+const SHORTCUT_ROUTES = [
+  ['/dashboard', 'لوحة القيادة'], ['/chat', 'المحادثة'], ['/builder', 'استوديو التطبيقات'], ['/education', 'التعليم'],
+  ['/pc', 'التحكم بالكمبيوتر'], ['/models', 'النماذج المحلية'], ['/lab', 'مختبر النماذج'], ['/library', 'المكتبة'], ['/settings', 'الإعدادات'],
+]
+
+function CustomQuickButtons() {
+  const navigate = useNavigate()
+  const [items, setItems] = useState(() => { try { return JSON.parse(localStorage.getItem('aios_dash_shortcuts') || '[]') } catch { return [] } })
+  const [label, setLabel] = useState('')
+  const [route, setRoute] = useState('/chat')
+  const save = (next) => { setItems(next); try { localStorage.setItem('aios_dash_shortcuts', JSON.stringify(next)) } catch { /* quota */ } }
+  return (
+    <section className="card p-3.5 anim-fade-up" aria-label="أزراري السريعة المخصصة">
+      <div className="flex items-center gap-1.5">
+        <Icon name="Zap" size={14} className="text-amber-300" />
+        <h2 className="text-[12px] font-bold text-slate-100">أزراري السريعة</h2>
+        <span className="ms-auto text-[9.5px] text-slate-500">اختصاراتك الخاصة لأقسام تفتحها كثيرًا</span>
+      </div>
+      {!!items.length && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {items.map((it, i) => (
+            <span key={i} className="inline-flex items-center gap-1 rounded-full border border-amber-300/25 bg-amber-400/[0.08] ps-2.5 pe-1 py-1">
+              <button type="button" onClick={() => navigate(it.path)} className="text-[10.5px] font-bold text-amber-100">{it.label}</button>
+              <button type="button" onClick={() => save(items.filter((_, j) => j !== i))} aria-label={`حذف الاختصار ${it.label}`} className="p-0.5 text-slate-500 hover:text-rose-300"><Icon name="X" size={10} /></button>
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="اسم الزر…" aria-label="اسم الاختصار الجديد" className="field min-w-[110px] flex-1 rounded-lg px-2 py-1.5 text-[11px] text-slate-100 outline-none" />
+        <select value={route} onChange={(e) => setRoute(e.target.value)} aria-label="قسم الاختصار" className="field rounded-lg px-1.5 py-1.5 text-[11px] text-slate-100 outline-none">
+          {SHORTCUT_ROUTES.map(([p, t]) => <option key={p} value={p}>{t}</option>)}
+        </select>
+        <button type="button" disabled={!label.trim()} onClick={() => { save([...items, { label: label.trim().slice(0, 30), path: route }].slice(0, 12)); setLabel('') }} className="rounded-lg bg-amber-400 px-3 py-1.5 text-[11px] font-extrabold text-[#451a03] disabled:opacity-40">أضف</button>
+      </div>
+    </section>
+  )
+}
+
+function CalculatorWidget() {
+  const [expr, setExpr] = useState('')
+  const [result, setResult] = useState('')
+  const compute = () => {
+    const e = expr.trim()
+    if (!e || !/^[0-9+\-*/.()\s%]+$/.test(e) || e.length > 120) { setResult('تعبير غير صالح — أرقام وعمليات فقط'); return }
+    try {
+      const v = Function('"use strict";return(' + e.replace(/%/g, '/100') + ')')()
+      if (typeof v !== 'number' || !Number.isFinite(v)) { setResult('نتيجة غير عددية'); return }
+      setResult(`= ${Math.round(v * 1e10) / 1e10}`)
+    } catch { setResult('خطأ في التعبير') }
+  }
+  return (
+    <section className="card p-3.5 anim-fade-up" aria-label="آلة حاسبة سريعة">
+      <div className="flex items-center gap-1.5">
+        <Icon name="Calculator" size={14} className="text-sky-300" />
+        <h2 className="text-[12px] font-bold text-slate-100">آلة حاسبة سريعة</h2>
+        <span className="ms-auto text-[9.5px] text-slate-500" dir="ltr">0-9 + - * / ( ) %</span>
+      </div>
+      <div className="mt-2 flex gap-1.5">
+        <input value={expr} onChange={(e) => setExpr(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') compute() }} dir="ltr" inputMode="decimal" placeholder="2 * (45 + 5) / 4" aria-label="تعبير حسابي" className="field min-w-0 flex-1 rounded-lg px-2 py-1.5 text-[12px] text-slate-100 outline-none text-left font-mono" />
+        <button type="button" onClick={compute} className="rounded-lg bg-sky-400 px-3 py-1.5 text-[11px] font-extrabold text-[#082f49]">=</button>
+        <button type="button" onClick={() => { setExpr(''); setResult('') }} aria-label="مسح الآلة الحاسبة" className="rounded-lg border border-white/10 px-2 py-1.5 text-slate-400 hover:text-slate-100"><Icon name="X" size={11} /></button>
+      </div>
+      {result && <p className="mt-1.5 text-[12px] font-bold text-sky-100 font-mono" dir="auto" aria-live="polite">{result}</p>}
+    </section>
+  )
+}
+
+function DailyReminderWidget() {
+  const { pushToast } = useApp()
+  const [cfg, setCfg] = useState(() => { try { return JSON.parse(localStorage.getItem('aios_daily_reminder') || '{"time":"09:00","enabled":false,"text":""}') } catch { return { time: '09:00', enabled: false, text: '' } } })
+  const save = (next) => { setCfg(next); try { localStorage.setItem('aios_daily_reminder', JSON.stringify(next)) } catch { /* ignore */ } }
+  const toggle = async () => {
+    if (!cfg.enabled && 'Notification' in window && Notification.permission === 'default') {
+      const perm = await Notification.requestPermission()
+      if (perm !== 'granted') { pushToast('لم يُمنح إذن الإشعارات — سيظهر التذكير داخل التطبيق فقط', 'warn') }
+    }
+    save({ ...cfg, enabled: !cfg.enabled })
+    pushToast(!cfg.enabled ? `فُعّل التذكير اليومي عند ${cfg.time}` : 'أُوقف التذكير اليومي', 'ok')
+  }
+  return (
+    <section className="card p-3.5 anim-fade-up" aria-label="تذكير يومي">
+      <div className="flex items-center gap-1.5">
+        <Icon name="Bell" size={14} className="text-violet-300" />
+        <h2 className="text-[12px] font-bold text-slate-100">تذكير يومي</h2>
+        <span className="ms-auto text-[9.5px] text-slate-500">إشعار متصفح أو تنبيه داخل التطبيق في الوقت المحدد</span>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <input type="time" value={cfg.time} onChange={(e) => save({ ...cfg, time: e.target.value })} aria-label="وقت التذكير اليومي" className="field rounded-lg px-2 py-1.5 text-[12px] text-slate-100 outline-none" dir="ltr" />
+        <input value={cfg.text || ''} onChange={(e) => save({ ...cfg, text: e.target.value })} placeholder="نص التذكير (اختياري)…" aria-label="نص التذكير اليومي" className="field min-w-[140px] flex-1 rounded-lg px-2 py-1.5 text-[11px] text-slate-100 outline-none" />
+        <button type="button" onClick={toggle} aria-pressed={cfg.enabled} className={`rounded-lg px-3 py-1.5 text-[11px] font-extrabold ${cfg.enabled ? 'bg-violet-400 text-[#2e1065]' : 'border border-white/12 text-slate-200'}`}>
+          {cfg.enabled ? 'مفعّل — اضغط للإيقاف' : 'تفعيل'}
+        </button>
       </div>
     </section>
   )
@@ -378,6 +530,13 @@ export default function Dashboard() {
         </section>
 
         <MorningBriefing />
+
+        <div className="grid gap-2 mb-3 lg:grid-cols-2">
+          <RssReader />
+          <CustomQuickButtons />
+          <CalculatorWidget />
+          <DailyReminderWidget />
+        </div>
 
         {/* الإجراءات السريعة */}
         <div className="grid grid-cols-3 md:grid-cols-6 gap-2 mb-3">

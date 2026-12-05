@@ -6,7 +6,7 @@ import { useApp } from '../hooks/useAppState'
 import {
   ollamaPull, ollamaDelete, ollamaPs, ollamaUnload, ollamaVersion,
   formatBytes, formatSpeed, formatEta, getEndpoints, CLOUD_ENGINE,
-  diagnose, relayState, pcExec, pcInfo, freeLocalModelMemory,
+  diagnose, relayState, pcExec, pcInfo, freeLocalModelMemory, ollamaChat,
 } from '../engine'
 import {
   assessModel, recommendModel, detectDeviceProfile, loadCachedDeviceProfile,
@@ -59,6 +59,9 @@ export default function ModelHub() {
   const [diagBusy, setDiagBusy] = useState(false)
   const [device, setDevice] = useState(() => loadCachedDeviceProfile() || browserDeviceInfo())
   const [deviceBusy, setDeviceBusy] = useState(false)
+  const [latencyText, setLatencyText] = useState('')
+  const [latencyBusy, setLatencyBusy] = useState(false)
+  const lastUsedMap = (() => { try { return JSON.parse(localStorage.getItem('aios_model_last_used') || '{}') } catch { return {} } })()
   const [memMode, setMemModeState] = useState(() => getMemoryMode())
   const controllers = useRef({})
   const stats = useRef({})
@@ -244,6 +247,34 @@ export default function ModelHub() {
     }
   }
 
+  const measureLatency = async () => {
+    const model = settings.localModel
+    if (!model) { pushToast('اختر نموذجًا محليًا أولًا لقياس زمن استجابته', 'warn'); return }
+    setLatencyBusy(true)
+    setLatencyText('')
+    const t0 = Date.now()
+    let firstAt = 0
+    try {
+      const reply = await ollamaChat({
+        model,
+        messages: [{ role: 'user', content: 'اكتب جملة قصيرة واحدة عن الشتاء.' }],
+        temperature: 0.2,
+        numCtx: 4096,
+        numPredict: 384,
+        modelMeta: ollama.models.find((x) => x.name === model) || { name: model },
+        onToken: () => { if (!firstAt) firstAt = Date.now() },
+        onThinking: (t) => { if (!firstAt && !String(t || '').startsWith('تفريغ')) firstAt = Date.now() },
+      })
+      const total = ((Date.now() - t0) / 1000).toFixed(1)
+      const firstTxt = firstAt ? ((firstAt - t0) / 1000).toFixed(1) : '—'
+      setLatencyText(`النموذج ‎${model}‎: أول رمز بعد ${firstTxt}ث · الإجابة الكاملة في ${total}ث (شامل تحميل النموذج عند الحاجة) — الرد: ${String(reply || '').replace(/\s+/g, ' ').slice(0, 80)}`)
+    } catch (err) {
+      setLatencyText(`فشل القياس: ${err?.message || 'خطأ'}`)
+    } finally {
+      setLatencyBusy(false)
+    }
+  }
+
   const freeNow = async () => {
     try {
       pushToast('جارٍ تفريغ ذاكرة النماذج المحلية…', 'info')
@@ -262,6 +293,7 @@ export default function ModelHub() {
     if (!ollama.models.length) { pushToast('لا نماذج مثبتة بعد — نزّل نموذجًا أولاً', 'warn'); return }
     const rec = recommendModel(ollama.models, dev, { numCtx: settings.numCtx, mode: memMode })
     if (!rec.model) { pushToast(rec.reason, 'error'); return }
+    if (settings.localModel && settings.localModel !== rec.model.name) ollamaUnload(settings.localModel).catch(() => {})
     setSettings({ provider: 'local', localModel: rec.model.name, numCtx: rec.assessment.recommendedCtx })
     pushToast(`${rec.reason} — طُبّق في المحادثة.`, 'ok')
   }
@@ -276,6 +308,7 @@ export default function ModelHub() {
     } else if (a.tier === 'reduced') {
       pushToast(`سيعمل هذا النموذج بسياق مخفّض آمن (${(a.recommendedCtx || 4096).toLocaleString('en-US')}) — أبطأ لكن دون تعليق الجهاز`, 'info')
     }
+    if (settings.localModel && settings.localModel !== m.name) ollamaUnload(settings.localModel).catch(() => {})
     setSettings({ provider: 'local', localModel: m.name, numCtx: Math.min(settings.numCtx || 8192, a.recommendedCtx || 8192) })
     pushToast(`تم اختيار ${m.name} بسياق آمن لجهازك (${(a.recommendedCtx || settings.numCtx || 8192).toLocaleString('en-US')})`, 'ok')
   }
@@ -498,6 +531,10 @@ export default function ModelHub() {
             <button onClick={freeNow} className="text-[10.5px] px-2.5 py-1.5 rounded-lg border border-amber-400/30 bg-amber-500/10 text-amber-100 hover:bg-amber-500/20 flex items-center gap-1.5">
               <Icon name="Trash2" size={11} /> تفريغ ذاكرة النماذج الآن
             </button>
+            <button onClick={measureLatency} disabled={latencyBusy} className="text-[10.5px] px-2.5 py-1.5 rounded-lg border border-sky-400/30 bg-sky-500/10 text-sky-100 hover:bg-sky-500/20 flex items-center gap-1.5 disabled:opacity-50">
+              {latencyBusy ? <Icon name="Loader2" size={11} className="animate-spin" /> : <Icon name="Timer" size={11} />} قياس زمن استجابة النموذج الحالي
+            </button>
+            {latencyText && <span className="w-full text-[10px] text-sky-200" role="status">{latencyText}</span>}
             <span className="text-[9.5px] text-slate-500">يختار أكبر نموذج مثبّت يتسع بأمان في ذاكرتك، ويضبط طول السياق معه. التقدير محافظ ويتغير مع البرامج المفتوحة (ComfyUI/الألعاب).</span>
           </div>
           {currentAssessment && (currentAssessment.tier === 'tight' || currentAssessment.tier === 'risk' || currentAssessment.tier === 'reduced') && (
@@ -643,6 +680,7 @@ export default function ModelHub() {
                         {m.quant ? ` · ${m.quant}` : ''}
                         {inRam ? ` · في الذاكرة${inRam.size ? ` · محمّل ${formatBytes(inRam.size)}` : ''}${inRam.vram ? ` · VRAM ${formatBytes(inRam.vram)}` : ''}${inRam.until && Number.isFinite(Date.parse(inRam.until)) ? ` · حتى ${new Date(inRam.until).toLocaleTimeString()}` : ''}` : ''}
                         {fitA.footprint ? ` · ذاكرة متوقعة ~${fitA.footprint.totalGB} ج.ب` : ''}
+                        {lastUsedMap[m.name] ? ` · آخر استخدام ${new Date(lastUsedMap[m.name]).toLocaleDateString('ar-EG-u-nu-latn', { day: '2-digit', month: '2-digit' })} ${new Date(lastUsedMap[m.name]).toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' })}` : ''}
                       </p>
                     </div>
                     {hasDevice && fitChip(fitA)}

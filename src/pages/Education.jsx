@@ -982,6 +982,7 @@ export default function Education() {
   const [webSources, setWebSources] = useState(false)
   const [pomo, setPomo] = useState({ phase: 'work', secLeft: 25 * 60, running: false })
   const [examMinutes, setExamMinutes] = useState(0)
+  const [silentMode, setSilentMode] = useState(() => { try { return localStorage.getItem('aios_edu_silent') === '1' } catch { return false } })
   const [qMarks, setQMarks] = useState(1)
   const [chapters, setChapters] = useState('')
   const [numStyle, setNumStyle] = useState('western')
@@ -1386,6 +1387,13 @@ export default function Education() {
     return per
   }, [questions, answers, openSelf, multiPicks])
 
+  const wrongQuestions = useMemo(() => questions.filter((q, i) => {
+    if (q.type === 'open') return !openSelf[i]
+    if (q.type === 'multi') { const p = new Set(multiPicks[i] || []); const tg = q.answerIndexes || []; return !(p.size === tg.length && tg.every((x) => p.has(x))) }
+    if (q.type === 'match' || q.type === 'order') return answers[i] !== 1
+    return answers[i] !== q.answerIndex
+  }), [questions, answers, openSelf, multiPicks])
+
   const current = questions[qIndex]
   const clock = `${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')}`
   const dn = (s) => (numStyle === 'eastern' ? String(s ?? '').replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[+d]) : String(s ?? ''))
@@ -1457,7 +1465,7 @@ export default function Education() {
   const chooseOption = (optIdx) => {
     if (!current || revealed[qIndex]) return
     setAnswers((a) => ({ ...a, [qIndex]: optIdx }))
-    setRevealed((r) => ({ ...r, [qIndex]: true }))
+    if (!silentMode) setRevealed((r) => ({ ...r, [qIndex]: true }))
   }
 
   const nextQuestion = () => {
@@ -1465,14 +1473,14 @@ export default function Education() {
     else { setQIndex(qIndex + 1) }
   }
 
-  const checkMulti = () => { setRevealed((r) => ({ ...r, [qIndex]: true })) }
+  const checkMulti = () => { if (!silentMode) setRevealed((r) => ({ ...r, [qIndex]: true })) }
 
   const checkMatch = () => {
     if (!current) return
     const picks = matchPicks[qIndex] || {}
     const ok = (current.pairs || []).every((p, pi) => picks[pi] === (current.shuffledRights || []).findIndex((r) => r.pair === pi))
     setAnswers((a) => ({ ...a, [qIndex]: ok ? 1 : 0 }))
-    setRevealed((r) => ({ ...r, [qIndex]: true }))
+    if (!silentMode) setRevealed((r) => ({ ...r, [qIndex]: true }))
   }
 
   const checkOrder = () => {
@@ -1480,7 +1488,7 @@ export default function Education() {
     const seq = orderPicks[qIndex] || []
     const ok = seq.length === (current.items || []).length && seq.every((v, i) => v === i)
     setAnswers((a) => ({ ...a, [qIndex]: ok ? 1 : 0 }))
-    setRevealed((r) => ({ ...r, [qIndex]: true }))
+    if (!silentMode) setRevealed((r) => ({ ...r, [qIndex]: true }))
   }
 
   const speakText = (text) => {
@@ -1539,6 +1547,39 @@ export default function Education() {
     setBank(next)
     saveJson(BANK_KEY, next)
     pushToast(`أُضيف ${fresh.length} سؤالًا إلى بنك الأسئلة (الإجمالي ${next.length})`, 'ok')
+  }
+
+  /* بطاقات إكمال فورية من النص الملصق (بلا نموذج): يحذف أطول كلمة في كل جملة طويلة ويجعلها الإجابة */
+  const clozeCardsFromText = () => {
+    const text = String(sourceText || '').trim()
+    if (!text) { pushToast('الصق نص الدرس أولاً في حقل «نص الدرس» أعلاه', 'warn'); return }
+    const sentences = text.replace(/\s+/g, ' ').split(/(?<=[.!؟?])\s+/).map((s) => s.trim()).filter((s) => s.length >= 40)
+    const out = []
+    for (const s of sentences) {
+      const words = s.split(/\s+/).filter((w) => w.replace(/[^\p{L}\p{N}]/gu, '').length >= 5)
+      if (!words.length) continue
+      const target = [...words].sort((a, b) => b.length - a.length)[0]
+      const answer = target.replace(/[^\p{L}\p{N}]/gu, '')
+      if (!answer) continue
+      out.push({ id: uid(), front: s.replace(target, '……'), back: answer })
+    }
+    if (!out.length) { pushToast('النص قصير — الصق فقرات أطول (جمل من 40 حرفًا فأكثر)', 'warn'); return }
+    const list = out.slice(0, 60)
+    setCards(list); setCardIndex(0); setCardFlipped(false); setKnownIds([]); setUnknownIds([])
+    pushToast(`أُنشئت ${list.length} بطاقة إكمال فورية من نصك (بلا نموذج)`, 'ok')
+  }
+
+  const exportBankCsv = async () => {
+    if (!bank.length) return
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`
+    const rows = [['السؤال', 'الخيارات', 'الإجابة الصحيحة', 'النوع', 'التعليل']]
+    for (const q of bank) {
+      const answer = q.type === 'multi' ? (q.answerIndexes || []).map((i) => (q.options || [])[i] || '').join(' | ') : (q.options || [])[q.answerIndex] || q.answer || ''
+      rows.push([q.question || '', (q.options || []).join(' | '), answer, q.type || '', q.explanation || ''])
+    }
+    const csv = '﻿' + rows.map((r) => r.map(esc).join(',')).join('\r\n')
+    await saveTextFile(csv, `question-bank-${new Date().toISOString().slice(0, 10)}.csv`, 'text/csv;charset=utf-8')
+    pushToast(`نُزّل بنك الأسئلة كاملًا (${bank.length} سؤالًا) كملف CSV`, 'ok')
   }
 
   const createFromBank = () => {
@@ -2060,6 +2101,7 @@ export default function Education() {
                   <div className="col-span-2 flex flex-wrap gap-1.5">
                     <button type="button" onClick={() => setDuelMode((v) => !v)} aria-pressed={duelMode} className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[10.5px] font-bold transition ${duelMode ? 'bg-emerald-400 text-[#052e22]' : 'border border-white/10 text-slate-300 hover:bg-white/[0.06]'}`}><Icon name="Users" size={11} /> لاعبان على نفس الجهاز</button>
                     <button type="button" onClick={() => setWebSources((v) => !v)} aria-pressed={webSources} className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[10.5px] font-bold transition ${webSources ? 'bg-emerald-400 text-[#052e22]' : 'border border-white/10 text-slate-300 hover:bg-white/[0.06]'}`}><Icon name="Globe" size={11} /> مصادر ويب عند التوليد</button>
+                    <button type="button" onClick={() => { const next = !silentMode; setSilentMode(next); try { localStorage.setItem('aios_edu_silent', next ? '1' : '0') } catch { /* ignore */ } }} aria-pressed={silentMode} className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[10.5px] font-bold transition ${silentMode ? 'bg-amber-400 text-[#451a03]' : 'border border-white/10 text-slate-300 hover:bg-white/[0.06]'}`}><Icon name="EyeOff" size={11} /> وضع الامتحان الصامت (بلا تصحيح فوري)</button>
                   </div>
                   <div>
                     <label htmlFor="edu-minutes" className={labelCls}>مؤقّت الامتحان</label>
@@ -2371,6 +2413,9 @@ export default function Education() {
                       )}
                     </div>
                     <span className="ms-auto flex flex-wrap gap-1.5">
+                      {!!wrongQuestions.length && (
+                        <button type="button" onClick={() => { setQuestions(wrongQuestions.map((q) => ({ ...q }))); setExamTitle(`${examTitle || 'اختبار'} — إعادة الأسئلة الخاطئة`); resetPlayer(); pushToast(`بدأت إعادة ${wrongQuestions.length} سؤالًا خاطئًا فقط`, 'ok') }} className="inline-flex items-center gap-1.5 rounded-xl bg-rose-400 px-3 py-2 text-[11.5px] font-extrabold text-[#4c0519]"><Icon name="RotateCcw" size={12} /> أعد الأسئلة الخاطئة فقط ({wrongQuestions.length})</button>
+                      )}
                       <button type="button" onClick={resetPlayer} className={primaryBtn}><Icon name="RotateCcw" size={12} /> العب مجددًا</button>
                       <button type="button" onClick={() => window.print()} className={ghostBtn}><Icon name="Printer" size={11} /> طباعة الامتحان</button>
                       <button type="button" onClick={downloadExamHtml} className={ghostBtn}><Icon name="Download" size={11} /> تنزيل كملف</button>
@@ -2430,6 +2475,7 @@ export default function Education() {
                   </select>
                 </div>
                 <button type="button" onClick={generateCards} disabled={busy} className={`${primaryBtn} w-full justify-center`}><Icon name="Layers" size={14} /> {busy ? 'جارٍ الإنشاء…' : 'أنشئ البطاقات'}</button>
+                <button type="button" onClick={clozeCardsFromText} className={`${ghostBtn} w-full justify-center`}><Icon name="Zap" size={13} /> بطاقات إكمال فورية من النص (بلا نموذج)</button>
                 <p className="text-[10px] leading-relaxed text-slate-500">اضغط البطاقة لقلبها ورؤية الإجابة، وعلّم ما تعرفه لمراجعة ما تبقى فقط.</p>
               </div>
             </section>
@@ -2987,6 +3033,7 @@ export default function Education() {
               <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-white"><Icon name="Database" size={14} className="text-emerald-300" /> بنك الأسئلة ({bank.length})</h2>
               <span className="ms-auto flex gap-1.5">
                 <button type="button" onClick={createFromBank} className={primaryBtn}><Icon name="Sparkles" size={12} /> إنشاء اختبار من البنك</button>
+                <button type="button" onClick={exportBankCsv} className={ghostBtn}><Icon name="Download" size={12} /> تنزيل البنك CSV</button>
                 <button type="button" onClick={() => { setBank([]); saveJson(BANK_KEY, []); pushToast('فُرّغ بنك الأسئلة', 'info') }} className={ghostBtn}>تفريغ البنك</button>
               </span>
             </div>
@@ -3018,6 +3065,29 @@ export default function Education() {
                 </span>
               ))}
             </div>
+            {(() => {
+              const days = Array.from({ length: 7 }, (_, i) => {
+                const d = new Date(Date.now() - i * 86400000)
+                const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+                const total = attempts.filter((a) => { const ad = new Date(a.at); return `${ad.getFullYear()}-${String(ad.getMonth() + 1).padStart(2, '0')}-${String(ad.getDate()).padStart(2, '0')}` === key }).reduce((s, a) => s + (a.total || 0), 0)
+                return { key, total, label: new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'short' }).format(d) }
+              }).reverse()
+              const max = Math.max(1, ...days.map((d) => d.total))
+              return (
+                <div className="mt-3 rounded-xl border border-white/[0.07] bg-black/20 p-3">
+                  <p className="text-[11px] font-extrabold text-slate-100">نشاط آخر 7 أيام (أسئلة منجزة)</p>
+                  <div className="mt-2 flex items-end gap-1.5 h-24" role="img" aria-label={`رسم نشاط أسبوعي: ${days.map((d) => `${d.label} ${d.total}`).join('، ')}`}>
+                    {days.map((d) => (
+                      <div key={d.key} className="flex-1 flex flex-col items-center gap-1">
+                        <span className="text-[9px] font-bold text-slate-300">{dn(d.total)}</span>
+                        <div className="w-full rounded-t-md bg-emerald-400/70" style={{ height: `${Math.max(4, Math.round((d.total / max) * 64))}px` }} />
+                        <span className="text-[8.5px] text-slate-500">{d.label}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )
+            })()}
             {(() => {
               const counts = new Map()
               attempts.forEach((a) => (a.wrong || []).forEach((w) => counts.set(w, (counts.get(w) || 0) + 1)))

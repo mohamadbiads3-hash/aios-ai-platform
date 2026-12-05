@@ -67,6 +67,10 @@ export default function Chat({ capabilityId, setCapabilityId }) {
   const [feedbackText, setFeedbackText] = useState('')
   const [editingId, setEditingId] = useState(null)
   const [editText, setEditText] = useState('')
+  const [findOpen, setFindOpen] = useState(false)
+  const [findQuery, setFindQuery] = useState('')
+  const [findIdx, setFindIdx] = useState(0)
+  const [showTemplates, setShowTemplates] = useState(false)
 
   const skipSync = useRef(null)
   const scrollRef = useRef(null)
@@ -84,6 +88,46 @@ export default function Chat({ capabilityId, setCapabilityId }) {
     if (!d.startsWith('/')) return []
     return SLASH.filter((s) => s.cmd.startsWith(d) || d === '/')
   }, [draft])
+
+  const PROMPT_TEMPLATES = [
+    { label: 'لخّص باختصار', text: 'لخّص النص التالي في نقاط قصيرة واضحة:\n' },
+    { label: 'اشرح ببساطة', text: 'اشرح لي الموضوع التالي بأسلوب بسيط مع مثال من الحياة اليومية: ' },
+    { label: 'مثال عملي', text: 'أعطِ مثالًا عمليًا مفصّلًا على: ' },
+    { label: 'قارن بين شيئين', text: 'قارن بين الشيئين التاليين في جدول، مع خلاصة في النهاية:\n١) \n٢) ' },
+    { label: 'خطة مذاكرة', text: 'ضع لي خطة مذاكرة من 7 أيام لموضوع: ' },
+    { label: 'صحّح لغتي', text: 'صحّح النص التالي لغويًا وأسلوبيًا، واذكر أهم 3 ملاحظات:\n' },
+    { label: 'أفكار إبداعية', text: 'اقترح 10 أفكار إبداعية عملية حول: ' },
+    { label: 'راجع هذا الكود', text: 'راجع الكود التالي، ابحث عن الأخطاء وحسّن الأداء والأمان، ثم اشرح كل تغيير:\n```\n```' },
+  ]
+
+  /* بحث داخل المحادثة الحالية */
+  const findMatches = useMemo(() => {
+    const q = findQuery.trim().toLowerCase()
+    if (!q) return []
+    return messages.map((m, i) => (String(m.content || '').toLowerCase().includes(q) ? i : -1)).filter((i) => i >= 0)
+  }, [findQuery, messages])
+  useEffect(() => { setFindIdx(0) }, [findQuery, activeId])
+  const goFind = (dir) => {
+    if (!findMatches.length) return
+    const next = ((findIdx + dir) % findMatches.length + findMatches.length) % findMatches.length
+    setFindIdx(next)
+    const mid = messages[findMatches[next]]?.id
+    if (mid) document.querySelector(`[data-msg="${mid}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
+
+  const exportConversationMD = async () => {
+    if (!messages.length) { pushToast('لا رسائل لتصديرها بعد', 'warn'); return }
+    const title = conv?.title || 'محادثة'
+    const lines = [`# ${title}`, `تُصدير بتاريخ: ${new Date().toLocaleString('ar-EG-u-nu-latn')}`, '']
+    for (const m of messages) {
+      lines.push(`## ${m.role === 'user' ? 'أنت' : 'المساعد'}${m.model ? ` (${m.model})` : ''}`, '', String(m.content || ''))
+      if (m.attachments?.length) lines.push('', `_مرفقات: ${m.attachments.map((a) => a.name || 'مرفق').join('، ')}_`)
+      lines.push('')
+    }
+    const name = `${title.replace(/[\\/:*?"<>|]/g, '').trim().slice(0, 40) || 'conversation'}.md`
+    await saveTextFile(lines.join('\n'), name, 'text/markdown;charset=utf-8')
+    pushToast('نُزّلت المحادثة كاملة كملف Markdown', 'ok')
+  }
 
   useEffect(() => { convIdRef.current = activeId }, [activeId])
   useEffect(() => { messagesRef.current = messages }, [messages])
@@ -615,7 +659,10 @@ export default function Chat({ capabilityId, setCapabilityId }) {
       const finalMessages = messagesRef.current.map((m) => ({ ...m, streaming: false }))
       recordActivity({ title: 'انتهى ردّ المحادثة', area: 'المحادثة', status: cancelRef.current ? 'info' : activityStatus, detail: cancelRef.current ? 'أُوقف الطلب' : activityStatus === 'error' ? 'تعذّر الإكمال' : 'اكتمل' })
       const patch = { messages: finalMessages }
-      if (isNewConversation) patch.title = typed.slice(0, 48)
+      if (isNewConversation) {
+        const cleaned = typed.split('\n')[0].replace(/^(مرحبًا|مرحبا|هاي|اهلا|أهلا|hi|hello|hey|سلام)[\s!،.]*/i, '').replace(/[?؟!.]+\s*$/, '').trim()
+        patch.title = cleaned.length > 48 ? cleaned.slice(0, 48).replace(/\s+\S*$/, '') : (cleaned || typed.slice(0, 48))
+      }
       updateConversation(convId, patch)
     }
   }
@@ -849,8 +896,8 @@ export default function Chat({ capabilityId, setCapabilityId }) {
           </div>
         ) : (
           <div className="max-w-3xl mx-auto px-3 md:px-6 py-4 space-y-4">
-            {messages.map((m) => (
-              <div key={m.id} data-msg={m.id} className="anim-fade-up">
+            {messages.map((m, mi) => (
+              <div key={m.id} data-msg={m.id} className={`anim-fade-up ${findMatches[findIdx] === mi ? 'rounded-2xl ring-2 ring-amber-300/70 ring-offset-2 ring-offset-[#070A12]' : ''}`}>
                 {m.role === 'user' ? (
                   <div className="flex justify-start">
                     <div className="max-w-[88%] rounded-2xl rounded-tr-md bg-indigo-500/[0.14] border border-indigo-400/20 px-3.5 py-2.5">
@@ -1125,6 +1172,27 @@ export default function Chat({ capabilityId, setCapabilityId }) {
         )}
       </div>
 
+      {findOpen && (
+        <div className="shrink-0 px-3 md:px-5 pt-2" role="search">
+          <div className="mx-auto flex max-w-3xl items-center gap-1.5 rounded-xl border border-amber-300/25 bg-amber-400/[0.05] px-2 py-1.5">
+            <Icon name="Search" size={13} className="text-amber-300 shrink-0" />
+            <input
+              autoFocus
+              value={findQuery}
+              onChange={(e) => setFindQuery(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); goFind(e.shiftKey ? -1 : 1) } if (e.key === 'Escape') { setFindOpen(false); setFindQuery('') } }}
+              placeholder="ابحث داخل هذه المحادثة…"
+              aria-label="بحث داخل المحادثة"
+              className="min-w-0 flex-1 bg-transparent outline-none text-[12px] text-slate-100 placeholder:text-slate-500"
+            />
+            <span className="text-[10px] font-bold text-amber-100 shrink-0" aria-live="polite">{findQuery.trim() ? (findMatches.length ? `${findIdx + 1}/${findMatches.length}` : 'لا نتائج') : ''}</span>
+            <button type="button" onClick={() => goFind(-1)} disabled={!findMatches.length} aria-label="النتيجة السابقة" className="p-1 rounded-md text-slate-300 hover:bg-white/[0.07] disabled:opacity-30"><Icon name="ChevronUp" size={13} /></button>
+            <button type="button" onClick={() => goFind(1)} disabled={!findMatches.length} aria-label="النتيجة التالية" className="p-1 rounded-md text-slate-300 hover:bg-white/[0.07] disabled:opacity-30"><Icon name="ChevronDown" size={13} /></button>
+            <button type="button" onClick={() => { setFindOpen(false); setFindQuery('') }} aria-label="إغلاق البحث" className="p-1 rounded-md text-slate-400 hover:text-rose-300 hover:bg-white/[0.07]"><Icon name="X" size={13} /></button>
+          </div>
+        </div>
+      )}
+
       {(() => {
         const pinned = messages.filter((m) => m.pinned)
         if (!pinned.length) return null
@@ -1157,6 +1225,24 @@ export default function Chat({ capabilityId, setCapabilityId }) {
                   <span className="text-[10.5px] text-slate-400">{s.label}</span>
                 </button>
               ))}
+            </div>
+          )}
+
+          {showTemplates && (
+            <div className="mb-2 glass rounded-xl p-2 anim-pop" role="menu" aria-label="قوالب الأوامر الجاهزة">
+              <p className="px-1 pb-1.5 text-[10px] font-bold text-slate-400">قوالب جاهزة — اضغط أي قالب لملء حقل الكتابة (يمكنك تعديله قبل الإرسال):</p>
+              <div className="flex flex-wrap gap-1.5">
+                {PROMPT_TEMPLATES.map((t) => (
+                  <button
+                    key={t.label}
+                    type="button"
+                    onClick={() => { setDraft(t.text); setShowTemplates(false) }}
+                    className="rounded-full border border-indigo-300/25 bg-indigo-400/[0.08] px-2.5 py-1 text-[10.5px] font-bold text-indigo-100 hover:bg-indigo-400/[0.16]"
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
@@ -1199,6 +1285,33 @@ export default function Chat({ capabilityId, setCapabilityId }) {
               onChange={(e) => handleFiles(e.target.files)}
               aria-label="اختيار صور أو ملفات نصية، الحد الأقصى ثلاثة مرفقات"
             />
+            <button
+              onClick={() => setFindOpen((v) => !v)}
+              aria-pressed={findOpen}
+              className={`p-2 rounded-xl transition-colors shrink-0 ${findOpen ? 'text-amber-300 bg-amber-400/15' : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.06]'}`}
+              title="بحث داخل المحادثة"
+              aria-label="بحث داخل المحادثة الحالية"
+            >
+              <Icon name="Search" size={17} />
+            </button>
+            <button
+              onClick={exportConversationMD}
+              disabled={!messages.length}
+              className="p-2 rounded-xl text-slate-400 hover:text-slate-200 hover:bg-white/[0.06] transition-colors shrink-0 disabled:opacity-40"
+              title="تصدير المحادثة كملف Markdown"
+              aria-label="تصدير المحادثة كاملة"
+            >
+              <Icon name="Download" size={17} />
+            </button>
+            <button
+              onClick={() => setShowTemplates((v) => !v)}
+              aria-pressed={showTemplates}
+              className={`p-2 rounded-xl transition-colors shrink-0 ${showTemplates ? 'text-indigo-300 bg-indigo-400/15' : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.06]'}`}
+              title="قوالب أوامر جاهزة"
+              aria-label="قوالب الأوامر الجاهزة"
+            >
+              <Icon name="FileText" size={17} />
+            </button>
             <button
               onClick={() => send('لخّص محادثتنا حتى الآن: ما تم إنجازه، القرارات المهمة، وما هو قادم')}
               disabled={busy || !messages.length}

@@ -168,6 +168,7 @@ export default function Builder() {
   const [log, setLog] = useState([])
   const [showLog, setShowLog] = useState(true)
   const [fullPreview, setFullPreview] = useState(false)
+  const [compareSnapId, setCompareSnapId] = useState(null)
   const [loaded, setLoaded] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [loadAttempt, setLoadAttempt] = useState(0)
@@ -1670,6 +1671,27 @@ ${research.notes}`
     pushToast(`استُبدل ${count} تطابقاً في ${current.name}`, 'ok')
   }
 
+  const replaceAllFiles = () => {
+    if (!findText) return
+    let total = 0
+    const touched = []
+    const next = files.map((f) => {
+      const c = String(f.content || '')
+      const n = c.split(findText).length - 1
+      if (n > 0) { total += n; touched.push(f.name) }
+      return n > 0 ? { ...f, content: c.split(findText).join(replaceText) } : f
+    })
+    if (!total) { pushToast('لا يوجد تطابق في أي ملف', 'warn'); return }
+    takeSnapshot('قبل الاستبدال الشامل في كل الملفات')
+    setFiles(next)
+    pushToast(`استُبدل ${total} تطابقاً في ${touched.length} ملف — يمكن التراجع من النسخ`, 'ok')
+  }
+
+  const copyQualityReport = async () => {
+    const text = [`تقرير حارس الجودة — ${gate.ok ? 'ناجح' : 'يحتاج مراجعة'} (${gate.okCount}/${gate.total})`, ...gate.rows.map((r) => `${r.ok ? '✓' : '✗'} ${r.label} — ${r.detail}`)].join('\n')
+    try { await navigator.clipboard.writeText(text); pushToast('نُسخ تقرير الجودة', 'ok') } catch { pushToast('تعذّر النسخ', 'error') }
+  }
+
   const clearProject = () => {
     if (!window.confirm('تفريغ مساحة الاستوديو بالكامل (المحادثة والملفات والملاحظات والنسخ السابقة)؟')) return
     setMessages([])
@@ -2076,6 +2098,7 @@ ${research.notes}`
                     <button type="button" aria-pressed={current?.name === f.name} aria-label={`فتح الملف ${f.name}; انقر مرتين لإعادة التسمية`} onClick={() => setActiveFile(f.name)} onDoubleClick={() => renameFile(f.name)} className="flex items-center gap-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-300">
                       <Icon name={/\.css$/i.test(f.name) ? 'Palette' : /\.js$/i.test(f.name) ? 'Braces' : 'FileCode2'} size={9} />
                       <span dir="ltr" className="ltr">{f.name}</span>
+                      <span className="text-[8.5px] text-slate-500">{String(f.content || '').split('\n').length} سطر</span>
                     </button>
                     <button type="button" aria-label={`حذف الملف ${f.name}`} onClick={() => removeFile(f.name)} className="text-slate-500 hover:text-rose-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-300">
                       <Icon name="X" size={8} />
@@ -2120,6 +2143,7 @@ ${research.notes}`
                     className="field rounded-lg px-2 py-1 text-[10.5px] text-slate-100 outline-none flex-1"
                   />
                   <button onClick={replaceAll} className="text-[10px] px-2 py-1 rounded-lg btn-primary text-white font-semibold shrink-0">استبدال الكل</button>
+                  <button onClick={replaceAllFiles} className="text-[10px] px-2 py-1 rounded-lg border border-indigo-400/30 bg-indigo-500/10 text-indigo-100 font-semibold shrink-0" title="استبدال النص نفسه في كل ملفات المشروع (مع نسخة احتياطية قبلها)">كل الملفات</button>
                   <button onClick={() => setFindOpen(false)} className="p-1 text-slate-500 hover:text-slate-200 shrink-0"><Icon name="X" size={11} /></button>
                 </div>
               )}
@@ -2323,19 +2347,49 @@ ${research.notes}`
                 </div>
               ) : (
                 <div className="space-y-1.5">
-                  {snapshots.map((s) => (
-                    <div key={s.id} className="flex items-center gap-2 px-2.5 py-2 rounded-xl border border-white/[0.07] bg-white/[0.02]">
-                      <Icon name="FileArchive" size={12} className="text-indigo-300 shrink-0" />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[11px] text-slate-200 truncate">{s.label}</p>
-                        <p className="text-[9px] text-slate-500">{s.files.length} ملف · {new Date(s.at).toLocaleString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}</p>
+                  {snapshots.map((s) => {
+                    const snapMap = new Map((s.files || []).map((f) => [f.name, String(f.content || '')]))
+                    const curMap = new Map(files.map((f) => [f.name, String(f.content || '')]))
+                    const diffs = []
+                    for (const name of new Set([...snapMap.keys(), ...curMap.keys()])) {
+                      if (!snapMap.has(name)) diffs.push({ name, kind: 'added', note: 'جديد في الحالي' })
+                      else if (!curMap.has(name)) diffs.push({ name, kind: 'removed', note: 'حُذف من الحالي' })
+                      else if (snapMap.get(name) !== curMap.get(name)) {
+                        const d = curMap.get(name).split('\n').length - snapMap.get(name).split('\n').length
+                        diffs.push({ name, kind: 'changed', note: `${d > 0 ? '+' : ''}${d} سطر` })
+                      }
+                    }
+                    const open = compareSnapId === s.id
+                    return (
+                    <div key={s.id} className="px-2.5 py-2 rounded-xl border border-white/[0.07] bg-white/[0.02]">
+                      <div className="flex items-center gap-2">
+                        <Icon name="FileArchive" size={12} className="text-indigo-300 shrink-0" />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[11px] text-slate-200 truncate">{s.label}</p>
+                          <p className="text-[9px] text-slate-500">{s.files.length} ملف · {new Date(s.at).toLocaleString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}</p>
+                        </div>
+                        <button type="button" onClick={() => setCompareSnapId(open ? null : s.id)} aria-expanded={open} className="text-[10px] px-2 py-1 rounded-lg border border-white/12 text-slate-200 hover:bg-white/[0.06]">قارن بالحالي</button>
+                        <button onClick={() => restoreSnapshot(s)} className="text-[10px] px-2 py-1 rounded-lg btn-primary text-white font-semibold">استعادة</button>
+                        <button onClick={() => setSnapshots((prev) => prev.filter((x) => x.id !== s.id))} className="p-1 text-slate-500 hover:text-rose-300" title="حذف النسخة">
+                          <Icon name="Trash2" size={11} />
+                        </button>
                       </div>
-                      <button onClick={() => restoreSnapshot(s)} className="text-[10px] px-2 py-1 rounded-lg btn-primary text-white font-semibold">استعادة</button>
-                      <button onClick={() => setSnapshots((prev) => prev.filter((x) => x.id !== s.id))} className="p-1 text-slate-500 hover:text-rose-300" title="حذف النسخة">
-                        <Icon name="Trash2" size={11} />
-                      </button>
+                      {open && (
+                        <div className="mt-1.5 space-y-0.5 text-[9.5px]">
+                          {diffs.length === 0
+                            ? <p className="text-emerald-300">لا فروق — النسخة مطابقة للملفات الحالية تمامًا.</p>
+                            : diffs.map((d) => (
+                              <p key={d.name} className="flex items-center gap-1.5">
+                                <Icon name={d.kind === 'added' ? 'Plus' : d.kind === 'removed' ? 'Minus' : 'FileEdit'} size={9} className={d.kind === 'added' ? 'text-emerald-300' : d.kind === 'removed' ? 'text-rose-300' : 'text-amber-300'} />
+                                <span className="font-semibold text-slate-200 ltr" dir="ltr">{d.name}</span>
+                                <span className="text-slate-500">{d.note}</span>
+                              </p>
+                            ))}
+                        </div>
+                      )}
                     </div>
-                  ))}
+                    )
+                  })}
                 </div>
               )}
             </div>
@@ -2357,7 +2411,13 @@ ${research.notes}`
                     <Icon name="ShieldCheck" size={11} className={gate.ok ? 'text-emerald-300' : 'text-amber-300'} />
                     <span className="text-[10.5px] font-bold text-slate-200">حارس الجودة الإجباري</span>
                     <span className="chip ms-auto shrink-0">{gate.okCount}/{gate.total} فحوص ناجحة</span>
+                    <button type="button" onClick={copyQualityReport} className="p-1 rounded-md text-slate-400 hover:text-emerald-300 hover:bg-white/[0.06] shrink-0" title="نسخ تقرير الجودة كنص" aria-label="نسخ تقرير الجودة">
+                      <Icon name="Copy" size={11} />
+                    </button>
                   </div>
+                  <p className="text-[9px] text-slate-500 mb-1.5">
+                    إجمالي المشروع: {files.length} ملف · {files.reduce((s, f) => s + String(f.content || '').split('\n').length, 0)} سطر · {kb(files.reduce((s, f) => s + String(f.content || '').length, 0))}
+                  </p>
                   <div className="space-y-1">
                     {gate.rows.map((row) => (
                       <div key={row.id} className="flex items-start gap-1.5 text-[10px] leading-relaxed">

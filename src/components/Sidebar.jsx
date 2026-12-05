@@ -40,17 +40,20 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse, on
     createConversation, deleteConversation, services, checkServices, updateConversation,
   } = useApp()
   const [query, setQuery] = useState('')
+  const [showArchived, setShowArchived] = useState(false)
   const navigate = useNavigate()
 
   const filtered = useMemo(() => {
     const q = query.trim()
+    const inView = conversations.filter((c) => !!c.archived === showArchived)
     const base = q
-      ? conversations.filter((c) =>
+      ? inView.filter((c) =>
         (c.title || '').includes(q) || (c.messages || []).some((m) => String(m.content || '').includes(q)),
       )
-      : conversations
+      : inView
     return [...base].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned))
-  }, [conversations, query])
+  }, [conversations, query, showArchived])
+  const archivedCount = conversations.filter((c) => c.archived).length
 
   const isLocal = settings.provider === 'local'
   const online = ollama.status === 'online' && ollama.models.length > 0
@@ -214,11 +217,19 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse, on
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto scroll-thin px-2 pb-2 space-y-0.5">
+            <button
+              type="button"
+              onClick={() => setShowArchived((v) => !v)}
+              aria-pressed={showArchived}
+              className={`w-full flex items-center gap-1.5 px-2 py-1 rounded-lg text-[9.5px] font-bold transition-colors ${showArchived ? 'bg-amber-400/15 text-amber-100' : 'text-slate-500 hover:text-slate-300 hover:bg-white/[0.04]'}`}
+            >
+              <Icon name="Archive" size={10} /> {showArchived ? 'عرض المحادثات الحالية' : `المحادثات المؤرشفة${archivedCount ? ` (${archivedCount})` : ''}`}
+            </button>
             {filtered.length === 0 && (
               <div className="text-center px-3 py-6">
                 <Icon name="MessageSquare" size={20} className="mx-auto text-slate-600 mb-1.5" />
                 <p className="text-[11px] text-slate-500 leading-relaxed">
-                  {conversations.length ? 'لا نتائج للبحث' : 'لا محادثات بعد — ابدأ الأولى'}
+                  {showArchived && !archivedCount ? 'لا محادثات مؤرشفة بعد' : conversations.length ? 'لا نتائج للبحث' : 'لا محادثات بعد — ابدأ الأولى'}
                 </p>
               </div>
             )}
@@ -242,6 +253,14 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse, on
                   title={c.pinned ? 'إلغاء التثبيت' : 'تثبيت المحادثة'}
                 >
                   <Icon name="Pin" size={11} />
+                </button>
+                <button
+                  onClick={(e) => { e.stopPropagation(); updateConversation(c.id, { archived: !c.archived }) }}
+                  className="opacity-0 group-hover:opacity-100 p-1 rounded text-slate-500 hover:text-amber-300 hover:bg-amber-500/10 transition-all"
+                  title={c.archived ? 'استعادة من الأرشيف' : 'أرشفة المحادثة'}
+                  aria-label={c.archived ? 'استعادة المحادثة من الأرشيف' : 'أرشفة المحادثة'}
+                >
+                  <Icon name="Archive" size={11} />
                 </button>
                 <button
                   onClick={(e) => { e.stopPropagation(); deleteConversation(c.id) }}

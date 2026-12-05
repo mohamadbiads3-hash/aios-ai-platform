@@ -203,6 +203,15 @@ function Shell() {
       }
 
       if (typing) return
+      if (e.altKey && !e.metaKey && !e.ctrlKey) {
+        const m = /^Digit([1-9])$/.exec(e.code || '')
+        if (m) {
+          e.preventDefault()
+          const routes = ['/dashboard', '/chat', '/builder', '/education', '/pc', '/models', '/lab', '/library', '/settings']
+          navigate(routes[Number(m[1]) - 1])
+          return
+        }
+      }
       if (e.key === '?') {
         e.preventDefault()
         setShortcutsOpen(true)
@@ -211,6 +220,30 @@ function Shell() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [createConversation, navigate])
+
+  /* التذكير اليومي: يفحص الوقت كل 30 ثانية ويطلق إشعار متصفح (أو تنبيه داخل التطبيق) مرة واحدة يوميًا */
+  useEffect(() => {
+    const check = () => {
+      try {
+        const cfg = JSON.parse(localStorage.getItem('aios_daily_reminder') || 'null')
+        if (!cfg?.enabled || !cfg.time) return
+        const now = new Date()
+        const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+        const today = now.toDateString()
+        if (hhmm !== cfg.time || cfg.lastFired === today) return
+        localStorage.setItem('aios_daily_reminder', JSON.stringify({ ...cfg, lastFired: today }))
+        const body = String(cfg.text || 'حان وقت جلستك اليومية في منصتك — راجع لوحة القيادة الآن.')
+        if ('Notification' in window && Notification.permission === 'granted') {
+          try { new Notification('AIOS — تذكير يومي', { body }) } catch { pushToast(body, 'info') }
+        } else {
+          pushToast(`تذكير: ${body}`, 'info')
+        }
+      } catch { /* التذكير اختياري */ }
+    }
+    check()
+    const t = setInterval(check, 30000)
+    return () => clearInterval(t)
+  }, [pushToast])
 
   const handleActivate = (cap) => {
     setCapabilityId(cap?.id || null)

@@ -624,6 +624,29 @@ export async function newsLookup(query, { signal } = {}) {
 }
 
 /**
+ * قراءة خلاصة RSS/Atom عامة: أولاً عبر وكيل الخادم ‎/api/rss‎ (يتجاوز CORS)،
+ * ثم محاولة مباشرة من المتصفح. يعيد { items } أو null عند الفشل.
+ */
+export async function rssLookup(feedUrl, { signal } = {}) {
+  const url = String(feedUrl || '').trim()
+  if (!/^https:\/\//i.test(url) || url.length > 600) return null
+  const apiBase = globalThis.__AIOS_API_BASE__ ?? (typeof location !== 'undefined' ? location.origin : 'http://127.0.0.1:8787')
+  try {
+    const data = await http.getJSON(`${apiBase}/api/rss?url=${encodeURIComponent(url)}`, { signal, timeoutMs: 20000 })
+    if (Array.isArray(data?.items) && data.items.length) return { kind: 'rss', title: url, items: data.items }
+    if (Array.isArray(data?.items)) return { kind: 'rss', title: url, items: [] }
+  } catch { /* جرّب المباشر */ }
+  try {
+    const res = await http.fetch(url, { signal, timeoutMs: 20000 })
+    if (res.status >= 200 && res.status < 300) {
+      const items = parseGoogleNewsRss(res.body, 12)
+      return { kind: 'rss', title: url, items }
+    }
+  } catch { /* لا خلاصة */ }
+  return null
+}
+
+/**
  * بحث ويب عام للمنشئ والمحادثة: روابط صريحة عبر Jina، ثم DuckDuckGo،
  * ثم الموسوعات/الطقس عبر liveSearch. يعيد null عند عدم العثور على شيء.
  */

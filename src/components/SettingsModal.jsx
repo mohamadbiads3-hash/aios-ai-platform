@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import Icon from './Icon'
@@ -7,6 +7,18 @@ import { CLOUD_PROFILES, CLOUD_PROVIDERS, findCloudProvider, keyedCloudCheck } f
 import { listManusModels } from '../lib/manus-api'
 import { clearProviderKey, readProviderKey, writeProviderKey } from '../lib/provider-key-store'
 import { assessModel, loadCachedDeviceProfile, deviceKnown, FIT_TIERS } from '../lib/deviceProfile'
+import { saveTextFile } from '../fileExport'
+
+const BACKUP_SENSITIVE = /(token|sb-|pin_hash|bridge-token)/i
+function collectBackupData() {
+  const data = {}
+  for (let i = 0; i < localStorage.length; i += 1) {
+    const k = localStorage.key(i)
+    if (!k || !k.startsWith('aios_') || BACKUP_SENSITIVE.test(k)) continue
+    try { data[k] = JSON.parse(localStorage.getItem(k)) } catch { data[k] = localStorage.getItem(k) }
+  }
+  return data
+}
 
 function Coach({ title, steps }) {
   return (
@@ -44,6 +56,34 @@ export default function SettingsModal({ open, onClose }) {
     const meta = (ollama.models || []).find((m) => m.name === settings.localModel) || { name: settings.localModel }
     return assessModel(meta, deviceProfile, { numCtx: settings.numCtx })
   })()
+  const backupInputRef = useRef(null)
+  const exportBackup = async () => {
+    const data = collectBackupData()
+    const payload = { app: 'AIOS-BACKUP', version: 1, exportedAt: new Date().toISOString(), data }
+    await saveTextFile(JSON.stringify(payload, null, 2), `aios-backup-${new Date().toISOString().slice(0, 10)}.json`, 'application/json;charset=utf-8')
+    pushToast(`نُزّل النسخ الاحتياطي (${Object.keys(data).length} مفتاح محلي — دون أي رموز أو مفاتيح)`, 'ok')
+  }
+  const importBackup = async (file) => {
+    try {
+      const text = await file.text()
+      const parsed = JSON.parse(text)
+      if (parsed?.app !== 'AIOS-BACKUP' || !parsed?.data || typeof parsed.data !== 'object') {
+        pushToast('ملف النسخ الاحتياطي غير صالح', 'error')
+        return
+      }
+      const keys = Object.keys(parsed.data).filter((k) => k.startsWith('aios_') && !BACKUP_SENSITIVE.test(k))
+      if (!keys.length) { pushToast('لا بيانات قابلة للاستيراد في الملف', 'warn'); return }
+      if (!window.confirm(`استيراد النسخ الاحتياطي سيستبدل ${keys.length} إعدادًا محليًا حاليًا (الإعدادات، التعليم، التفضيلات…). البيانات السحابية لا تتأثر. متابعة؟`)) return
+      for (const k of keys) {
+        const v = parsed.data[k]
+        localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v))
+      }
+      pushToast('استُورد النسخ الاحتياطي — يعاد تحميل التطبيق الآن', 'ok')
+      setTimeout(() => window.location.reload(), 700)
+    } catch {
+      pushToast('تعذّر قراءة ملف النسخ الاحتياطي', 'error')
+    }
+  }
 
   useEffect(() => {
     if (!open || settings.provider !== 'cloud') return undefined
@@ -648,6 +688,32 @@ export default function SettingsModal({ open, onClose }) {
             <p className="text-[9.5px] text-slate-500 mt-2 leading-relaxed">
               المتصفح يمنع أي موقع من الوصول لخدمات جهازك افتراضياً — السماح أعلاه ضروري. بعض المتصفحات (Safari) تحجب هذا الاتصال من موقع آمن؛ Chrome أو Edge يعملان بشكل أفضل.
             </p>
+          </section>
+
+          {/* النسخ الاحتياطي الكامل */}
+          <section className="rounded-2xl border border-white/[0.07] bg-white/[0.025] p-3.5" aria-label="النسخ الاحتياطي الكامل">
+            <h3 className="text-[12px] font-bold text-slate-200 mb-2 flex items-center gap-1.5">
+              <Icon name="Save" size={13} className="text-emerald-300" /> النسخ الاحتياطي الكامل (على جهازك)
+            </h3>
+            <p className="text-[10px] text-slate-500 leading-relaxed mb-2">
+              ملف JSON واحد بكل إعداداتك المحلية وتفضيلاتك وبيانات التعليم وسجل النشاط — دون رموز دخول أو مفاتيح مزودين (تُستبعد دائمًا). الاستيراد يستبدل الإعدادات المحلية الحالية بعد تأكيدك.
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              <button type="button" onClick={exportBackup} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-400 px-3 py-1.5 text-[11px] font-extrabold text-[#052e22]">
+                <Icon name="Download" size={11} /> تنزيل النسخ الاحتياطي
+              </button>
+              <button type="button" onClick={() => backupInputRef.current?.click()} className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 px-3 py-1.5 text-[11px] font-bold text-slate-200 hover:bg-white/[0.05]">
+                <Icon name="Upload" size={11} /> استيراد نسخ احتياطي
+              </button>
+              <input
+                ref={backupInputRef}
+                type="file"
+                accept="application/json,.json"
+                className="hidden"
+                aria-label="اختيار ملف النسخ الاحتياطي"
+                onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) importBackup(f) }}
+              />
+            </div>
           </section>
 
           {/* روابط الإعدادات المركزية */}

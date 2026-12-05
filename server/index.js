@@ -7,7 +7,7 @@ import { completeChat, listAllowedModels, streamCompleteChat } from './llm.js'
 import { handleProviderApi } from './vercel-provider-handler.js'
 import { completeWithUserKey, listUserKeyModels, ProviderError } from './provider-llm.js'
 import { supabaseConfig, verifySupabaseSession } from './supabase-auth.js'
-import { fetchNewsItems } from './news.js'
+import { fetchNewsItems, fetchRssFeed, isPublicFeedUrl } from './news.js'
 
 // Local development: pick up .env.server.local / .env.server / .env.local
 // when present. Values already set by the hosting platform always win.
@@ -257,6 +257,29 @@ app.get('/api/news', async (req, res) => {
     return res.json({ items })
   } catch {
     return res.status(502).json({ error: { code: 'NEWS_UPSTREAM_ERROR', message: 'تعذّر جلب الأخبار حاليًا.' }, items: [] })
+  }
+})
+
+// قارئ خلاصات RSS عام (https فقط، بلا مضيفين خاصين) — الجلب من الخادم يتجاوز CORS.
+app.get('/api/rss', async (req, res) => {
+  const url = String(req.query?.url || '').trim()
+  if (!isPublicFeedUrl(url)) {
+    return res.status(400).json({ error: { code: 'BAD_FEED_URL', message: 'رابط الخلاصة يجب أن يكون https عامًا.' }, items: [] })
+  }
+  const key = req.ip || 'local'
+  const now = Date.now()
+  const recent = (newsBuckets.get(key) || []).filter((t) => now - t < 60000)
+  if (recent.length >= 30) {
+    return res.status(429).json({ error: { code: 'RATE_LIMITED', message: 'طلبات كثيرة — حاول بعد قليل.' }, items: [] })
+  }
+  recent.push(now)
+  newsBuckets.set(key, recent)
+  try {
+    const items = await fetchRssFeed(url)
+    res.setHeader('Cache-Control', 'public, max-age=300')
+    return res.json({ items })
+  } catch {
+    return res.status(502).json({ error: { code: 'RSS_UPSTREAM_ERROR', message: 'تعذّر جلب الخلاصة حاليًا.' }, items: [] })
   }
 })
 

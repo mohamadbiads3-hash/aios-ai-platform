@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Icon from './Icon'
 import { useApp } from '../hooks/useAppState'
-import { formatBytes, CLOUD_PROFILES, findCloudProfile } from '../engine'
+import { formatBytes, CLOUD_PROFILES, findCloudProfile, ollamaUnload } from '../engine'
 import { saveTextFile } from '../fileExport'
 import { assessModel, loadCachedDeviceProfile, FIT_TIERS, deviceKnown } from '../lib/deviceProfile'
 
@@ -174,6 +174,7 @@ export default function TopBar({ onOpenMenu, onOpenCapabilities, onOpenSettings,
                     key={m.name}
                     onClick={() => {
                       if (fitA?.tier === 'risk' && !window.confirm(`تحذير: هذا النموذج خطير على جهازك\n\n${fitA.reason}\n\nاختياره قد يعلّق الحاسوب. متابعة؟`)) return
+                      if (settings.localModel && settings.localModel !== m.name) ollamaUnload(settings.localModel).catch(() => {})
                       setSettings({ provider: 'local', localModel: m.name, ...(fitA ? { numCtx: Math.min(settings.numCtx || 8192, fitA.recommendedCtx || 8192) } : {}) })
                       setModelOpen(false)
                     }}
