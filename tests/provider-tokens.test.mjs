@@ -11,15 +11,15 @@ afterEach(() => {
   else process.env.PROVIDER_MAX_OUTPUT_TOKENS = originalEnv
 })
 
-test('maxOutputTokens defaults to 8192 and clamps to 1024..32768', () => {
+test('maxOutputTokens defaults to 32768 and clamps to 1024..131072', () => {
   delete process.env.PROVIDER_MAX_OUTPUT_TOKENS
-  assert.equal(maxOutputTokens(), 8192)
+  assert.equal(maxOutputTokens(), 32768)
   process.env.PROVIDER_MAX_OUTPUT_TOKENS = '12345'
   assert.equal(maxOutputTokens(), 12345)
   process.env.PROVIDER_MAX_OUTPUT_TOKENS = '999999'
-  assert.equal(maxOutputTokens(), 32768)
+  assert.equal(maxOutputTokens(), 131072)
   process.env.PROVIDER_MAX_OUTPUT_TOKENS = 'not-a-number'
-  assert.equal(maxOutputTokens(), 8192)
+  assert.equal(maxOutputTokens(), 32768)
 })
 
 test('completeWithUserKey sends the configured max_tokens to the provider', async () => {

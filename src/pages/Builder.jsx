@@ -9,10 +9,11 @@ import { db } from '../lib/db'
 import { ollamaChat, cloudChat, webLookup, keyedCloudChat } from '../engine'
 import { saveTextFile, saveBlobFile } from '../fileExport'
 import { storage, AIOS_GAME_ASSET_BUCKET } from '../lib/storage'
-import { parseFiles, composeHtml, mergeProjectFiles, validateImportedProject, getBoundaryWarnings, extractPlan, validateProjectFiles, findMissingPlannedFiles, findIncompleteFiles } from '../lib/builder-protocol'
+import { parseFiles, composeHtml, mergeProjectFiles, validateImportedProject, getBoundaryWarnings, extractPlan, validateProjectFiles, findMissingPlannedFiles, findIncompleteFiles, qualityGate, sanitizeFileName } from '../lib/builder-protocol'
 import { needsFreshInfo } from '../capabilities'
 import PlanPanel from './builder/PlanPanel'
 import BuildLogPanel from './builder/BuildLogPanel'
+import HomeView from './builder/HomeView'
 
 export { parseFiles, composeHtml, mergeProjectFiles }
 
@@ -182,7 +183,7 @@ function kb(n) {
 }
 
 export default function Builder() {
-  const { settings, pushToast, recordActivity } = useApp()
+  const { settings, setSettings, pushToast, recordActivity } = useApp()
   const navigate = useNavigate()
 
   const [messages, setMessages] = useState([])
@@ -230,6 +231,13 @@ export default function Builder() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [plan, setPlan] = useState(null)
   const [planBusy, setPlanBusy] = useState(false)
+  const [view, setView] = useState('home')
+  const [projects, setProjects] = useState([])
+  const [projectsLoaded, setProjectsLoaded] = useState(false)
+  const [activeProjectId, setActiveProjectId] = useState(null)
+  const [projectTitle, setProjectTitle] = useState('')
+  const [publishedUrl, setPublishedUrl] = useState('')
+  const [builderTarget, setBuilderTarget] = useState('web')
 
   const scrollRef = useRef(null)
   const editorRef = useRef(null)
@@ -260,6 +268,11 @@ export default function Builder() {
   const previewFrameRef = useRef(null)
   const fullPreviewFrameRef = useRef(null)
   const planCtx = useRef({ plan: null, research: null })
+  const activeProjectIdRef = useRef(null)
+  const projectTitleRef = useRef('')
+  const publishedUrlRef = useRef('')
+  const builderTargetRef = useRef('web')
+  const pendingStartRef = useRef(null)
   const lastLiveParseRef = useRef(0)
   const previewStorageRef = useRef(null)
   if (!previewStorageRef.current) {
@@ -277,10 +290,16 @@ export default function Builder() {
     try { localStorage.setItem('aios_builder_preview_storage_v1', JSON.stringify(previewStorageRef.current)) } catch { /* quota */ }
   }, [])
 
+  useEffect(() => { projectTitleRef.current = projectTitle }, [projectTitle])
+  useEffect(() => { publishedUrlRef.current = publishedUrl }, [publishedUrl])
+  useEffect(() => { builderTargetRef.current = builderTarget }, [builderTarget])
+  useEffect(() => { activeProjectIdRef.current = activeProjectId }, [activeProjectId])
+
   const html = useMemo(() => composeHtml(files), [files])
   const previewChannel = useMemo(() => `preview_${Date.now()}_${Math.random().toString(16).slice(2)}`, [html, previewKey])
   const previewDoc = useMemo(() => withCapture(html, previewChannel, window.location.origin, previewStorageRef.current, previewAssets(files)), [html, previewChannel])
   const warnings = useMemo(() => validateProjectFiles(files, html), [files, html])
+  const gate = useMemo(() => qualityGate(files, html), [files, html])
   const boundaryWarnings = useMemo(() => getBoundaryWarnings(files), [files])
   const current = files.find((f) => f.name === activeFile) || files[0] || null
   const errors = consoleLines.filter((c) => c.level === 'error')
@@ -310,41 +329,29 @@ export default function Builder() {
     return () => window.removeEventListener('resize', onResize)
   }, [])
 
-  /* تحميل المشروع */
+  function deriveProjectTitle(row) {
+    if (row?.title) return String(row.title).slice(0, 80)
+    const firstUser = (row?.messages || []).find((m) => m.role === 'user' && m.content)
+    return firstUser ? String(firstUser.content).slice(0, 60) : 'مشروع بدون عنوان'
+  }
+
+  /* تحميل قائمة المشاريع للصفحة الرئيسية — كل مشروع سجل مستقل في مجموعة projects */
   useEffect(() => {
     let alive = true
     ;(async () => {
       try {
-        const row = await db.get('projects', 'builder')
+        const rows = await db.select('projects', {}, { order: '-updatedAt', limit: 100 })
         if (!alive) return
-        if (row) {
-          setMessages(Array.isArray(row.messages) ? row.messages : [])
-          if (Array.isArray(row.files) && row.files.length) {
-            setFiles(row.files.map((f) => ({ name: f.name, content: f.content || '' })))
-            setActiveFile(row.files[0].name)
-          } else if (row.html) {
-            setFiles([{ name: 'index.html', content: row.html }])
-            setActiveFile('index.html')
-          }
-          if (Array.isArray(row.snapshots)) setSnapshots(row.snapshots)
-          if (typeof row.notes === 'string') setNotes(row.notes)
-          if (row.stylePreset) setStyle(row.stylePreset)
-          if (row.stackPreset) setStack(row.stackPreset)
-          if (GAME_MODES.some((mode) => mode.id === row.gameMode)) setGameMode(row.gameMode)
-          if (row.orientation === 'landscape' || row.orientation === 'portrait') setOrientation(row.orientation)
-          if (row.direction) setDir(row.direction)
-          if (Array.isArray(row.assets)) {
-            const restoredAssets = await Promise.all(row.assets.filter((asset) => asset?.bucket === AIOS_GAME_ASSET_BUCKET && asset.path).map(async (asset) => {
-              try { return { ...asset, url: await storage.signedUrl(asset) } } catch { return { ...asset, url: '' } }
-            }))
-            if (alive) setGameAssets(restoredAssets)
-          }
-        }
-        setLoadError('')
-        setLoaded(true)
-      } catch (err) {
-        if (alive) setLoadError(err?.say || err?.message || 'تعذّرت قراءة المشروع المحفوظ.')
-      }
+        setProjects((rows || []).map((row) => ({
+          id: row.id,
+          title: deriveProjectTitle(row),
+          updatedAt: row.updatedAt || row.createdAt || '',
+          fileCount: Array.isArray(row.files) ? row.files.length : 0,
+          snippet: ((row.messages || []).find((m) => m.role === 'user')?.content || '').slice(0, 120),
+          publishedUrl: row.publishedUrl || '',
+        })))
+      } catch { /* تبقى القائمة فارغة عند تعذر القراءة */ }
+      if (alive) setProjectsLoaded(true)
     })()
     return () => { alive = false }
   }, [loadAttempt])
@@ -358,6 +365,10 @@ export default function Builder() {
       files: nextFiles.map((f) => ({ name: f.name, content: String(f.content || '') })),
       html: composedHtml,
       assets: gameAssetsRef.current.map(({ id, filename, bucket, path, sizeBytes, contentType }) => ({ id, filename, bucket, path, sizeBytes, contentType })),
+      title: projectTitleRef.current || 'مشروع جديد',
+      updatedAt: new Date().toISOString(),
+      target: builderTargetRef.current || 'web',
+      publishedUrl: publishedUrlRef.current || '',
       ...extra,
     }
     savePayloadRef.current = payload
@@ -368,7 +379,7 @@ export default function Builder() {
       setSaveStatus('saving')
       saveQueueRef.current = saveQueueRef.current.catch(() => {}).then(async () => {
         if (version !== saveVersionRef.current) return
-        await db.upsert('projects', payload, 'builder')
+        await db.upsert('projects', payload, activeProjectIdRef.current || 'builder')
       }).then(() => {
         if (version === saveVersionRef.current) setSaveStatus('saved')
       }).catch(() => {
@@ -379,6 +390,179 @@ export default function Builder() {
       })
     }, 700)
   }, [])
+
+  const refreshProjects = useCallback(async () => {
+    try {
+      const rows = await db.select('projects', {}, { order: '-updatedAt', limit: 100 })
+      setProjects((rows || []).map((row) => ({
+        id: row.id,
+        title: deriveProjectTitle(row),
+        updatedAt: row.updatedAt || row.createdAt || '',
+        fileCount: Array.isArray(row.files) ? row.files.length : 0,
+        snippet: ((row.messages || []).find((m) => m.role === 'user')?.content || '').slice(0, 120),
+        publishedUrl: row.publishedUrl || '',
+      })))
+      return rows || []
+    } catch {
+      return []
+    }
+  }, [])
+
+  const flushPersist = useCallback(async () => {
+    clearTimeout(saveTimer.current)
+    const payload = savePayloadRef.current
+    const id = activeProjectIdRef.current
+    if (!payload || !id) return
+    saveVersionRef.current += 1
+    await saveQueueRef.current.catch(() => {})
+    try {
+      await db.upsert('projects', payload, id)
+      setSaveStatus('saved')
+    } catch { /* next persist effect will surface the save error */ }
+  }, [])
+
+  const resetWorkspaceState = () => {
+    setMessages([])
+    setFiles([])
+    filesRef.current = []
+    setActiveFile('')
+    setDraft('')
+    setLog([])
+    setConsoleLines([])
+    consoleLinesRef.current = []
+    setSnapshots([])
+    setNotes('')
+    setGameAssets([])
+    setPlan(null)
+    setPlanBusy(false)
+    setPublishedUrl('')
+    setLoadError('')
+  }
+
+  const openProject = async (id) => {
+    if (busyRef.current || planBusy) return
+    await flushPersist()
+    setLoaded(false)
+    resetWorkspaceState()
+    activeProjectIdRef.current = id
+    setActiveProjectId(id)
+    projectTitleRef.current = ''
+    setProjectTitle('')
+    setView('workspace')
+    try {
+      const row = await db.get('projects', id)
+      if (row) {
+        const title = deriveProjectTitle(row)
+        projectTitleRef.current = title
+        setProjectTitle(title)
+        setPublishedUrl(row.publishedUrl || '')
+        const target = row.target === 'android' ? 'android' : 'web'
+        builderTargetRef.current = target
+        setBuilderTarget(target)
+        setMessages(Array.isArray(row.messages) ? row.messages : [])
+        if (Array.isArray(row.files) && row.files.length) {
+          setFiles(row.files.map((f) => ({ name: f.name, content: f.content || '' })))
+          setActiveFile(row.files[0].name)
+        } else if (row.html) {
+          setFiles([{ name: 'index.html', content: row.html }])
+          setActiveFile('index.html')
+        }
+        if (Array.isArray(row.snapshots)) setSnapshots(row.snapshots)
+        if (typeof row.notes === 'string') setNotes(row.notes)
+        if (row.stylePreset) setStyle(row.stylePreset)
+        if (row.stackPreset) setStack(row.stackPreset)
+        if (GAME_MODES.some((mode) => mode.id === row.gameMode)) setGameMode(row.gameMode)
+        if (row.orientation === 'landscape' || row.orientation === 'portrait') setOrientation(row.orientation)
+        if (row.direction) setDir(row.direction)
+        if (Array.isArray(row.assets)) {
+          const restoredAssets = await Promise.all(row.assets.filter((asset) => asset?.bucket === AIOS_GAME_ASSET_BUCKET && asset.path).map(async (asset) => {
+            try { return { ...asset, url: await storage.signedUrl(asset) } } catch { return { ...asset, url: '' } }
+          }))
+          setGameAssets(restoredAssets)
+        }
+      }
+      setLoadError('')
+      setLoaded(true)
+    } catch (err) {
+      setLoadError(err?.say || err?.message || 'تعذّرت قراءة المشروع المحفوظ.')
+    }
+  }
+
+  const createNewProject = async ({ promptText = '', target = 'web', title = '' } = {}) => {
+    if (busyRef.current || planBusy) return null
+    await flushPersist()
+    resetWorkspaceState()
+    const id = `proj_${Date.now()}_${Math.random().toString(16).slice(2, 8)}`
+    activeProjectIdRef.current = id
+    setActiveProjectId(id)
+    const resolvedTitle = (title || promptText || 'مشروع جديد').trim().slice(0, 80) || 'مشروع جديد'
+    projectTitleRef.current = resolvedTitle
+    setProjectTitle(resolvedTitle)
+    const resolvedTarget = target === 'android' ? 'android' : 'web'
+    builderTargetRef.current = resolvedTarget
+    setBuilderTarget(resolvedTarget)
+    setView('workspace')
+    setLoaded(true)
+    try {
+      await db.upsert('projects', { title: resolvedTitle, target: resolvedTarget, messages: [], files: [], updatedAt: new Date().toISOString() }, id)
+    } catch { /* persist effect will retry on first change */ }
+    refreshProjects()
+    if (promptText) pendingStartRef.current = promptText
+    return id
+  }
+
+  const deleteProject = async (id) => {
+    try { await db.delete('projects', id) } catch { /* refresh below surfaces reality */ }
+    setProjects((prev) => prev.filter((p) => p.id !== id))
+    if (id === activeProjectIdRef.current) {
+      resetWorkspaceState()
+      activeProjectIdRef.current = null
+      setActiveProjectId(null)
+      projectTitleRef.current = ''
+      setProjectTitle('')
+      setLoaded(false)
+      setView('home')
+    }
+    pushToast('حُذف المشروع', 'ok')
+    refreshProjects()
+  }
+
+  const renameProject = async (id, title) => {
+    const clean = String(title || '').trim().slice(0, 80)
+    if (!clean) return
+    try { await db.update('projects', id, { title: clean }) } catch { /* list refresh below surfaces reality */ }
+    if (id === activeProjectIdRef.current) {
+      projectTitleRef.current = clean
+      setProjectTitle(clean)
+    }
+    refreshProjects()
+  }
+
+  const goHome = async () => {
+    await flushPersist()
+    await refreshProjects()
+    setView('home')
+  }
+
+  const saveProjectTitle = async () => {
+    const title = projectTitle.trim().slice(0, 80)
+    if (!title || !activeProjectIdRef.current) return
+    projectTitleRef.current = title
+    setProjectTitle(title)
+    try { await db.update('projects', activeProjectIdRef.current, { title }) } catch { /* next persist carries it */ }
+    refreshProjects()
+  }
+
+  // Start a build queued from the home prompt once the fresh workspace
+  // has rendered with empty state (avoids stale-closure project mixing).
+  useEffect(() => {
+    if (view !== 'workspace' || !loaded || planBusy) return
+    const pending = pendingStartRef.current
+    if (!pending) return
+    pendingStartRef.current = null
+    askPlan(pending, { fresh: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, loaded, activeProjectId, planBusy])
 
   const retrySave = () => {
     if (!savePayloadRef.current) return
@@ -540,6 +724,9 @@ export default function Builder() {
         : gameMode === 'canvas'
           ? 'استخدم Canvas 2D وJavaScript مباشرةً بلا مكتبات أو طلب اعتماديات خارجية.'
           : 'عند طلب لعبة 3D استخدم Three.js عبر ES module CDN، وعند طلب لعبة 2D استخدم Phaser 3 عبر CDN. إذا لم تكن المهمة لعبة فالتزم بتقنية المشروع المعتادة.'
+    const targetHint = builderTargetRef.current === 'android'
+      ? '\n- المنصة المستهدفة: تطبيق جوال بعرض أقصى 430px متمركزًا، شريط تنقل سفلي ثابت بأقسام التطبيق، أهداف لمس كبيرة (44px+)، وتخطيط جوال أولًا.'
+      : '\n- المنصة المستهدفة: ويب متجاوب كامل للهاتف واللوحي وسطح المكتب.'
     const p = planCtx.current.plan
     const research = planCtx.current.research
     let extra = ''
@@ -597,7 +784,7 @@ ${research.notes}`
 - اجعل كل إجراء ظاهراً قابلاً للاستخدام، وأظهر بوضوح مصدر البيانات وحالتها؛ لا تستخدم قيماً تجريبية على أنها بيانات حقيقية.
 - عند تعديل مشروع مستورد، افحص مداخله وروابط الملفات، وحافظ على البنية والتقنيات القائمة. المعاينة هنا تشغّل ملفات HTML/CSS/JavaScript في iframe ولا تشغّل npm أو Vite ولا تحوّل JSX/TypeScript أو ملفات الخادم/الثنائيات.
 - في المشروع الجديد ابدأ من index.html؛ في التعديل التفاضلي أخرج الملفات التي تغيّرت فقط.
-- اكتب كوداً نظيفاً بلا أخطاء، وتحقّق أن كل ملف مُغلق ومكتمل.${extra}`
+- اكتب كوداً نظيفاً بلا أخطاء، وتحقّق أن كل ملف مُغلق ومكتمل.${targetHint}${extra}`
   }
 
   const runBuild = async (override, { append, plan: planArg, research, fix, preserveExisting, autoContinue = 0 } = {}) => {
@@ -685,7 +872,7 @@ ${research.notes}`
           model: settings.localModel,
           messages: [{ role: 'system', content: buildSystem() }, ...history],
           temperature: Math.min(settings.temperature, 0.8),
-          numCtx: Math.max(settings.numCtx, 16384),
+          numCtx: Math.max(settings.numCtx, 32768),
           numPredict: -1,
           signal: requestController.signal,
           onToken: (piece) => {
@@ -781,6 +968,10 @@ ${research.notes}`
           issues.push({ tone: 'warn', text: `ملفات بدأها النموذج ولم يكملها فاستُبعدت: ${incompleteNames.join('، ')} — أكملها كاملة بوسوم <<<FILE>>>` })
         }
         const needsCompletion = missingPlanned.length > 0 || incompleteNames.length > 0
+        const gateNow = qualityGate(mappedNow, composeHtml(mappedNow))
+        for (const row of gateNow.rows) {
+          if (!row.ok && row.id !== 'structure') issues.push({ tone: 'warn', text: `حارس الجودة [${row.label}]: ${row.detail}` })
+        }
         if (issues.length) {
           pushLog(`فحص الكود: ${issues.length} ملاحظة${fix ? '' : ' — أبدأ الإصلاح التلقائي'}`, 'start')
           const list = issues.map((i) => `- ${i.text}`).join('\n')
@@ -829,6 +1020,151 @@ ${research.notes}`
     }
   }
 
+  /* بناء بالدفعات: ملف واحد لكل طلب نموذج — يتجنب بتر الإخراج الكلي
+     في التطبيقات الكبيرة، ويُدمج كل ملف فور اكتماله (معاينة حية). */
+  const runBuildBatched = async (typed, plan, research) => {
+    if (!typed || busyRef.current) return
+    const fileNames = [...new Set((plan?.files || []).map((n) => sanitizeFileName(n)).filter(Boolean))]
+    if (!fileNames.length) { runBuild(typed, { plan, research }); return }
+    if (settings.provider === 'local' && !settings.localModel) { pushToast('اختر نموذجاً محلياً أولاً', 'warn'); return }
+    if (settings.provider !== 'local' && !settings.cloudModel) { pushToast('اختر نموذجاً من إعدادات النماذج أولاً', 'warn'); return }
+
+    const userMsg = { id: `u_${Date.now()}`, role: 'user', content: typed }
+    const assistantId = `a_${Date.now()}`
+    setMessages((prev) => [...prev, userMsg, { id: assistantId, role: 'assistant', content: '', streaming: true }])
+    setDraft('')
+    setBusy(true)
+    busyRef.current = true
+    cancelRef.current = false
+    const requestController = new AbortController()
+    abortRef.current = requestController
+    seenRef.current = {}
+    lastLiveParseRef.current = 0
+    runtimeFixUsedRef.current = false
+    streamRef.current = ''
+    setLog([])
+    setShowLog(true)
+    setConsoleLines([])
+    consoleLinesRef.current = []
+    setPromptHistory((prev) => (prev[prev.length - 1] === typed ? prev : [...prev.slice(-19), typed]))
+    setHistIdx(-1)
+    if (!wide) setMobileView('chat')
+
+    const update = (patch) => setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, ...patch } : m)))
+    const appendToken = (piece) => {
+      streamRef.current += piece
+      setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, content: (m.content || '') + piece } : m)))
+    }
+    const appendThinking = (piece) => setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, thinking: (m.thinking || '') + piece } : m)))
+
+    planCtx.current = { plan, research: research || null, preserveExisting: false, baseFiles: [] }
+    const accumulated = []
+    try {
+      if (!planCtx.current.research && (needsFreshInfo(typed) || /https?:\/\//i.test(typed))) {
+        pushLog('أبحث في الويب عن معلومات موثقة للبناء…', 'start')
+        try { planCtx.current.research = await webLookup(typed, { signal: requestController.signal }) } catch { planCtx.current.research = null }
+      }
+      for (const fileName of fileNames) {
+        if (cancelRef.current || requestController.signal.aborted) break
+        pushLog(`بناء الملف ${fileName}…`, 'start')
+        planCtx.current.preserveExisting = false
+        const indexFile = accumulated.find((f) => /^index\.html?$/i.test(f.name))
+        const perFileSystem = `${buildSystem()}\n\n[مهمة ملف واحد فقط]\nأنشئ فقط الملف ${fileName} كاملًا داخل وسم <<<FILE name="${fileName}">>> ... <<<END>>>، ولا تنشئ أي ملف آخر، ولا تكتب أي شرح خارج الوسم. الملفات المبنية قبلك: ${accumulated.map((f) => f.name).join('، ') || 'لا شيء بعد'}.${indexFile && !/^index\.html?$/i.test(fileName) ? `\n\n[محتوى index.html الحالي للاتساق معه]\n${String(indexFile.content).slice(0, 12000)}` : ''}`
+        planCtx.current.preserveExisting = accumulated.length > 0
+        planCtx.current.baseFiles = accumulated.map((f) => ({ name: f.name, content: f.content }))
+        streamRef.current = ''
+        const onPiece = (piece) => {
+          if (cancelRef.current) return
+          appendToken(piece)
+          const now = Date.now()
+          if (now - lastLiveParseRef.current > 700) {
+            lastLiveParseRef.current = now
+            applyParse(streamRef.current)
+          }
+        }
+        const perFilePrompt = `${typed}\n\nالملف المطلوب إنشاؤه الآن فقط: ${fileName}`
+        if (settings.provider === 'local') {
+          await ollamaChat({
+            model: settings.localModel,
+            messages: [{ role: 'system', content: perFileSystem }, { role: 'user', content: perFilePrompt }],
+            temperature: Math.min(settings.temperature, 0.8),
+            numCtx: Math.max(settings.numCtx, 32768),
+            numPredict: -1,
+            signal: requestController.signal,
+            onToken: onPiece,
+            onThinking: (piece) => { if (!cancelRef.current && settings.showThinking !== false) appendThinking(piece) },
+          })
+        } else if (settings.provider === 'cloudkey') {
+          await keyedCloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: perFileSystem, messages: [{ role: 'user', content: perFilePrompt }], signal: requestController.signal, onToken: onPiece })
+        } else {
+          await cloudChat({ model: settings.cloudModel, system: perFileSystem, messages: [{ role: 'user', content: perFilePrompt }], profile: settings.cloudProfile, signal: requestController.signal, onToken: onPiece })
+        }
+        const mine = parseFiles(streamRef.current).filter((f) => f.complete)
+        for (const f of mine) {
+          const at = accumulated.findIndex((x) => x.name.toLowerCase() === f.name.toLowerCase())
+          if (at >= 0) accumulated[at] = { name: accumulated[at].name, content: f.content }
+          else accumulated.push({ name: f.name, content: f.content })
+        }
+        if (mine.some((f) => f.name.toLowerCase() === fileName.toLowerCase())) pushLog(`تم بناء ${fileName}`, 'done')
+        else pushLog(`لم يكتمل ${fileName} في هذه الدفعة — سيُستكمل في فحص الجودة`, 'fail')
+      }
+      if (requestController.signal.aborted || cancelRef.current) {
+        update({ streaming: false })
+        pushLog('تم إلغاء الطلب', 'fail')
+        return
+      }
+      filesRef.current = accumulated
+      setFiles(accumulated)
+      update({ streaming: false })
+      setPreviewKey((k) => k + 1)
+      if (accumulated.length) {
+        setSnapshots((prev) => [{
+          id: `s_${Date.now()}`,
+          at: new Date().toISOString(),
+          label: `بعد: ${typed.slice(0, 34)}`,
+          files: accumulated.map((f) => ({ name: f.name, content: f.content })),
+        }, ...prev].slice(0, 10))
+      }
+      recordActivity({
+        title: accumulated.length ? 'اكتمال بناء بالدفعات' : 'انتهاء بناء بالدفعات دون ملفات',
+        area: 'استوديو التطبيقات',
+        status: accumulated.length ? 'success' : 'error',
+        detail: `${accumulated.length} ملف`,
+      })
+      if (!wide) setMobileView('preview')
+      if (settings.autoFix !== false && accumulated.length) {
+        const gateNow = qualityGate(accumulated, composeHtml(accumulated))
+        const missing = findMissingPlannedFiles(fileNames, accumulated.map((f) => f.name))
+        const gateIssues = gateNow.rows.filter((r) => !r.ok && r.id !== 'structure').map((r) => `حارس الجودة [${r.label}]: ${r.detail}`)
+        const structural = validateProjectFiles(accumulated, composeHtml(accumulated))
+        pushLog(`حارس الجودة: ${gateNow.okCount}/${gateNow.total} فحوص ناجحة`, gateNow.ok ? 'done' : 'fail')
+        const allIssues = [...structural.map((i) => i.text), ...gateIssues, ...(missing.length ? [`ملفات مخططة مفقودة: ${missing.join('، ')}`] : [])]
+        if (allIssues.length) {
+          pushLog(`فحص ما بعد البناء: ${allIssues.length} ملاحظة — أبدأ الإصلاح التلقائي`, 'start')
+          const list = allIssues.map((t) => `- ${t}`).join('\n')
+          setTimeout(() => runBuild(`أصلح الملاحظات التالية في المشروع دون تغيير ما هو صحيح، وأخرج الملفات المتأثرة كاملة بوسومها:\n${list}`, { append: true, fix: true, preserveExisting: true }), 80)
+        }
+      }
+    } catch (err) {
+      if (requestController.signal.aborted) {
+        update({ streaming: false })
+        pushLog('تم إلغاء الطلب', 'fail')
+        return
+      }
+      const hint = err?.hint ? `\n\n**كيف تحلّها:** ${err.hint}` : ''
+      update({
+        content: `تعذّر إكمال البناء بالدفعات.\n\n**السبب:** ${settings.provider === 'local' ? (err?.message || 'خطأ') : (err?.say || err?.message || 'خطأ')}${hint}`,
+        streaming: false,
+        error: true,
+      })
+      pushLog(`فشل البناء: ${err?.message || 'خطأ'}`, 'fail')
+    } finally {
+      busyRef.current = false
+      setBusy(false)
+      if (abortRef.current === requestController) abortRef.current = null
+    }
+  }
+
   const stop = () => { cancelRef.current = true; try { abortRef.current?.abort() } catch { /* ignore */ } }
 
   const send = (override, opts = {}) => {
@@ -839,7 +1175,7 @@ ${research.notes}`
   }
 
   /* المرحلة الأولى: خطة تُعرض للموافقة قبل كتابة أي كود */
-  const askPlan = async (typed) => {
+  const askPlan = async (typed, { fresh = false } = {}) => {
     if (settings.provider === 'local' && !settings.localModel) {
       pushToast('اختر نموذجاً محلياً أولاً', 'warn')
       return
@@ -854,9 +1190,9 @@ ${research.notes}`
     abortRef.current = requestController
     setPlan(null)
     pushLog('أحلّل الطلب وأعدّ خطة قبل كتابة أي كود…', 'start')
-    const inventory = files.length
-      ? files.map((f) => `- ${f.name} (${kb(f.content.length)})`).join('\n')
-      : 'لا ملفات بعد — مشروع جديد.'
+    const inventory = fresh || !files.length
+      ? 'لا ملفات بعد — مشروع جديد.'
+      : files.map((f) => `- ${f.name} (${kb(f.content.length)})`).join('\n')
     const planSystem = `أنت مخطط مشاريع برمجية. مهمتك تحليل طلب المستخدم وإخراج خطة عمل قبل كتابة أي كود.
 
 أعد JSON فقط بهذا الشكل بلا أي نص خارجي:
@@ -906,7 +1242,7 @@ ${research.notes}`
         runBuild(typed)
         return
       }
-      const explicitNewProject = /(?:مشروع جديد|تطبيق جديد|موقع جديد|ابدأ من الصفر|أنشئ.*جديد|انشئ.*جديد|create a new|new app|new project|from scratch)/i.test(typed)
+      const explicitNewProject = fresh || /(?:مشروع جديد|تطبيق جديد|موقع جديد|ابدأ من الصفر|أنشئ.*جديد|انشئ.*جديد|create a new|new app|new project|from scratch)/i.test(typed)
       setPlan({ ...parsedPlan, request: typed, isEdit: !explicitNewProject && (parsedPlan.isEdit || files.length > 0) })
       pushLog('الخطة جاهزة — راجعها ثم وافق أو أعد التوليد', 'done')
     } catch (err) {
@@ -947,7 +1283,8 @@ ${research.notes}`
         if (abortRef.current === requestController) abortRef.current = null
       }
     }
-    runBuild(p.request, { plan: p, research })
+    if (p.files?.length > 1 && settings.builderMode !== 'single') runBuildBatched(p.request, p, research)
+    else runBuild(p.request, { plan: p, research })
   }
 
   const rejectPlan = () => {
@@ -1072,6 +1409,8 @@ ${research.notes}`
       pushLog('أنشر نسخة المعاينة إلى التخزين السحابي العام…', 'start')
       const result = await storage.upload(new Blob([html], { type: 'text/html' }), 'index.html', { public: true })
       try { await navigator.clipboard?.writeText(result.url) } catch { /* clipboard optional */ }
+      setPublishedUrl(result.url)
+      try { await db.update('projects', activeProjectIdRef.current, { publishedUrl: result.url }) } catch { /* persisted on next save */ }
       pushLog(`تم النشر: ${result.url}`, 'done')
       pushToast('نُشرت المعاينة — نُسخ الرابط العام', 'ok')
     } catch (err) {
@@ -1352,6 +1691,26 @@ ${research.notes}`
       ? (orientation === 'landscape' ? 768 : 1024)
       : device === 'desktop' ? 800 : null
 
+  if (view === 'home') {
+    return (
+      <HomeView
+        projects={projects}
+        loaded={projectsLoaded}
+        onOpen={openProject}
+        onNew={() => createNewProject()}
+        onDelete={deleteProject}
+        onRename={renameProject}
+        onStart={({ promptText, target, templatePrompt }) => createNewProject({
+          promptText: [templatePrompt, promptText].filter(Boolean).join('\n\n'),
+          target,
+          title: promptText || templatePrompt,
+        })}
+        onGoDashboard={() => navigate('/dashboard')}
+        onGoSettings={() => navigate('/settings')}
+      />
+    )
+  }
+
   if (!loaded) {
     return (
       <div className="h-full min-h-0 flex items-center justify-center p-5">
@@ -1366,8 +1725,11 @@ ${research.notes}`
           {loadError && (
             <>
               <p dir="auto" className="mt-2 break-words text-[10px] text-amber-200/80">{String(loadError).slice(0, 240)}</p>
-              <button type="button" onClick={() => { setLoaded(false); setLoadError(''); setLoadAttempt((attempt) => attempt + 1) }} className="mt-4 rounded-xl border border-indigo-300/25 bg-indigo-500/15 px-4 py-2 text-[11px] font-semibold text-indigo-100 hover:bg-indigo-500/25">
+              <button type="button" onClick={() => { setLoadError(''); if (activeProjectIdRef.current) openProject(activeProjectIdRef.current); else setLoaded(true) }} className="mt-4 rounded-xl border border-indigo-300/25 bg-indigo-500/15 px-4 py-2 text-[11px] font-semibold text-indigo-100 hover:bg-indigo-500/25">
                 <Icon name="RefreshCw" size={11} className="me-1 inline" /> إعادة قراءة المشروع
+              </button>
+              <button type="button" onClick={goHome} className="mt-4 ms-2 rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2 text-[11px] font-semibold text-slate-200 hover:bg-white/[0.08]">
+                العودة إلى مشاريعي
               </button>
             </>
           )}
@@ -1380,10 +1742,26 @@ ${research.notes}`
     <div className="h-full flex flex-col min-h-0">
       {/* شريط الأدوات العلوي */}
       <div className="shrink-0 flex items-center gap-1.5 px-2 md:px-3 py-1.5 border-b border-white/[0.06] bg-[#080C16]/70">
-        <span className="w-6 h-6 rounded-lg bg-gradient-to-br from-violet-500/30 to-blue-500/20 border border-white/10 flex items-center justify-center shrink-0">
-          <Icon name="LayoutTemplate" size={12} className="text-violet-300" />
+        <button onClick={goHome} aria-label="العودة إلى مشاريعي" title="مشاريعي" className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-300 hover:bg-white/[0.06] shrink-0">
+          <Icon name="ArrowRight" size={13} />
+        </button>
+        <span className="w-6 h-6 rounded-lg bg-gradient-to-br from-emerald-400/25 to-teal-500/15 border border-emerald-300/20 flex items-center justify-center shrink-0">
+          <Icon name="LayoutTemplate" size={12} className="text-emerald-300" />
         </span>
-        <span className="text-[11.5px] font-bold text-slate-100 hidden sm:inline">استوديو البناء</span>
+        <input
+          value={projectTitle}
+          onChange={(e) => setProjectTitle(e.target.value)}
+          onBlur={saveProjectTitle}
+          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
+          aria-label="عنوان المشروع"
+          title="عنوان المشروع — يُحفظ عند الخروج من الحقل"
+          className="w-28 sm:w-44 truncate border-b border-transparent bg-transparent text-[11.5px] font-bold text-slate-100 outline-none transition hover:border-white/15 focus:border-emerald-300/40"
+        />
+        {publishedUrl && (
+          <a href={publishedUrl} target="_blank" rel="noopener noreferrer" className="chip shrink-0 border-emerald-300/30 bg-emerald-400/10 font-bold text-emerald-200" title={publishedUrl}>
+            منشور
+          </a>
+        )}
         <span className={`chip ${busy ? 'chip-accent' : ''}`}>
           {busy ? <><Icon name="Loader2" size={8} className="animate-spin" /> {elapsed}ث</> : `${files.length} ملف`}
         </span>
@@ -1575,6 +1953,16 @@ ${research.notes}`
                 title="التقنيات"
               >
                 {STACKS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+              </select>
+              <select
+                value={settings.builderMode || 'batched'}
+                onChange={(e) => setSettings({ builderMode: e.target.value })}
+                className="field rounded-md px-1.5 py-0.5 text-[9.5px] text-slate-300 bg-[#060A13] outline-none"
+                title="طريقة البناء: دفعات لكل ملف (موصى به للتطبيقات الكبيرة) أو دفعة واحدة"
+                aria-label="طريقة البناء"
+              >
+                <option value="batched">بناء بالدفعات</option>
+                <option value="single">دفعة واحدة</option>
               </select>
               <button
                 onClick={() => setDir((d) => (d === 'rtl' ? 'ltr' : 'rtl'))}
@@ -1882,11 +2270,18 @@ ${research.notes}`
           )}
 
           {tab === 'preview' && (
-            <div className="flex-1 min-h-0 overflow-auto scroll-thin bg-[#0A0D16] p-2">
+            <div className="relative flex-1 min-h-0 overflow-auto scroll-thin bg-[#0A0D16] p-2">
               <p role="note" aria-label="حدود أمان المعاينة" className="mb-2 rounded-lg border border-amber-400/20 bg-amber-400/[0.05] px-2.5 py-1.5 text-[10px] leading-relaxed text-amber-100/90">
                 المعاينة تشغّل JavaScript داخل iframe معزول (السماح الوحيد scripts)، لكن هذا الحاجز لا يمنع طلبات الشبكة الصادرة؛ لا تضع أسراراً في ملفات المشروع.
                 {boundaryWarnings.map((warning) => <span key={warning} className="block mt-0.5">{warning}</span>)}
               </p>
+              {busy && (
+                <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-black/45 backdrop-blur-[1.5px]">
+                  <Icon name="Loader2" size={26} className="animate-spin text-emerald-300" />
+                  <span className="text-[12px] font-bold text-slate-100">جارٍ البناء…</span>
+                  <span className="text-[10px] text-slate-400">تظهر الملفات في المعاينة لحظة اكتمالها</span>
+                </div>
+              )}
               {html ? (
                 <div
                   className="mx-auto bg-white rounded-lg overflow-hidden shadow-2xl shadow-black/60"
@@ -2008,6 +2403,23 @@ ${research.notes}`
                   <button onClick={() => setConsoleLines([])} className="text-[9.5px] text-slate-500 hover:text-slate-300">تفريغ</button>
                 )}
               </h3>
+              {files.length > 0 && (
+                <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-2.5 mb-2.5">
+                  <div className="flex items-center gap-1.5 mb-1.5">
+                    <Icon name="ShieldCheck" size={11} className={gate.ok ? 'text-emerald-300' : 'text-amber-300'} />
+                    <span className="text-[10.5px] font-bold text-slate-200">حارس الجودة الإجباري</span>
+                    <span className="chip ms-auto shrink-0">{gate.okCount}/{gate.total} فحوص ناجحة</span>
+                  </div>
+                  <div className="space-y-1">
+                    {gate.rows.map((row) => (
+                      <div key={row.id} className="flex items-start gap-1.5 text-[10px] leading-relaxed">
+                        <Icon name={row.ok ? 'CheckCircle2' : 'AlertTriangle'} size={10} className={`mt-0.5 shrink-0 ${row.ok ? 'text-emerald-400' : 'text-amber-300'}`} />
+                        <span className="flex-1 min-w-0"><span className="font-semibold text-slate-200">{row.label}</span>{' — '}<span className="text-slate-400">{row.detail}</span></span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
               {errors.length === 0 && warnings.length === 0 && boundaryWarnings.length === 0 ? (
                 <div className="text-center py-10">
                   <Icon name="Info" size={22} className="mx-auto text-slate-500 mb-2" />

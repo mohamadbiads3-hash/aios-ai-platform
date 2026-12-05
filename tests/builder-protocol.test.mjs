@@ -6,6 +6,7 @@ import {
   getBoundaryWarnings,
   mergeProjectFiles,
   parseFiles,
+  qualityGate,
   sanitizeFileName,
   validateProjectFiles,
 } from '../src/lib/builder-protocol.js'
@@ -167,4 +168,48 @@ test('validateProjectFiles accepts a consistent app (ids exist, handlers defined
     { name: 'app.js', content: "function render() { document.getElementById('app').textContent = 'hi'; }\ndocument.getElementById('go').addEventListener('click', render);" },
   ], '<html><body></body></html>')
   assert.deepEqual(issues, [])
+})
+
+test('composeHtml adds document essentials (charset, viewport, lang, favicon) when missing', () => {
+  const html = composeHtml([
+    { name: 'index.html', content: '<html><head><title>t</title></head><body><div id="app"></div></body></html>' },
+  ])
+  assert.match(html, /<meta charset="UTF-8">/)
+  assert.match(html, /name="viewport"/)
+  assert.match(html, /<html lang="ar" dir="rtl">/)
+  assert.match(html, /rel="icon"/)
+})
+
+test('composeHtml placeholders missing ids and stubs undefined inline handlers only', () => {
+  const html = composeHtml([
+    {
+      name: 'index.html',
+      content: '<html><head></head><body><div id="app"></div><button onclick="definedFn()">أ</button><button onclick="ghostFn()">ب</button><script src="app.js"></script></body></html>',
+    },
+    { name: 'app.js', content: "function definedFn() {}\ndocument.getElementById('missing-panel').textContent = 'x';" },
+  ])
+  assert.match(html, /id="missing-panel" hidden/)
+  assert.match(html, /window\.ghostFn=function/)
+  assert.doesNotMatch(html, /window\.definedFn=function/)
+})
+
+test('qualityGate passes a clean app and fails dirty patterns by check id', () => {
+  const clean = qualityGate([
+    { name: 'index.html', content: '<html><head><meta charset="UTF-8"></head><body><div id="app"></div><script src="app.js"></script></body></html>' },
+    { name: 'app.js', content: "localStorage.setItem('k', '1'); const v = localStorage.getItem('k'); document.getElementById('app').textContent = v;" },
+  ], '<html><body></body></html>')
+  assert.equal(clean.ok, true)
+  assert.equal(clean.okCount, clean.total)
+
+  const dirty = qualityGate([
+    {
+      name: 'index.html',
+      content: '<html><body><img src="https://via.placeholder.com/150"><button onclick="nope()">x</button><div id="app"></div><script src="app.js"></script></body></html>',
+    },
+    { name: 'app.js', content: "alert('hi'); const ghost = localStorage.getItem('never-written'); document.getElementById('app').textContent = ghost;" },
+  ], '<html><body></body></html>')
+  const failedIds = dirty.rows.filter((r) => !r.ok).map((r) => r.id)
+  for (const id of ['no-fake-images', 'no-native-dialogs', 'no-inline-handlers', 'storage-keys']) {
+    assert.ok(failedIds.includes(id), `expected gate check ${id} to fail`)
+  }
 })

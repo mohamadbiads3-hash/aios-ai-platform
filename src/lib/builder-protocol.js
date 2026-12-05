@@ -67,6 +67,39 @@ function escapeRe(s) {
   return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
+function collectScriptSources(files) {
+  const sources = []
+  for (const f of files || []) {
+    if (/\.js$/i.test(f.name)) sources.push({ name: f.name, code: String(f.content || '') })
+  }
+  for (const f of files || []) {
+    if (!/\.html?$/i.test(f.name)) continue
+    for (const m of String(f.content || '').matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)) {
+      if (m[1].trim()) sources.push({ name: f.name, code: m[1] })
+    }
+  }
+  return sources
+}
+
+function definedFunctionNames(sources) {
+  const defined = new Set()
+  for (const { code } of sources) {
+    for (const m of code.matchAll(/function\s+([A-Za-z_$][\w$]*)\s*\(/g)) defined.add(m[1])
+    for (const m of code.matchAll(/(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=/g)) defined.add(m[1])
+    for (const m of code.matchAll(/window\.([A-Za-z_$][\w$]*)\s*=/g)) defined.add(m[1])
+  }
+  return defined
+}
+
+function htmlIdSet(files) {
+  const ids = new Set()
+  for (const f of files || []) {
+    if (!/\.html?$/i.test(f.name)) continue
+    for (const m of String(f.content || '').matchAll(/\bid\s*=\s*["']([^"']+)["']/gi)) ids.add(m[1])
+  }
+  return ids
+}
+
 export function composeHtml(files) {
   const index = files.find((f) => /^index\.html?$/i.test(f.name)) || files.find((f) => /\.html?$/i.test(f.name))
   if (!index) return ''
@@ -87,6 +120,50 @@ export function composeHtml(files) {
       else html += `\n${tag}`
     }
   }
+
+  // ── Environment safety nets (deterministic, model-independent) ──
+  // 1) Document essentials the model often forgets.
+  if (/<head[^>]*>/i.test(html)) {
+    if (!/<meta[^>]*charset/i.test(html)) html = html.replace(/<head[^>]*>/i, (m) => `${m}\n<meta charset="UTF-8">`)
+    if (!/<meta[^>]*name=["']viewport/i.test(html)) html = html.replace(/<head[^>]*>/i, (m) => `${m}\n<meta name="viewport" content="width=device-width, initial-scale=1.0">`)
+    if (!/rel=["']icon["']/i.test(html)) html = html.replace(/<head[^>]*>/i, (m) => `${m}\n<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✨</text></svg>">`)
+  }
+  if (/<html(?![^>]*\blang\s*=)/i.test(html)) html = html.replace(/<html/i, '<html lang="ar" dir="rtl"')
+
+  // 2) Placeholder elements for ids the JavaScript looks up but the HTML
+  //    forgot to define — prevents null-reference crashes in generated apps.
+  const scriptSources = collectScriptSources(files)
+  const definedIds = htmlIdSet(files)
+  const missingIds = []
+  for (const { code } of scriptSources) {
+    for (const m of code.matchAll(/getElementById\(\s*['"]([^'"]+)['"]\s*\)/g)) {
+      if (!definedIds.has(m[1]) && !missingIds.includes(m[1])) missingIds.push(m[1])
+    }
+  }
+  const appendBeforeBodyClose = (snippet) => {
+    if (/<\/body>/i.test(html)) html = html.replace(/<\/body>/i, () => `${snippet}\n</body>`)
+    else html += `\n${snippet}`
+  }
+  if (missingIds.length) {
+    appendBeforeBodyClose(missingIds.slice(0, 20).map((id) => `<div id="${id}" hidden></div>`).join('\n'))
+  }
+
+  // 3) No-op stubs for inline event handlers the model referenced but
+  //    never defined — a defined function always wins (checked at runtime
+  //    after the app scripts have executed).
+  const definedFunctions = definedFunctionNames(scriptSources)
+  const handlerNames = []
+  for (const f of files) {
+    if (!/\.html?$/i.test(f.name)) continue
+    for (const m of String(f.content).matchAll(/\bon(?:click|change|input|submit|keyup|keydown)\s*=\s*["']\s*([A-Za-z_$][\w$]*)\s*\(/gi)) {
+      if (!definedFunctions.has(m[1]) && !handlerNames.includes(m[1])) handlerNames.push(m[1])
+    }
+  }
+  if (handlerNames.length) {
+    const stubs = handlerNames.slice(0, 20).map((fn) => `try{if(typeof ${fn}==="undefined")window.${fn}=function(){}}catch(e){}`).join('')
+    appendBeforeBodyClose(`<script>(function(){${stubs}})();</script>`)
+  }
+
   return html
 }
 
@@ -244,21 +321,8 @@ export function validateProjectFiles(files, html) {
       htmlIds.add(m[1])
     }
   }
-  const scriptSources = []
-  for (const f of files) {
-    if (/\.js$/i.test(f.name)) scriptSources.push({ name: f.name, code: String(f.content) })
-  }
-  for (const f of htmlFiles) {
-    for (const m of String(f.content).matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)) {
-      if (m[1].trim()) scriptSources.push({ name: f.name, code: m[1] })
-    }
-  }
-  const definedFunctions = new Set()
-  for (const { code } of scriptSources) {
-    for (const m of code.matchAll(/function\s+([A-Za-z_$][\w$]*)\s*\(/g)) definedFunctions.add(m[1])
-    for (const m of code.matchAll(/(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=/g)) definedFunctions.add(m[1])
-    for (const m of code.matchAll(/window\.([A-Za-z_$][\w$]*)\s*=/g)) definedFunctions.add(m[1])
-  }
+  const scriptSources = collectScriptSources(files)
+  const definedFunctions = definedFunctionNames(scriptSources)
   for (const { name, code } of scriptSources) {
     for (const m of code.matchAll(/getElementById\(\s*['"]([^'"]+)['"]\s*\)/g)) {
       if (!htmlIds.has(m[1])) out.push({ tone: 'warn', text: `${name} يبحث عن عنصر #${m[1]} غير موجود في HTML` })
@@ -271,4 +335,75 @@ export function validateProjectFiles(files, html) {
   }
   if (html && !/<body/i.test(html)) out.push({ tone: 'warn', text: 'المعاينة لا تحتوي وسم <body> — قد لا يظهر شيء.' })
   return out.slice(0, 12)
+}
+
+/**
+ * Mandatory quality gate for generated projects. Deterministic checks that
+ * run regardless of model claims: structure (delegates to
+ * validateProjectFiles), no fake placeholder imagery, no native dialogs,
+ * no inline event handlers, and storage-key read/write consistency.
+ * Returns per-check rows for the UI plus an overall verdict.
+ */
+export function qualityGate(files, html) {
+  const rows = []
+  const push = (id, label, ok, detail) => rows.push({ id, label, ok: Boolean(ok), detail })
+  if (!files || !files.length) {
+    push('structure', 'بنية سليمة (ملفات وروابط وصياغة وتكامل معرّفات)', false, 'لا ملفات بعد')
+    return { rows, ok: false, okCount: 0, total: rows.length }
+  }
+
+  const structuralIssues = validateProjectFiles(files, html)
+  push(
+    'structure',
+    'بنية سليمة (ملفات وروابط وصياغة وتكامل معرّفات)',
+    structuralIssues.length === 0,
+    structuralIssues.length ? `${structuralIssues.length} ملاحظة — الأولى: ${structuralIssues[0].text}` : 'لا ملاحظات هيكلية',
+  )
+
+  const allText = files.map((f) => String(f.content || '')).join('\n')
+  push(
+    'no-fake-images',
+    'لا صور وهمية خارجية',
+    !/via\.placeholder\.com|placehold\.co|picsum\.photos|loremflickr|placekitten/i.test(allText),
+    /via\.placeholder\.com|placehold\.co|picsum\.photos|loremflickr|placekitten/i.test(allText)
+      ? 'وُجدت روابط صور وهمية — استبدلها برسوم CSS/SVG مولّدة محليًا'
+      : 'لا روابط صور وهمية',
+  )
+
+  const dialogCount = (allText.match(/\b(alert|confirm|prompt)\s*\(/g) || []).length
+  push(
+    'no-native-dialogs',
+    'لا حوارات متصفح (alert/confirm/prompt)',
+    dialogCount === 0,
+    dialogCount ? `وُجدت ${dialogCount} استدعاءات — استخدم تنبيهات داخل واجهة التطبيق` : 'لا استدعاءات حوار',
+  )
+
+  let inlineHandlerCount = 0
+  for (const f of files) {
+    if (!/\.html?$/i.test(f.name)) continue
+    inlineHandlerCount += (String(f.content || '').match(/\bon(?:click|change|input|submit|keyup|keydown)\s*=/gi) || []).length
+  }
+  push(
+    'no-inline-handlers',
+    'لا أحداث مضمّنة (onclick=...)',
+    inlineHandlerCount === 0,
+    inlineHandlerCount ? `${inlineHandlerCount} حدث مضمّن — اربط الأحداث عبر addEventListener في JavaScript` : 'كل الربط عبر JavaScript',
+  )
+
+  const writtenKeys = new Set()
+  const readKeys = new Set()
+  for (const { code } of collectScriptSources(files)) {
+    for (const m of code.matchAll(/localStorage\.setItem\(\s*['"]([^'"]+)['"]/g)) writtenKeys.add(m[1])
+    for (const m of code.matchAll(/localStorage\.getItem\(\s*['"]([^'"]+)['"]/g)) readKeys.add(m[1])
+  }
+  const unwrittenReads = [...readKeys].filter((k) => !writtenKeys.has(k))
+  push(
+    'storage-keys',
+    'مفاتيح تخزين متناسقة قراءة/كتابة',
+    unwrittenReads.length === 0,
+    unwrittenReads.length ? `مفاتيح تُقرأ ولا تُكتب أبدًا: ${unwrittenReads.join('، ')}` : 'كل المفاتيح المقروءة تُكتب من التطبيق نفسه',
+  )
+
+  const okCount = rows.filter((r) => r.ok).length
+  return { rows, ok: okCount === rows.length, okCount, total: rows.length }
 }

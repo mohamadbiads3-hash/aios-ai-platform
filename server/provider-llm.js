@@ -22,11 +22,12 @@ const MAX_KEY_LENGTH = 4096
 const MAX_RESPONSE_LENGTH = 1_000_000
 
 // Output cap for user-key providers, configurable via
-// PROVIDER_MAX_OUTPUT_TOKENS (default 8192, clamped 1024..32768). Large
-// generated apps need far more than the previous fixed 2048.
+// PROVIDER_MAX_OUTPUT_TOKENS (default 32768, clamped 1024..131072). Large
+// generated apps need far more than the previous fixed 2048; individual
+// providers may still cap below this per-model.
 export function maxOutputTokens() {
-  const configured = Number.parseInt(process.env.PROVIDER_MAX_OUTPUT_TOKENS || '8192', 10)
-  return Math.max(1024, Math.min(Number.isFinite(configured) ? configured : 8192, 32768))
+  const configured = Number.parseInt(process.env.PROVIDER_MAX_OUTPUT_TOKENS || '32768', 10)
+  return Math.max(1024, Math.min(Number.isFinite(configured) ? configured : 32768, 131072))
 }
 
 export class ProviderError extends Error {

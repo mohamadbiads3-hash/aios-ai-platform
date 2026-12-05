@@ -9,7 +9,7 @@ const DEFAULT_SETTINGS = {
   provider: 'cloud', // 'cloud' | 'local'
   localModel: '',
   temperature: 0.7,
-  numCtx: 8192,
+  numCtx: 16384,
   webSearch: true,
   autoSpeak: false,
   showThinking: true,

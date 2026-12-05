@@ -138,7 +138,7 @@ async function selectAllowedModel(model) {
 
 function buildChatPayload(selected, cleanMessages, stream) {
   const configuredMax = Number.parseInt(process.env.MANUS_MAX_OUTPUT_TOKENS || '1024', 10)
-  const maxTokens = Math.max(128, Math.min(Number.isFinite(configuredMax) ? configuredMax : 1024, 8192))
+  const maxTokens = Math.max(128, Math.min(Number.isFinite(configuredMax) ? configuredMax : 1024, 32768))
   const isOpenAi = /(?:^|\/)gpt(?:[-/]|$)/i.test(selected.id) || /openai/i.test(selected.provider)
   return {
     model: selected.id,
