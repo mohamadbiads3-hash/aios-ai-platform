@@ -2,11 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '../components/Icon'
 import Markdown from '../components/Markdown'
 import { useApp } from '../hooks/useAppState'
-import { ollamaChat, cloudChat, keyedCloudChat } from '../engine'
-import { saveTextFile } from '../fileExport'
+import { ollamaChat, cloudChat, keyedCloudChat, comfyGenerate, comfyPing, fileToBase64 } from '../engine'
+import { webResearch } from '../weblive'
+import { saveTextFile, saveBlobFile } from '../fileExport'
+import { db } from '../lib/db'
+import JSZip from 'jszip'
 
 const STORAGE_KEY = 'aios_education_sets_v1'
 const LETTERS = ['أ', 'ب', 'ج', 'د', 'هـ']
+const MIND_COLORS = ['#059669', '#0284c7', '#9333ea', '#d97706', '#e11d48', '#0891b2']
+const SLIDE_THEMES = { emerald: '#10b981', ocean: '#0284c7', sunset: '#f97316', mono: '#64748b' }
 
 const QUESTION_TYPES = [
   { id: 'mcq', label: 'اختيارات متعددة' },
@@ -34,6 +39,19 @@ function loadSets() {
     return Array.isArray(parsed) ? parsed : []
   } catch { return [] }
 }
+const BANK_KEY = 'aios_edu_bank_v1'
+const ATTEMPTS_KEY = 'aios_edu_attempts_v1'
+const SRS_KEY = 'aios_edu_srs_v1'
+const GOAL_KEY = 'aios_edu_goal_v1'
+function loadJson(key, fallback) {
+  try {
+    const v = JSON.parse(localStorage.getItem(key) || 'null')
+    return v ?? fallback
+  } catch { return fallback }
+}
+function saveJson(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* quota */ }
+}
 function parseJsonObject(text) {
   if (!text) return null
   const s = String(text).indexOf('{')
@@ -44,7 +62,7 @@ function parseJsonObject(text) {
 function normalizeQuestions(data, fallbackType) {
   const list = Array.isArray(data?.questions) ? data.questions : []
   return list.map((raw, i) => {
-    let type = ['mcq', 'tf', 'open', 'cloze'].includes(raw?.type) ? raw.type : (fallbackType === 'mixed' ? 'mcq' : fallbackType)
+    let type = ['mcq', 'tf', 'open', 'cloze', 'multi', 'match', 'order'].includes(raw?.type) ? raw.type : (fallbackType === 'mixed' ? 'mcq' : fallbackType)
     const question = String(raw?.question || raw?.text || '').trim()
     if (!question) return null
     let options = Array.isArray(raw?.options) ? raw.options.map((o) => String(o)) : []
@@ -55,6 +73,23 @@ function normalizeQuestions(data, fallbackType) {
       else { const ix = options.findIndex((o) => o.trim() === t); if (ix >= 0) answerIndex = ix }
     }
     if (type === 'tf') options = ['صح', 'خطأ']
+    if (type === 'multi') {
+      const idxs = (Array.isArray(raw.answerIndexes) ? raw.answerIndexes : []).filter((x) => Number.isInteger(x) && x >= 0 && x < options.length)
+      if (options.length < 2 || !idxs.length) return null
+      return { id: `q${i}`, type, question, options: options.slice(0, 6), answerIndexes: [...new Set(idxs)], answerIndex: idxs[0], answer: idxs.map((x) => options[x]).join('، '), explanation: String(raw?.explanation || '') }
+    }
+    if (type === 'match') {
+      const pairs = (Array.isArray(raw.pairs) ? raw.pairs : []).map((p) => ({ left: String(p?.left || '').trim(), right: String(p?.right || '').trim() })).filter((p) => p.left && p.right)
+      if (pairs.length < 2) return null
+      const shuffledRights = pairs.map((p, pi) => ({ text: p.right, pair: pi })).sort(() => Math.random() - 0.5)
+      return { id: `q${i}`, type, question, options: [], answerIndex: 0, answer: pairs.map((p) => `${p.left} ← ${p.right}`).join('؛ '), explanation: String(raw?.explanation || ''), pairs, shuffledRights }
+    }
+    if (type === 'order') {
+      const items = (Array.isArray(raw.items) ? raw.items : []).map((x) => String(x).trim()).filter(Boolean)
+      if (items.length < 3) return null
+      const shuffledItems = items.map((text, oi) => ({ text, correctIndex: oi })).sort(() => Math.random() - 0.5)
+      return { id: `q${i}`, type, question, options: [], answerIndex: 0, answer: items.join(' ← '), explanation: String(raw?.explanation || ''), items, shuffledItems }
+    }
     if ((type === 'mcq' || type === 'cloze') && options.length < 2) return null
     if (type !== 'open' && answerIndex < 0) answerIndex = 0
     return {
@@ -268,12 +303,192 @@ const MATH_TEMPLATES = [
     const n = ri(3, d === 'سهل' ? 12 : 20)
     return { question: `ما الجذر التربيعي لـ${n * n}؟`, statement: (v) => `الجذر التربيعي لـ${n * n} يساوي ${fmtNum(v)}.`, correct: n, unit: '', explanation: `${n} × ${n} = ${n * n}، إذن الجذر التربيعي = ${n}.` }
   } },
+  { tags: ['3d', 'geometry'], make: (d) => {
+    const s = ri(d === 'سهل' ? 2 : 4, d === 'صعب' ? 25 : 15)
+    const vol = Math.random() < 0.55
+    const correct = vol ? s * s * s : 6 * s * s
+    return {
+      question: vol ? `ما حجم مكعب طول حرفه ${s} سم؟` : `ما المساحة الكلية لسطح مكعب طول حرفه ${s} سم؟`,
+      statement: (v) => `${vol ? 'حجم' : 'المساحة الكلية لسطح'} مكعب طول حرفه ${s} سم يساوي ${fmtNum(v)} ${vol ? 'سم³' : 'سم²'}.`,
+      correct, unit: vol ? 'سم³' : 'سم²',
+      explanation: vol ? `الحجم = الحرف³ = ${s}³ = ${correct} سم³.` : `المساحة الكلية = 6 × الحرف² = 6 × ${s * s} = ${correct} سم².`,
+      shape: { kind: 'cube', side: s },
+    }
+  } },
+  { tags: ['3d', 'geometry'], make: (d) => {
+    const l = ri(d === 'سهل' ? 4 : 8, d === 'صعب' ? 30 : 18)
+    const w = ri(3, Math.max(4, l - 1))
+    const h = ri(2, d === 'صعب' ? 20 : 12)
+    const vol = Math.random() < 0.55
+    const correct = vol ? l * w * h : 2 * (l * w + l * h + w * h)
+    return {
+      question: vol ? `ما حجم متوازي مستطيلات أبعاده ${l} سم و${w} سم و${h} سم؟` : `ما المساحة الكلية لسطح متوازي مستطيلات أبعاده ${l} سم و${w} سم و${h} سم؟`,
+      statement: (v) => `${vol ? 'حجم' : 'المساحة الكلية لسطح'} متوازي مستطيلات أبعاده ${l}×${w}×${h} سم يساوي ${fmtNum(v)} ${vol ? 'سم³' : 'سم²'}.`,
+      correct, unit: vol ? 'سم³' : 'سم²',
+      explanation: vol ? `الحجم = الطول × العرض × الارتفاع = ${l} × ${w} × ${h} = ${correct} سم³.` : `المساحة الكلية = 2 × (lw + lh + wh) = 2 × (${l * w} + ${l * h} + ${w * h}) = ${correct} سم².`,
+      shape: { kind: 'cuboid', length: l, width: w, height: h },
+    }
+  } },
+  { tags: ['3d', 'geometry'], make: (d) => {
+    const r = ri(2, d === 'صعب' ? 20 : 12)
+    const h = ri(3, d === 'صعب' ? 30 : 18)
+    const vol = Math.random() < 0.6
+    const correct = Math.round((vol ? 3.14 * r * r * h : 2 * 3.14 * r * (r + h)) * 100) / 100
+    return {
+      question: vol ? `ما حجم أسطوانة نصف قطر قاعدتها ${r} سم وارتفاعها ${h} سم؟ (π = 3.14)` : `ما المساحة الكلية لسطح أسطوانة نصف قطرها ${r} سم وارتفاعها ${h} سم؟ (π = 3.14)`,
+      statement: (v) => `${vol ? 'حجم' : 'المساحة الكلية لسطح'} أسطوانة نصف قطرها ${r} سم وارتفاعها ${h} سم يساوي ${fmtNum(v)} ${vol ? 'سم³' : 'سم²'}.`,
+      correct, unit: vol ? 'سم³' : 'سم²',
+      explanation: vol ? `الحجم = π × نق² × الارتفاع = 3.14 × ${r}² × ${h} = ${fmtNum(correct)} سم³.` : `المساحة الكلية = 2π نق (نق + الارتفاع) = 2 × 3.14 × ${r} × (${r} + ${h}) = ${fmtNum(correct)} سم².`,
+      shape: { kind: 'cylinder', radius: r, height: h },
+    }
+  } },
+  { tags: ['3d', 'geometry'], make: (d) => {
+    const r = ri(2, d === 'صعب' ? 18 : 12)
+    const h = ri(3, d === 'صعب' ? 24 : 16)
+    const correct = Math.round(((1 / 3) * 3.14 * r * r * h) * 100) / 100
+    return {
+      question: `ما حجم مخروط نصف قطر قاعدته ${r} سم وارتفاعه ${h} سم؟ (π = 3.14)`,
+      statement: (v) => `حجم مخروط نصف قطر قاعدته ${r} سم وارتفاعه ${h} سم يساوي ${fmtNum(v)} سم³.`,
+      correct, unit: 'سم³',
+      explanation: `الحجم = (1/3) × π × نق² × الارتفاع = (1/3) × 3.14 × ${r}² × ${h} = ${fmtNum(correct)} سم³.`,
+      shape: { kind: 'cone', radius: r, height: h },
+    }
+  } },
+  { tags: ['3d', 'geometry'], make: (d) => {
+    const r = ri(2, d === 'صعب' ? 15 : 10)
+    const correct = Math.round(((4 / 3) * 3.14 * r * r * r) * 100) / 100
+    return {
+      question: `ما حجم كرة نصف قطرها ${r} سم؟ (π = 3.14)`,
+      statement: (v) => `حجم كرة نصف قطرها ${r} سم يساوي ${fmtNum(v)} سم³.`,
+      correct, unit: 'سم³',
+      explanation: `الحجم = (4/3) × π × نق³ = (4/3) × 3.14 × ${r}³ = ${fmtNum(correct)} سم³.`,
+      shape: { kind: 'sphere', radius: r },
+    }
+  } },
+  { tags: ['function', 'arith'], make: () => {
+    const a = pickArr([1, 2, 3, 4, 5, -1, -2])
+    const b = ri(-5, 10)
+    const bs = b >= 0 ? `+ ${b}` : `- ${Math.abs(b)}`
+    const xs = [-2, -1, 0, 1, 2, 3]
+    const xq = pickArr([2, 3, 4, 5])
+    const correct = a * xq + b
+    const pts = xs.map((x) => [x, a * x + b])
+    return {
+      question: `الدالة ص = ${a}س ${bs} ممثلة في الشكل المجاور. ما قيمة ص عندما س = ${xq}؟`,
+      statement: (v) => `عندما س = ${xq} في الدالة ص = ${a}س ${bs} تكون ص = ${fmtNum(v)}.`,
+      correct, unit: '',
+      explanation: `ص = ${a} × ${xq} ${bs} = ${correct}.`,
+      shape: { kind: 'function', points: pts },
+    }
+  } },
+  { tags: ['word'], make: (d) => {
+    const kind = pickArr(['shop', 'travel', 'share'])
+    if (kind === 'shop') {
+      const price = ri(3, d === 'صعب' ? 95 : 30)
+      const qty = ri(2, d === 'صعب' ? 15 : 9)
+      const total = price * qty
+      const paid = pickArr([50, 100, 200, 500].filter((x) => x >= total)) || 500
+      const correct = paid - total
+      return {
+        question: `اشترى سامي ${qty} دفاتر بسعر ${price} شيكل للدفتر الواحد، ودفع ${paid} شيكل. كم الباقي معه؟`,
+        statement: (v) => `الباقي عند شراء ${qty} دفاتر بسعر ${price} شيكل والدفع بـ${paid} شيكل هو ${fmtNum(v)} شيكل.`,
+        correct, unit: 'شيكل',
+        explanation: `الثمن الكلي = ${qty} × ${price} = ${total} شيكل، والباقي = ${paid} − ${total} = ${correct} شيكل.`,
+      }
+    }
+    if (kind === 'travel') {
+      const speed = ri(40, d === 'صعب' ? 120 : 90)
+      const time = ri(2, 6)
+      const correct = speed * time
+      return {
+        question: `قطار يسير بسرعة ${speed} كم/ساعة. كم كيلومترًا يقطع في ${time} ساعات؟`,
+        statement: (v) => `يقطع قطار بسرعة ${speed} كم/ساعة في ${time} ساعات مسافة ${fmtNum(v)} كم.`,
+        correct, unit: 'كم',
+        explanation: `المسافة = السرعة × الزمن = ${speed} × ${time} = ${correct} كم.`,
+      }
+    }
+    const people = ri(3, 9)
+    const per = ri(4, d === 'صعب' ? 25 : 15)
+    const total = people * per
+    return {
+      question: `قُسّم مبلغ ${total} شيكل بالتساوي على ${people} أشخاص. كم نصيب كل شخص؟`,
+      statement: (v) => `نصيب كل شخص عند تقسيم ${total} على ${people} يساوي ${fmtNum(v)} شيكل.`,
+      correct: per, unit: 'شيكل',
+      explanation: `${total} ÷ ${people} = ${per} شيكل لكل شخص.`,
+    }
+  } },
+  { tags: ['arith', 'numberline'], make: () => {
+    const min = ri(-10, 0)
+    const max = min + ri(10, 20)
+    const point = ri(min + 1, max - 1)
+    return {
+      question: 'ما العدد الممثل بالنقطة الحمراء على خط الأعداد؟',
+      statement: (v) => `العدد الممثل بالنقطة على خط الأعداد (${min} إلى ${max}) هو ${fmtNum(v)}.`,
+      correct: point, unit: '',
+      explanation: `النقطة تقع عند العدد ${point} على خط الأعداد.`,
+      shape: { kind: 'numberline', min, max, point },
+    }
+  } },
+  { tags: ['arith', 'grid'], make: () => {
+    const x = ri(1, 8); const y = ri(1, 8)
+    const correctText = `(${x}، ${y})`
+    const wrongs = new Set()
+    let guard = 0
+    while (wrongs.size < 3 && guard < 40) { guard += 1; const t = `(${ri(1, 9)}، ${ri(1, 9)})`; if (t !== correctText) wrongs.add(t) }
+    return {
+      question: 'ما إحداثيات النقطة الحمراء في الشكل؟ (س، ص)',
+      statement: (v) => `إحداثيات النقطة الحمراء هي ${v}.`,
+      correct: 0, correctText, rawOptions: [correctText, ...[...wrongs].slice(0, 3)], unit: '',
+      explanation: `النقطة عند س = ${x} وص = ${y}، فإحداثياتها (${x}، ${y}).`,
+      shape: { kind: 'grid', points: [[x, y]] },
+    }
+  } },
+  { tags: ['arith'], make: (d) => {
+    const kind = pickArr(['len', 'mass', 'time'])
+    const v = ri(2, d === 'صعب' ? 25 : 12)
+    if (kind === 'len') {
+      const [val, from, to, correct] = pickArr([[v, 'م', 'سم', v * 100], [v * 100, 'سم', 'م', v], [v, 'كم', 'م', v * 1000], [v * 1000, 'م', 'كم', v]])
+      return { question: `حوّل إلى ${to}: ${val} ${from} = كم ${to}؟`, statement: (val2) => `${val} ${from} يساوي ${fmtNum(val2)} ${to}.`, correct, unit: to, explanation: `${val} ${from} = ${correct} ${to}.` }
+    }
+    if (kind === 'mass') {
+      const [val, from, to, correct] = pickArr([[v, 'كغ', 'غ', v * 1000], [v * 1000, 'غ', 'كغ', v]])
+      return { question: `حوّل إلى ${to}: ${val} ${from} = كم ${to}؟`, statement: (val2) => `${val} ${from} يساوي ${fmtNum(val2)} ${to}.`, correct, unit: to, explanation: `${val} ${from} = ${correct} ${to}.` }
+    }
+    const [val, from, to, correct] = pickArr([[v, 'ساعة', 'دقيقة', v * 60], [v * 60, 'دقيقة', 'ثانية', v * 60], [v, 'دقيقة', 'ثانية', v * 60]])
+    return { question: `حوّل إلى ${to}: ${val} ${from} = كم ${to}؟`, statement: (val2) => `${val} ${from} يساوي ${fmtNum(val2)} ${to}.`, correct, unit: to, explanation: `${val} ${from} = ${correct} ${to}.` }
+  } },
+  { tags: ['arith'], make: (d) => {
+    if (Math.random() < 0.5) {
+      const a = ri(1, 20); const diff = ri(2, d === 'صعب' ? 9 : 6); const n = ri(5, 12)
+      const correct = a + (n - 1) * diff
+      const first4 = [0, 1, 2, 3].map((i) => a + i * diff).join('، ')
+      return { question: `متتالية حسابية حدودها: ${first4}، ... ما الحد رقم ${n}؟`, statement: (v) => `الحد رقم ${n} في المتتالية الحسابية ${first4}، ... هو ${fmtNum(v)}.`, correct, unit: '', explanation: `الحد النوني = الأول + (ن − 1) × الأساس = ${a} + (${n} − 1) × ${diff} = ${correct}.` }
+    }
+    const a = ri(2, 9); const r = pickArr([2, 3]); const n = ri(5, 8)
+    const correct = a * (r ** (n - 1))
+    const first4 = [0, 1, 2, 3].map((i) => a * (r ** i)).join('، ')
+    return { question: `متتالية هندسية حدودها: ${first4}، ... ما الحد رقم ${n}؟`, statement: (v) => `الحد رقم ${n} في المتتالية الهندسية ${first4}، ... هو ${fmtNum(v)}.`, correct, unit: '', explanation: `الحد النوني = الأول × النسبة^(ن−1) = ${a} × ${r}^${n - 1} = ${correct}.` }
+  } },
+  { tags: ['rect', 'tri', 'geometry'], make: () => {
+    const l = ri(6, 15); const w = ri(4, 10); const h = ri(3, 8)
+    const correct = l * w + (l * h) / 2
+    return {
+      question: `شكل مركب: مستطيل طوله ${l} سم وارتفاعه ${w} سم، وفوقه مثلث قاعدته ${l} سم وارتفاعه ${h} سم، ويشتركان في القاعدة العلوية للمستطيل. ما المساحة الكلية؟`,
+      statement: (v) => `المساحة الكلية للشكل المركب (مستطيل ${l}×${w} تعلوه مثلث قاعدته ${l} وارتفاعه ${h}) تساوي ${fmtNum(v)} سم².`,
+      correct, unit: 'سم²',
+      explanation: `مساحة المستطيل = ${l} × ${w} = ${l * w}، ومساحة المثلث = (${l} × ${h}) ÷ 2 = ${fmtNum((l * h) / 2)}، والمجموع = ${fmtNum(correct)} سم².`,
+      shape: { kind: 'composite', length: l, width: w, triHeight: h },
+    }
+  } },
 ]
 
 function generateMathQuestions(count, difficulty, pref, topicText) {
   const t = String(topicText || '')
   let pool = MATH_TEMPLATES
-  if (/مثلث/.test(t)) pool = MATH_TEMPLATES.filter((x) => x.tags.includes('tri'))
+  if (/حجم|مجسم|أسطوان|اسطوان|مخروط|كره|كرة|مكعب/.test(t)) pool = MATH_TEMPLATES.filter((x) => x.tags.includes('3d'))
+  else if (/دالة|داله/.test(t)) pool = MATH_TEMPLATES.filter((x) => x.tags.includes('function'))
+  else if (/مسأله|مسألة|كلاميه|كلامية|حياتيه|حياتية/.test(t)) pool = MATH_TEMPLATES.filter((x) => x.tags.includes('word'))
+  else if (/مثلث/.test(t)) pool = MATH_TEMPLATES.filter((x) => x.tags.includes('tri'))
   else if (/مستطيل|مربع/.test(t)) pool = MATH_TEMPLATES.filter((x) => x.tags.includes('rect'))
   else if (/دائر|محيط|مساح|هندس/.test(t)) pool = MATH_TEMPLATES.filter((x) => x.tags.includes('geometry'))
   if (!pool.length) pool = MATH_TEMPLATES
@@ -318,7 +533,7 @@ function rectLayout(shape) {
 }
 function circleLayout(shape) {
   const r = shape.radius || 5
-  const R = Math.min(70, Math.max(26, r * 7))
+  const R = Math.min(70, Math.max(44, r * 7))
   return { cx: 150, cy: 95, R, r }
 }
 
@@ -336,7 +551,7 @@ function ShapeFigure({ shape, theme = 'dark' }) {
     ]
     return (
       <svg viewBox="0 0 300 190" className="mx-auto h-auto w-full max-w-[320px]" role="img" aria-label="شكل مثلث" direction="ltr">
-        <polygon points={pts.map((p) => p.join(',')).join(' ')} fill="rgba(52,211,153,0.12)" stroke="#34d399" strokeWidth="2.5" />
+        <polygon className="edu-shape-anim" points={pts.map((p) => p.join(',')).join(' ')} fill="rgba(52,211,153,0.12)" stroke="#34d399" strokeWidth="2.5" />
         {shape.labelMode !== 'points' && (shape.sides || []).map((s, i) => (
           <text key={i} x={mids[i][0]} y={mids[i][1]} textAnchor="middle" fill={sideFill} fontSize="13" fontWeight="700">{s} سم</text>
         ))}
@@ -360,10 +575,156 @@ function ShapeFigure({ shape, theme = 'dark' }) {
     const c = circleLayout(shape)
     return (
       <svg viewBox="0 0 300 190" className="mx-auto h-auto w-full max-w-[320px]" role="img" aria-label="شكل دائرة" direction="ltr">
-        <circle cx={c.cx} cy={c.cy} r={c.R} fill="rgba(52,211,153,0.12)" stroke="#34d399" strokeWidth="2.5" />
+        <circle className="edu-shape-anim" cx={c.cx} cy={c.cy} r={c.R} fill="rgba(52,211,153,0.12)" stroke="#34d399" strokeWidth="2.5" />
         <line x1={c.cx} y1={c.cy} x2={c.cx + c.R} y2={c.cy} stroke="#34d399" strokeWidth="2" />
         <circle cx={c.cx} cy={c.cy} r="3" fill={pointFill} />
         <text x={c.cx + c.R / 2} y={c.cy - 8} textAnchor="middle" fill={sideFill} fontSize="13" fontWeight="700">نق = {c.r} سم</text>
+      </svg>
+    )
+  }
+  if (shape.kind === 'cube' || shape.kind === 'cuboid') {
+    const l = shape.length || shape.side || 4
+    const w = shape.width || shape.side || 4
+    const h = shape.height || shape.side || 4
+    const scale = Math.min(150 / l, 105 / w)
+    const fw = Math.max(40, l * scale)
+    const fh = Math.max(34, w * scale)
+    const dx = 34; const dy = -30
+    const x = (300 - fw - dx) / 2 + 10
+    const y = (190 - fh - dy) / 2 + 18
+    const c1 = [x, y]; const c2 = [x + fw, y]; const c3 = [x + fw, y + fh]; const c4 = [x, y + fh]
+    const b1 = [x + dx, y + dy]; const b2 = [x + dx + fw, y + dy]; const b3 = [x + dx + fw, y + dy + fh]; const b4 = [x + dx, y + dy + fh]
+    const poly = (pts) => pts.map((p) => p.join(',')).join(' ')
+    return (
+      <svg viewBox="0 0 300 190" className="mx-auto h-auto w-full max-w-[320px]" role="img" aria-label="شكل ثلاثي الأبعاد" direction="ltr">
+        <polygon points={poly([c4, c3, b3, b4])} fill="rgba(52,211,153,0.20)" stroke="#34d399" strokeWidth="2" />
+        <polygon points={poly([c2, c3, b3, b2])} fill="rgba(56,189,248,0.18)" stroke="#38bdf8" strokeWidth="2" />
+        <polygon points={poly([c1, c2, b2, b1])} fill="rgba(167,139,250,0.18)" stroke="#a78bfa" strokeWidth="2" />
+        <rect x={c1[0]} y={c1[1]} width={fw} height={fh} fill="rgba(52,211,153,0.10)" stroke="#34d399" strokeWidth="2.5" />
+        <line x1={c1[0]} y1={c1[1]} x2={b1[0]} y2={b1[1]} stroke="#34d399" strokeWidth="2" />
+        <line x1={c2[0]} y1={c2[1]} x2={b2[0]} y2={b2[1]} stroke="#34d399" strokeWidth="2" />
+        <text x={x + fw / 2} y={c3[1] + 18} textAnchor="middle" fill={sideFill} fontSize="13" fontWeight="700">{l} سم</text>
+        <text x={x - 8} y={y + fh / 2} textAnchor="middle" fill={sideFill} fontSize="13" fontWeight="700" transform={`rotate(-90 ${x - 8} ${y + fh / 2})`}>{w} سم</text>
+        <text x={(c2[0] + b2[0]) / 2 + 4} y={(c2[1] + b2[1]) / 2 - 6} textAnchor="middle" fill={sideFill} fontSize="12" fontWeight="700">{h} سم</text>
+      </svg>
+    )
+  }
+  if (shape.kind === 'cylinder') {
+    const c = circleLayout(shape)
+    const H = Math.min(120, Math.max(48, (shape.height || 6) * 5))
+    const topY = 95 - H / 2
+    const botY = 95 + H / 2
+    return (
+      <svg viewBox="0 0 300 190" className="mx-auto h-auto w-full max-w-[320px]" role="img" aria-label="أسطوانة" direction="ltr">
+        <path d={`M ${c.cx - c.R} ${topY} L ${c.cx - c.R} ${botY} A ${c.R} ${c.R * 0.32} 0 0 0 ${c.cx + c.R} ${botY} L ${c.cx + c.R} ${topY}`} fill="rgba(52,211,153,0.12)" stroke="#34d399" strokeWidth="2.5" />
+        <ellipse cx={c.cx} cy={topY} rx={c.R} ry={c.R * 0.32} fill="rgba(56,189,248,0.20)" stroke="#38bdf8" strokeWidth="2" />
+        <ellipse cx={c.cx} cy={botY} rx={c.R} ry={c.R * 0.32} fill="none" stroke="#34d399" strokeWidth="2" />
+        <line x1={c.cx} y1={topY} x2={c.cx + c.R} y2={topY} stroke="#38bdf8" strokeWidth="2" />
+        <text x={c.cx + c.R / 2} y={topY - 8} textAnchor="middle" fill={sideFill} fontSize="12" fontWeight="700">نق = {shape.radius} سم</text>
+        <text x={c.cx + c.R + 18} y={95} textAnchor="middle" fill={sideFill} fontSize="12" fontWeight="700" transform={`rotate(-90 ${c.cx + c.R + 18} 95)`}>{shape.height} سم</text>
+      </svg>
+    )
+  }
+  if (shape.kind === 'cone') {
+    const c = circleLayout(shape)
+    return (
+      <svg viewBox="0 0 300 190" className="mx-auto h-auto w-full max-w-[320px]" role="img" aria-label="مخروط" direction="ltr">
+        <path d={`M ${c.cx} 42 L ${c.cx - c.R} 140 A ${c.R} ${c.R * 0.3} 0 0 0 ${c.cx + c.R} 140 Z`} fill="rgba(52,211,153,0.12)" stroke="#34d399" strokeWidth="2.5" />
+        <ellipse cx={c.cx} cy="140" rx={c.R} ry={c.R * 0.3} fill="rgba(56,189,248,0.16)" stroke="#38bdf8" strokeWidth="2" />
+        <line x1={c.cx} y1="42" x2={c.cx} y2="140" stroke="#38bdf8" strokeWidth="1.8" strokeDasharray="5 4" />
+        <text x={c.cx - 10} y="92" textAnchor="end" fill={sideFill} fontSize="12" fontWeight="700">الارتفاع = {shape.height} سم</text>
+        <text x={c.cx} y="168" textAnchor="middle" fill={sideFill} fontSize="12" fontWeight="700">نق = {shape.radius} سم</text>
+      </svg>
+    )
+  }
+  if (shape.kind === 'sphere') {
+    const c = circleLayout(shape)
+    return (
+      <svg viewBox="0 0 300 190" className="mx-auto h-auto w-full max-w-[320px]" role="img" aria-label="كرة" direction="ltr">
+        <circle className="edu-shape-anim" cx={c.cx} cy={c.cy} r={c.R} fill="rgba(52,211,153,0.12)" stroke="#34d399" strokeWidth="2.5" />
+        <ellipse cx={c.cx} cy={c.cy} rx={c.R} ry={c.R * 0.3} fill="none" stroke="#38bdf8" strokeWidth="1.8" />
+        <line x1={c.cx} y1={c.cy} x2={c.cx + c.R} y2={c.cy} stroke="#38bdf8" strokeWidth="2" />
+        <text x={c.cx + c.R / 2} y={c.cy - 8} textAnchor="middle" fill={sideFill} fontSize="12" fontWeight="700">نق = {shape.radius} سم</text>
+      </svg>
+    )
+  }
+  if (shape.kind === 'function') {
+    const pts = shape.points || []
+    const ox = 150; const oy = 150; const sx = 30; const sy = 20
+    const px = (x) => ox + x * sx
+    const py = (y) => oy - y * sy
+    const line = pts.map(([x, y]) => `${px(x)},${py(y)}`).join(' ')
+    return (
+      <svg viewBox="0 0 300 190" className="mx-auto h-auto w-full max-w-[320px]" role="img" aria-label="رسم دالة" direction="ltr">
+        <line x1="18" y1={oy} x2="292" y2={oy} stroke="#64748b" strokeWidth="2" />
+        <line x1={ox} y1="12" x2={ox} y2="182" stroke="#64748b" strokeWidth="2" />
+        <text x="286" y={oy - 8} fill={pointFill} fontSize="12" fontWeight="700">س</text>
+        <text x={ox + 8} y="24" fill={pointFill} fontSize="12" fontWeight="700">ص</text>
+        <polyline points={line} fill="none" stroke="#34d399" strokeWidth="2.5" />
+        {pts.map(([x, y], i) => (
+          <g key={i}>
+            <circle cx={px(x)} cy={py(y)} r="4" fill="#fb7185" />
+            <text x={px(x) + 7} y={py(y) - 7} fill={sideFill} fontSize="11" fontWeight="700">{`(${x}، ${y})`}</text>
+          </g>
+        ))}
+      </svg>
+    )
+  }
+  if (shape.kind === 'numberline') {
+    const { min, max, point } = shape
+    const scale = 260 / Math.max(1, max - min)
+    const x0 = 20
+    const px = (v) => x0 + (v - min) * scale
+    const ticks = []
+    for (let v = min; v <= max; v += 1) ticks.push(v)
+    return (
+      <svg viewBox="0 0 300 190" className="mx-auto h-auto w-full max-w-[340px]" role="img" aria-label="خط أعداد" direction="ltr">
+        <line x1="16" y1="95" x2="288" y2="95" stroke="#64748b" strokeWidth="2.5" />
+        {ticks.map((v) => (
+          <g key={v}>
+            <line x1={px(v)} y1="88" x2={px(v)} y2="102" stroke="#64748b" strokeWidth="1.6" />
+            <text x={px(v)} y="122" textAnchor="middle" fill={pointFill} fontSize="11">{v}</text>
+          </g>
+        ))}
+        <circle cx={px(point)} cy="95" r="7" fill="#fb7185" stroke="#fff" strokeWidth="2" />
+        <text x={px(point)} y="70" textAnchor="middle" fill="#fb7185" fontSize="13" fontWeight="800">؟</text>
+      </svg>
+    )
+  }
+  if (shape.kind === 'grid') {
+    const ox = 52; const oy = 158; const unit = 25
+    const lines = []
+    for (let i = 0; i <= 9; i += 1) lines.push(<line key={`v${i}`} x1={ox + i * unit} y1="18" x2={ox + i * unit} y2={oy} stroke="#1e293b" strokeWidth="1" />)
+    for (let j = 0; j <= 6; j += 1) lines.push(<line key={`h${j}`} x1={ox} y1={oy - j * unit} x2={ox + 9 * unit} y2={oy - j * unit} stroke="#1e293b" strokeWidth="1" />)
+    return (
+      <svg viewBox="0 0 300 190" className="mx-auto h-auto w-full max-w-[320px]" role="img" aria-label="شبكة إحداثيات" direction="ltr">
+        {lines}
+        <line x1={ox} y1={oy} x2={ox + 9 * unit} y2={oy} stroke="#64748b" strokeWidth="2" />
+        <line x1={ox} y1={oy} x2={ox} y2="12" stroke="#64748b" strokeWidth="2" />
+        <text x={ox + 9 * unit - 4} y={oy + 18} textAnchor="end" fill={pointFill} fontSize="12" fontWeight="700">س</text>
+        <text x={ox + 10} y="20" fill={pointFill} fontSize="12" fontWeight="700">ص</text>
+        {(shape.points || []).map(([x, y], i) => (
+          <g key={i}>
+            <circle cx={ox + x * unit} cy={oy - y * unit} r="6" fill="#fb7185" stroke="#fff" strokeWidth="2" />
+            <text x={ox + x * unit} y={oy - y * unit - 10} textAnchor="middle" fill="#fb7185" fontSize="12" fontWeight="800">؟</text>
+          </g>
+        ))}
+      </svg>
+    )
+  }
+  if (shape.kind === 'composite') {
+    const r = rectLayout({ length: shape.length, width: shape.width })
+    const triH = Math.min(70, Math.max(30, (shape.triHeight || 4) * 9))
+    const apexX = 150
+    const points = `${r.x},${r.y + r.height} ${r.x + r.width},${r.y + r.height} ${r.x + r.width},${r.y} ${apexX},${r.y - triH} ${r.x},${r.y}`
+    return (
+      <svg viewBox="0 0 300 190" className="mx-auto h-auto w-full max-w-[320px]" role="img" aria-label="شكل مركب" direction="ltr">
+        <polygon points={points} fill="rgba(52,211,153,0.12)" stroke="#34d399" strokeWidth="2.5" />
+        <line x1={r.x} y1={r.y} x2={r.x + r.width} y2={r.y} stroke="#38bdf8" strokeWidth="2" />
+        <line x1={apexX} y1={r.y - triH} x2={apexX} y2={r.y} stroke="#38bdf8" strokeWidth="1.8" strokeDasharray="5 4" />
+        <text x={150} y={r.y + r.height + 18} textAnchor="middle" fill={sideFill} fontSize="13" fontWeight="700">{shape.length} سم</text>
+        <text x={r.x - 8} y={r.y + r.height / 2} textAnchor="middle" fill={sideFill} fontSize="13" fontWeight="700" transform={`rotate(-90 ${r.x - 8} ${r.y + r.height / 2})`}>{shape.width} سم</text>
+        <text x={apexX + 10} y={(r.y + r.y - triH) / 2} fill={sideFill} fontSize="12" fontWeight="700">{shape.triHeight} سم</text>
       </svg>
     )
   }
@@ -392,21 +753,87 @@ function shapeSvgString(shape) {
     const c = circleLayout(shape)
     return `<svg class="shape" viewBox="0 0 300 190" direction="ltr"><circle cx="${c.cx}" cy="${c.cy}" r="${c.R}" fill="rgba(5,150,105,0.10)" stroke="#059669" stroke-width="2.5"/><line x1="${c.cx}" y1="${c.cy}" x2="${c.cx + c.R}" y2="${c.cy}" stroke="#059669" stroke-width="2"/><text x="${c.cx + c.R / 2}" y="${c.cy - 8}" text-anchor="middle" fill="#065f46" font-size="13" font-weight="bold">نق = ${c.r} سم</text></svg>`
   }
+  if (shape.kind === 'cube' || shape.kind === 'cuboid') {
+    const l = shape.length || shape.side || 4
+    const w = shape.width || shape.side || 4
+    const h = shape.height || shape.side || 4
+    const scale = Math.min(150 / l, 105 / w)
+    const fw = Math.max(40, l * scale)
+    const fh = Math.max(34, w * scale)
+    const dx = 34; const dy = -30
+    const x = (300 - fw - dx) / 2 + 10
+    const y = (190 - fh - dy) / 2 + 18
+    const c1 = [x, y]; const c2 = [x + fw, y]; const c3 = [x + fw, y + fh]; const c4 = [x, y + fh]
+    const b1 = [x + dx, y + dy]; const b2 = [x + dx + fw, y + dy]; const b3 = [x + dx + fw, y + dy + fh]; const b4 = [x + dx, y + dy + fh]
+    const poly = (pts) => pts.map((p) => p.join(',')).join(' ')
+    return `<svg class="shape" viewBox="0 0 300 190" direction="ltr"><polygon points="${poly([c4, c3, b3, b4])}" fill="rgba(5,150,105,0.10)" stroke="#059669" stroke-width="2"/><polygon points="${poly([c2, c3, b3, b2])}" fill="rgba(2,132,199,0.10)" stroke="#0284c7" stroke-width="2"/><polygon points="${poly([c1, c2, b2, b1])}" fill="rgba(147,51,234,0.10)" stroke="#9333ea" stroke-width="2"/><rect x="${c1[0]}" y="${c1[1]}" width="${fw}" height="${fh}" fill="rgba(5,150,105,0.08)" stroke="#059669" stroke-width="2.5"/><text x="${x + fw / 2}" y="${c3[1] + 18}" text-anchor="middle" fill="#065f46" font-size="13" font-weight="bold">${l} سم</text><text x="${(c2[0] + b2[0]) / 2 + 4}" y="${(c2[1] + b2[1]) / 2 - 6}" text-anchor="middle" fill="#065f46" font-size="12" font-weight="bold">${h} سم</text></svg>`
+  }
+  if (shape.kind === 'cylinder') {
+    const c = circleLayout(shape)
+    const H = Math.min(120, Math.max(48, (shape.height || 6) * 5))
+    const topY = 95 - H / 2
+    const botY = 95 + H / 2
+    return `<svg class="shape" viewBox="0 0 300 190" direction="ltr"><path d="M ${c.cx - c.R} ${topY} L ${c.cx - c.R} ${botY} A ${c.R} ${c.R * 0.32} 0 0 0 ${c.cx + c.R} ${botY} L ${c.cx + c.R} ${topY}" fill="rgba(5,150,105,0.08)" stroke="#059669" stroke-width="2.5"/><ellipse cx="${c.cx}" cy="${topY}" rx="${c.R}" ry="${c.R * 0.32}" fill="rgba(2,132,199,0.10)" stroke="#0284c7" stroke-width="2"/><text x="${c.cx + c.R / 2}" y="${topY - 8}" text-anchor="middle" fill="#065f46" font-size="12" font-weight="bold">نق = ${shape.radius} سم</text></svg>`
+  }
+  if (shape.kind === 'cone') {
+    const c = circleLayout(shape)
+    return `<svg class="shape" viewBox="0 0 300 190" direction="ltr"><path d="M ${c.cx} 42 L ${c.cx - c.R} 140 A ${c.R} ${c.R * 0.3} 0 0 0 ${c.cx + c.R} 140 Z" fill="rgba(5,150,105,0.08)" stroke="#059669" stroke-width="2.5"/><line x1="${c.cx}" y1="42" x2="${c.cx}" y2="140" stroke="#0284c7" stroke-width="1.8" stroke-dasharray="5 4"/><text x="${c.cx - 10}" y="92" text-anchor="end" fill="#065f46" font-size="12" font-weight="bold">الارتفاع = ${shape.height} سم</text><text x="${c.cx}" y="168" text-anchor="middle" fill="#065f46" font-size="12" font-weight="bold">نق = ${shape.radius} سم</text></svg>`
+  }
+  if (shape.kind === 'sphere') {
+    const c = circleLayout(shape)
+    return `<svg class="shape" viewBox="0 0 300 190" direction="ltr"><circle cx="${c.cx}" cy="${c.cy}" r="${c.R}" fill="rgba(5,150,105,0.08)" stroke="#059669" stroke-width="2.5"/><ellipse cx="${c.cx}" cy="${c.cy}" rx="${c.R}" ry="${c.R * 0.3}" fill="none" stroke="#0284c7" stroke-width="1.8"/><text x="${c.cx + c.R / 2}" y="${c.cy - 8}" text-anchor="middle" fill="#065f46" font-size="12" font-weight="bold">نق = ${shape.radius} سم</text></svg>`
+  }
+  if (shape.kind === 'function') {
+    const pts = shape.points || []
+    const ox = 150; const oy = 150; const sx = 30; const sy = 20
+    const px = (x) => ox + x * sx
+    const py = (y) => oy - y * sy
+    const line = pts.map(([x, y]) => `${px(x)},${py(y)}`).join(' ')
+    const dots = pts.map(([x, y]) => `<circle cx="${px(x)}" cy="${py(y)}" r="4" fill="#e11d48"/><text x="${px(x) + 7}" y="${py(y) - 7}" fill="#065f46" font-size="11" font-weight="bold">(${x}، ${y})</text>`).join('')
+    return `<svg class="shape" viewBox="0 0 300 190" direction="ltr"><line x1="18" y1="${oy}" x2="292" y2="${oy}" stroke="#64748b" stroke-width="2"/><line x1="${ox}" y1="12" x2="${ox}" y2="182" stroke="#64748b" stroke-width="2"/><polyline points="${line}" fill="none" stroke="#059669" stroke-width="2.5"/>${dots}</svg>`
+  }
+  if (shape.kind === 'numberline') {
+    const { min, max, point } = shape
+    const scale = 260 / Math.max(1, max - min)
+    const x0 = 20
+    const px = (v) => x0 + (v - min) * scale
+    let ticks = ''
+    for (let v = min; v <= max; v += 1) ticks += `<line x1="${px(v)}" y1="88" x2="${px(v)}" y2="102" stroke="#64748b" stroke-width="1.6"/><text x="${px(v)}" y="122" text-anchor="middle" fill="#111827" font-size="11">${v}</text>`
+    return `<svg class="shape" viewBox="0 0 300 190" direction="ltr"><line x1="16" y1="95" x2="288" y2="95" stroke="#64748b" stroke-width="2.5"/>${ticks}<circle cx="${px(point)}" cy="95" r="7" fill="#e11d48" stroke="#fff" stroke-width="2"/><text x="${px(point)}" y="70" text-anchor="middle" fill="#e11d48" font-size="13" font-weight="bold">؟</text></svg>`
+  }
+  if (shape.kind === 'grid') {
+    const ox = 52; const oy = 158; const unit = 25
+    let grid = ''
+    for (let i = 0; i <= 9; i += 1) grid += `<line x1="${ox + i * unit}" y1="18" x2="${ox + i * unit}" y2="${oy}" stroke="#cbd5e1" stroke-width="1"/>`
+    for (let j = 0; j <= 6; j += 1) grid += `<line x1="${ox}" y1="${oy - j * unit}" x2="${ox + 9 * unit}" y2="${oy - j * unit}" stroke="#cbd5e1" stroke-width="1"/>`
+    const dots = (shape.points || []).map(([x, y]) => `<circle cx="${ox + x * unit}" cy="${oy - y * unit}" r="6" fill="#e11d48" stroke="#fff" stroke-width="2"/><text x="${ox + x * unit}" y="${oy - y * unit - 10}" text-anchor="middle" fill="#e11d48" font-size="12" font-weight="bold">؟</text>`).join('')
+    return `<svg class="shape" viewBox="0 0 300 190" direction="ltr">${grid}<line x1="${ox}" y1="${oy}" x2="${ox + 9 * unit}" y2="${oy}" stroke="#64748b" stroke-width="2"/><line x1="${ox}" y1="${oy}" x2="${ox}" y2="12" stroke="#64748b" stroke-width="2"/>${dots}</svg>`
+  }
+  if (shape.kind === 'composite') {
+    const r = rectLayout(shape)
+    const triH = Math.min(70, Math.max(30, (shape.triHeight || 4) * 9))
+    const points = `${r.x},${r.y + r.height} ${r.x + r.width},${r.y + r.height} ${r.x + r.width},${r.y} 150,${r.y - triH} ${r.x},${r.y}`
+    return `<svg class="shape" viewBox="0 0 300 190" direction="ltr"><polygon points="${points}" fill="rgba(5,150,105,0.08)" stroke="#059669" stroke-width="2.5"/><text x="150" y="${r.y + r.height + 18}" text-anchor="middle" fill="#065f46" font-size="13" font-weight="bold">${shape.length} سم</text><text x="162" y="${(r.y + r.y - triH) / 2}" fill="#065f46" font-size="12" font-weight="bold">${shape.triHeight} سم</text></svg>`
+  }
   return ''
 }
 
-function buildExamHtml(title, questions) {
+function buildExamHtml(title, questions, scalePx = 16) {
   const qHtml = questions.map((q, i) => {
     let body = ''
     if (q.type === 'open') {
       body = '<div class="lines"><div></div><div></div><div></div></div>'
+    } else if (q.type === 'match') {
+      body = `<div class="opts"><div>${(q.pairs || []).map((p, pi) => `<div>${pi + 1}- ${esc(p.left)}</div>`).join('')}</div><div>${(q.shuffledRights || []).map((r, ri) => `<div>${String.fromCharCode(65 + ri)}- ${esc(r.text)}</div>`).join('')}</div></div><p class="small">صِل كل عنصر في العمود الأول بما يقابله في الثاني.</p>`
+    } else if (q.type === 'order') {
+      body = `<ol>${(q.shuffledItems || []).map((it) => `<li>${esc(it.text)} <span class="small">( )</span></li>`).join('')}</ol><p class="small">رتّب الأحداث بالأرقام الصحيحة.</p>`
     } else {
       body = `<div class="opts">${q.options.map((o, oi) => `<div><span class="box"></span> ${esc(LETTERS[oi] || oi + 1)}- ${esc(o)}</div>`).join('')}</div>`
     }
     return `<section class="q"><h3>س${i + 1}: ${esc(q.question)}</h3>${q.shape ? shapeSvgString(q.shape) : ''}${body}</section>`
   }).join('')
   const keyHtml = questions.map((q, i) => {
-    const correct = q.type === 'open' ? q.answer : `${LETTERS[q.answerIndex] || ''}- ${q.options[q.answerIndex] || q.answer}`
+    const correct = q.type === 'open' || q.type === 'match' || q.type === 'order' ? q.answer : q.type === 'multi' ? (q.answerIndexes || []).map((x) => `${LETTERS[x] || ''}- ${q.options[x] || ''}`).join('، ') : `${LETTERS[q.answerIndex] || ''}- ${q.options[q.answerIndex] || q.answer}`
     return `<tr><td>${i + 1}</td><td>${esc(correct)}</td><td>${esc(q.explanation)}</td></tr>`
   }).join('')
   return `<!doctype html>
@@ -419,16 +846,16 @@ header h1 { margin:0 0 8px; font-size:22px; }
 .fields { display:flex; gap:18px; justify-content:space-between; font-size:13px; flex-wrap:wrap; }
 .field { border-bottom:1px solid #111; min-width:130px; display:inline-block; }
 .q { margin:0 0 18px; page-break-inside:avoid; }
-.q h3 { font-size:15px; margin:0 0 8px; }
+.q h3 { font-size:1.05em; margin:0 0 8px; }
 .shape { width:260px; max-width:80%; display:block; margin:6px auto 10px; }
-.opts { display:grid; grid-template-columns:1fr 1fr; gap:6px 22px; font-size:14px; }
+.opts { display:grid; grid-template-columns:1fr 1fr; gap:6px 22px; font-size:0.95em; }
 .box { display:inline-block; width:12px; height:12px; border:1.5px solid #111; vertical-align:-2px; }
 .lines div { border-bottom:1px solid #999; height:30px; }
 table { border-collapse:collapse; width:100%; font-size:13px; }
 th,td { border:1px solid #333; padding:6px 8px; text-align:right; vertical-align:top; }
 .keypage { page-break-before:always; }
-.small { color:#444; font-size:12px; }
-</style></head><body>
+.small { color:#444; font-size:0.8em; }
+</style></head><body style="font-size:${scalePx}px">
 <header><h1>${esc(title)}</h1><div class="fields">
 <span>المادة/الموضوع: <span class="field">&nbsp;</span></span>
 <span>اسم الطالب: <span class="field">&nbsp;</span></span>
@@ -442,7 +869,71 @@ ${qHtml}
 </body></html>`
 }
 
-function buildSlidesHtml(title, slides) {
+function pptxPara(text, size, bold, color, bullet) {
+  const fill = color ? `<a:solidFill><a:srgbClr val="${color}"/></a:solidFill>` : ''
+  return `<a:p><a:pPr marL="171450" indent="-171450"${bullet ? '><a:buChar char="•"/></a:pPr>' : '><a:buNone/></a:pPr>'}<a:r><a:rPr lang="ar-SA" sz="${size}"${bold ? ' b="1"' : ''}>${fill}</a:rPr><a:t>${esc(text)}</a:t></a:r></a:p>`
+}
+
+function pptxSlideXml(slide, idx, total, accent) {
+  const bullets = (slide.bullets || []).map((b) => pptxPara(b, 2200, false, '1E293B', true)).join('')
+  const titlePara = pptxPara(slide.title, 3600, true, '0F172A', false)
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr><p:sp><p:nvSpPr><p:cNvPr id="2" name="Title"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="457200" y="274638"/><a:ext cx="10972800" cy="1100000"/></a:xfrm></p:spPr><p:txBody><a:bodyPr wrap="square"><a:normAutofit/></a:bodyPr><a:lstStyle/>${titlePara}</p:txBody></p:sp><p:sp><p:nvSpPr><p:cNvPr id="3" name="Accent"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="457200" y="1450000"/><a:ext cx="10972800" cy="90000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="${accent}"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr></p:sp><p:sp><p:nvSpPr><p:cNvPr id="4" name="Body"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="457200" y="1750000"/><a:ext cx="10972800" cy="4400000"/></a:xfrm></p:spPr><p:txBody><a:bodyPr wrap="square"><a:normAutofit/></a:bodyPr><a:lstStyle/>${bullets}</p:txBody></p:sp><p:sp><p:nvSpPr><p:cNvPr id="5" name="PageNum"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="10500000" y="6400000"/><a:ext cx="900000" cy="300000"/></a:xfrm></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/>${pptxPara(`${idx + 1} / ${total}`, 1400, false, '64748B', false)}</p:txBody></p:sp></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`
+}
+
+async function buildPptxBlob(slides, title, theme = 'emerald') {
+  const accent = (SLIDE_THEMES[theme] || SLIDE_THEMES.emerald).replace('#', '').toUpperCase()
+  const zip = new JSZip()
+  const slideOverrides = slides.map((_, i) => `<Override PartName="/ppt/slides/slide${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>`).join('')
+  zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>${slideOverrides}</Types>`)
+  zip.file('_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/></Relationships>`)
+  zip.file('docProps/core.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>${esc(title || 'عرض تقديمي')}</dc:title><dc:creator>AIOS Education</dc:creator></cp:coreProperties>`)
+  zip.file('docProps/app.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>AIOS Education</Application><Slides>${slides.length}</Slides></Properties>`)
+  const slideIdList = slides.map((_, i) => `<p:sldId id="${256 + i}" r:id="rId${2 + i}"/>`).join('')
+  zip.file('ppt/presentation.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<p:presentation xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:notesMasterIdLst/><p:sldIdLst>${slideIdList}</p:sldIdLst><p:sldSz cx="12192000" cy="6858000" type="screen16x9"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>`)
+  const presRels = [`<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="slideMasters/slideMaster1.xml"/>`,
+    ...slides.map((_, i) => `<Relationship Id="rId${2 + i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide${i + 1}.xml"/>`),
+    `<Relationship Id="rId${2 + slides.length}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme/theme1.xml"/>`].join('')
+  zip.file('ppt/_rels/presentation.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${presRels}</Relationships>`)
+  zip.file('ppt/slideMasters/slideMaster1.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<p:sldMaster xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:effectLst/></p:bgPr></p:bg><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr></p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst><p:txStyles><p:titleStyle><a:lvl1pPr algn="r"><a:defRPr sz="3600"/></a:lvl1pPr></p:titleStyle><p:bodyStyle><a:lvl1pPr algn="r"><a:defRPr sz="2200"/></a:lvl1pPr></p:bodyStyle><p:otherStyle><a:lvl1pPr algn="r"><a:defRPr sz="1800"/></a:lvl1pPr></p:otherStyle></p:txStyles></p:sldMaster>`)
+  zip.file('ppt/slideMasters/_rels/slideMaster1.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme1.xml"/></Relationships>`)
+  zip.file('ppt/slideLayouts/slideLayout1.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<p:sldLayout type="blank" preserve="1" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld name="Blank"><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>`)
+  zip.file('ppt/slideLayouts/_rels/slideLayout1.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="../slideMasters/slideMaster1.xml"/></Relationships>`)
+  zip.file('ppt/theme/theme1.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="AIOS"><a:themeElements><a:clrScheme name="AIOS"><a:dk1><a:srgbClr val="000000"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:dk2><a:srgbClr val="1F497D"/></a:dk2><a:lt2><a:srgbClr val="EEECE1"/></a:lt2><a:accent1><a:srgbClr val="${accent}"/></a:accent1><a:accent2><a:srgbClr val="4F81BD"/></a:accent2><a:accent3><a:srgbClr val="9BBB59"/></a:accent3><a:accent4><a:srgbClr val="8064A2"/></a:accent4><a:accent5><a:srgbClr val="4BACC6"/></a:accent5><a:accent6><a:srgbClr val="F79646"/></a:accent6><a:hlink><a:srgbClr val="0000FF"/></a:hlink><a:folHlink><a:srgbClr val="800080"/></a:folHlink></a:clrScheme><a:fontScheme name="Office"><a:majorFont><a:latin typeface="Calibri"/></a:majorFont><a:minorFont><a:latin typeface="Calibri"/></a:minorFont></a:fontScheme><a:fmtScheme name="Office"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst><a:lnStyleLst><a:ln><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>`)
+  slides.forEach((s, i) => {
+    zip.file(`ppt/slides/slide${i + 1}.xml`, pptxSlideXml(s, i, slides.length, accent))
+    zip.file(`ppt/slides/_rels/slide${i + 1}.xml.rels`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/></Relationships>`)
+  })
+  return await zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' })
+}
+
+function buildRevisionHtml(title, questions) {
+  const items = questions.map((q, i) => {
+    const a = q.type === 'open' || q.type === 'match' || q.type === 'order' ? q.answer : q.type === 'multi' ? (q.answerIndexes || []).map((x) => q.options[x]).join('، ') : (q.options[q.answerIndex] || q.answer)
+    return `<section class="q"><h3>س${i + 1}: ${esc(q.question)}</h3>${q.shape ? shapeSvgString(q.shape) : ''}<details open><summary>الإجابة</summary><p class="a">${esc(a)}</p>${q.explanation ? `<p class="e">${esc(q.explanation)}</p>` : ''}</details></section>`
+  }).join('')
+  return `<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${esc(title)} — نشرة مراجعة</title>
+<style>
+@page { margin: 14mm; }
+body { font-family: Tahoma, Arial, sans-serif; color:#111; margin:0; font-size:16px; }
+h1 { text-align:center; border:2px solid #111; padding:12px; }
+.q { margin:0 0 16px; page-break-inside:avoid; }
+.q h3 { font-size:1.05em; margin:0 0 6px; }
+details { border:1px solid #059669; border-radius:10px; padding:10px 14px; background:#ecfdf5; }
+summary { cursor:pointer; font-weight:bold; color:#065f46; }
+.a { font-weight:bold; margin:8px 0 4px; }
+.e { color:#334155; margin:0; }
+.shape { width:260px; max-width:80%; display:block; margin:6px auto 10px; }
+</style></head><body>
+<h1>نشرة مراجعة — ${esc(title)}</h1>
+<p>أسئلة سريعة بإجاباتها: راجع كل سؤال وحاول الإجابة قبل فتح إجابته.</p>
+${items}
+</body></html>`
+}
+
+function buildSlidesHtml(title, slides, theme = 'emerald') {
+  const accent = SLIDE_THEMES[theme] || SLIDE_THEMES.emerald
   const slidesHtml = slides.map((s, i) => `
 <section class="slide" data-slide>
   <div class="num">${i + 1} / ${slides.length}</div>
@@ -456,12 +947,12 @@ function buildSlidesHtml(title, slides) {
 * { box-sizing: border-box; }
 body { margin:0; font-family: Tahoma, Arial, sans-serif; background:#070a12; color:#f1f5f9; }
 .deck { height:100vh; height:100dvh; overflow-y:auto; scroll-snap-type:y mandatory; }
-.slide { min-height:100vh; min-height:100dvh; scroll-snap-align:start; display:flex; flex-direction:column; justify-content:center; padding:6vh 8vw; background:radial-gradient(ellipse 700px 400px at 50% 0%, rgba(52,211,153,.18), transparent 70%), #0b0f16; border-bottom:1px solid rgba(255,255,255,.08); }
+.slide { min-height:100vh; min-height:100dvh; scroll-snap-align:start; display:flex; flex-direction:column; justify-content:center; padding:6vh 8vw; background:radial-gradient(ellipse 700px 400px at 50% 0%, ${accent}30, transparent 70%), #0b0f16; border-bottom:1px solid rgba(255,255,255,.08); }
 .slide h1 { font-size:clamp(26px,5vw,52px); margin:0 0 22px; line-height:1.25; }
 .slide ul { font-size:clamp(16px,2.4vw,24px); line-height:1.9; margin:0; padding-right:22px; }
-.num { color:#34d399; font-size:13px; font-weight:bold; margin-bottom:14px; }
+.num { color:${accent}; font-size:13px; font-weight:bold; margin-bottom:14px; }
 .controls { position:fixed; bottom:14px; left:14px; display:flex; gap:8px; z-index:5; }
-.controls button { background:#10b981; color:#052e22; border:0; border-radius:10px; padding:8px 14px; font-weight:bold; cursor:pointer; font-family:inherit; }
+.controls button { background:${accent}; color:#fff; border:0; border-radius:10px; padding:8px 14px; font-weight:bold; cursor:pointer; font-family:inherit; }
 .hint { position:fixed; bottom:14px; right:14px; color:#94a3b8; font-size:12px; z-index:5; }
 @media print { .controls,.hint { display:none; } .slide { page-break-after:always; min-height:auto; } .deck { overflow:visible; height:auto; } }
 </style></head><body>
@@ -487,6 +978,32 @@ export default function Education() {
   const [sourceText, setSourceText] = useState('')
   const [qType, setQType] = useState('mixed')
   const [eduMode, setEduMode] = useState('auto')
+  const [examMinutes, setExamMinutes] = useState(0)
+  const [qMarks, setQMarks] = useState(1)
+  const [chapters, setChapters] = useState('')
+  const [numStyle, setNumStyle] = useState('western')
+  const [eduLang, setEduLang] = useState('ar')
+  const [printScale, setPrintScale] = useState('md')
+  const [printMode, setPrintMode] = useState('exam')
+  const [bank, setBank] = useState(() => loadJson(BANK_KEY, []))
+  const [attempts, setAttempts] = useState(() => loadJson(ATTEMPTS_KEY, []))
+  const [dailyGoal, setDailyGoal] = useState(() => loadJson(GOAL_KEY, 20))
+  const [srs, setSrs] = useState(() => loadJson(SRS_KEY, {}))
+  const [dueOnly, setDueOnly] = useState(false)
+  const [audioMode, setAudioMode] = useState('summary')
+  const [slideTheme, setSlideTheme] = useState('emerald')
+  const [timelineEvents, setTimelineEvents] = useState([])
+  const [timelineTitle, setTimelineTitle] = useState('')
+  const [vennData, setVennData] = useState(null)
+  const [execSummary, setExecSummary] = useState('')
+  const [weakText, setWeakText] = useState('')
+  const [eduImage, setEduImage] = useState('')
+  const [multiPicks, setMultiPicks] = useState({})
+  const [matchPicks, setMatchPicks] = useState({})
+  const [matchSelLeft, setMatchSelLeft] = useState(null)
+  const [orderPicks, setOrderPicks] = useState({})
+  const [importText, setImportText] = useState('')
+  const savedAttemptRef = useRef(false)
   const [qCount, setQCount] = useState(10)
   const [difficulty, setDifficulty] = useState('متوسط')
   const [examTitle, setExamTitle] = useState('')
@@ -585,6 +1102,8 @@ export default function Education() {
 
   const resetPlayer = () => {
     setQIndex(0); setAnswers({}); setRevealed({}); setOpenSelf({}); setOpenDraft({}); setFinished(false); setElapsed(0)
+    setMultiPicks({}); setMatchPicks({}); setMatchSelLeft(null); setOrderPicks({}); setPrintMode('exam')
+    savedAttemptRef.current = false
   }
 
   const generateExam = () => {
@@ -604,13 +1123,15 @@ export default function Education() {
       return
     }
     const typeLabel = QUESTION_TYPES.find((t) => t.id === qType)?.label || qType
-    const system = 'أنت مدرس خبير يضع اختبارات تفاعلية دقيقة بالعربية. أعد JSON فقط بلا أي نص خارجي بهذا الشكل حصرًا:\n{"title":"عنوان الاختبار","questions":[{"type":"mcq","question":"...","options":["خيار١","خيار٢","خيار٣","خيار٤"],"answerIndex":0,"explanation":"تعليل قصير"},{"type":"tf","question":"...","options":["صح","خطأ"],"answerIndex":0,"explanation":"تعليل"},{"type":"cloze","question":"... أكمل: الفراغ ...","options":["أ","ب","ج","د"],"answerIndex":1,"explanation":"تعليل"},{"type":"open","question":"...","answer":"الإجابة النموذجية","explanation":"معيار تصحيح مختصر"}]}\nقواعد: إجابات صحيحة واحدة ومؤكدة، تعليل لكل سؤال، لا أسئلة مكررة، رتّب من الأسهل إلى الأصعب عند اختيار "متدرج". العدد المطلوب لكل دفعة مكتوب في الطلب.'
+    const system = 'أنت مدرس خبير يضع اختبارات تفاعلية دقيقة بالعربية. أعد JSON فقط بلا أي نص خارجي بهذا الشكل حصرًا:\n{"title":"عنوان الاختبار","questions":[{"type":"mcq","question":"...","options":["خيار١","خيار٢","خيار٣","خيار٤"],"answerIndex":0,"explanation":"تعليل قصير"},{"type":"tf","question":"...","options":["صح","خطأ"],"answerIndex":0,"explanation":"تعليل"},{"type":"cloze","question":"... أكمل: الفراغ ...","options":["أ","ب","ج","د"],"answerIndex":1,"explanation":"تعليل"},{"type":"open","question":"...","answer":"الإجابة النموذجية","explanation":"معيار تصحيح مختصر"}]}\nقواعد: إجابات صحيحة واحدة ومؤكدة، تعليل لكل سؤال، لا أسئلة مكررة، رتّب من الأسهل إلى الأصعب عند اختيار "متدرج". العدد المطلوب لكل دفعة مكتوب في الطلب. أنواع إضافية مسموحة عند ملاءمتها: "multi" مع حقل answerIndexes (مصفوفة أرقام الخيارات الصحيحة)، و"match" مع حقل pairs على شكل [{"left":"...","right":"..."}]، و"order" مع حقل items مرتبة بالترتيب الصحيح.'
     const baseUser = [
       `الموضوع: ${topicText || '(من النص المرفق)'}`,
       `نوع الأسئلة: ${typeLabel}`,
       `المستوى: ${difficulty}`,
       source ? `نص الدرس/المصدر — ابنِ الأسئلة منه حصرًا:\n${source.slice(0, 12000)}` : 'ابنِ أسئلة عامة صحيحة حول الموضوع.',
-    ].join('\n\n')
+      chapters.trim() ? `الفصول المطلوبة حصرًا: ${chapters.trim()}` : '',
+      eduLang === 'en' ? 'Write all questions, options and explanations in English.' : '',
+    ].filter(Boolean).join('\n\n')
     const batchSize = 15
     const all = []
     let firstTitle = ''
@@ -651,9 +1172,17 @@ export default function Education() {
     pushToast(`أُنشئت ${list.length} بطاقات`, 'ok')
   })
 
-  const generateStudy = () => runGenerate('يُجهّز مادة التعلم…', async () => {
+  const generateStudy = (levelOverride) => runGenerate('يُجهّز مادة التعلم…', async () => {
     const topicText = topic.trim()
-    const source = sourceText.trim()
+    let source = sourceText.trim()
+    const level = levelOverride || studyLevel
+    if (studyMode === 'url') {
+      const url = (source || topicText).trim()
+      if (!/^https?:\/\//i.test(url)) { pushToast('الصق رابط صفحة ويب كامل (يبدأ بـ https) في خانة النص أو الموضوع', 'warn'); return }
+      const res = await webResearch(url)
+      if (!res?.notes) throw new Error('تعذّر قراءة الصفحة — جرّب رابطًا آخر أو الصق النص يدويًا')
+      source = `[محتوى الصفحة: ${res.title}]\n${res.notes}`
+    }
     let system = 'أنت مدرس عربي ممتاز. اكتب بالعربية الفصحى المبسطة بتنسيق Markdown (عناوين وقوائم). لا تخترع معلومات غير موجودة في النص إن وُجد نص مصدر.'
     let user = ''
     let title = topicText || 'مادة تعلم'
@@ -663,10 +1192,39 @@ export default function Education() {
       title = topicText || 'ملخص الدرس'
     } else if (studyMode === 'explain') {
       if (!topicText && !source) { pushToast('اكتب ما تريد شرحه أولاً', 'warn'); return }
-      user = `اشرح الموضوع التالي بمستوى «${studyLevel}»: ابدأ بفكرة واحدة بسيطة، ثم شرح متدرج بأمثلة واقعية، ثم أخطاء شائعة يجب تجنبها، ثم تمرين قصير واحد مع حله في النهاية.\n\nالموضوع: ${topicText}${source ? `\n\nاعتمد على النص:\n${source.slice(0, 12000)}` : ''}`
+      user = `اشرح الموضوع التالي بمستوى «${level}»: ابدأ بفكرة واحدة بسيطة، ثم شرح متدرج بأمثلة واقعية، ثم أخطاء شائعة يجب تجنبها، ثم تمرين قصير واحد مع حله في النهاية.\n\nالموضوع: ${topicText}${source ? `\n\nاعتمد على النص:\n${source.slice(0, 12000)}` : ''}`
+    } else if (studyMode === 'compare') {
+      if (!topicText) { pushToast('اكتب الموضوعين مفصولين بـ «ضد» — مثال: التمثيل الضوئي ضد التنفس الخلوي', 'warn'); return }
+      user = `قارن بين الموضوعين التاليين في جدول Markdown واضح (وجوه المقارنة: التعريف، الآلية أو الخصائص، الأهمية، أوجه التشابه، أوجه الاختلاف)، ثم فقرة خلاصة قصيرة.\n\nالموضوعان: ${topicText}${source ? `\n\nاعتمد على النص:\n${source.slice(0, 12000)}` : ''}`
+      title = `مقارنة: ${topicText}`
+    } else if (studyMode === 'glossary') {
+      if (!topicText && !source) { pushToast('اكتب الموضوع أو الصق النص أولاً', 'warn'); return }
+      user = `استخرج مسرد مصطلحات من الموضوع/النص التالي في جدول Markdown بعمودين: المصطلح | التعريف المبسط. اختر أهم 8-15 مصطلحًا بلا تكرار.\n\nالموضوع: ${topicText}${source ? `\n\nالنص:\n${source.slice(0, 14000)}` : ''}`
+      title = topicText || 'مسرد المصطلحات'
+    } else if (studyMode === 'questions') {
+      if (!source) { pushToast('الصق نص الدرس أولاً لتوليد أسئلة فهم منه', 'warn'); return }
+      const text = await callAI(
+        'أنت مدرس يضع أسئلة فهم من نص. أعد JSON فقط بلا أي نص خارجي:\n{"title":"أسئلة فهم","questions":[{"type":"mcq","question":"...","options":["أ","ب","ج","د"],"answerIndex":0,"explanation":"تعليل"}]}\nعدد الأسئلة: 5 اختيار متعدد فقط، من النص حصرًا.',
+        `النص:\n${source.slice(0, 14000)}`,
+      )
+      const qs = normalizeQuestions(parseJsonObject(text), 'mcq').filter((q) => q.type === 'mcq')
+      if (qs.length < 3) throw new Error(`لم تُنتج أسئلة فهم كافية. ردّ النموذج بدأ بـ: ${String(text || '').slice(0, 150) || 'فارغ'}`)
+      setQuestions(qs)
+      setExamTitle(topicText ? `أسئلة فهم: ${topicText}`.slice(0, 90) : 'أسئلة فهم من النص')
+      resetPlayer()
+      setTab('exam')
+      pushToast(`جهزت ${qs.length} أسئلة فهم — جرّبها في تبويب الاختبارات`, 'ok')
+      return
+    } else if (studyMode === 'termplan') {
+      if (!topicText) { pushToast('اكتب مواد الخطة (افصل بينها بفاصلة) أولاً', 'warn'); return }
+      user = `ضع خطة فصل دراسية كاملة لمدة ${studyDays} أسبوع للمواد التالية: ${topicText}. اعرضها جدول Markdown بأعمدة: الأسبوع | المواد والمهام | مراجعة | اختبار نهاية الأسبوع. وزّع المواد بالتناوب، وخصص الأسبوع الأخير للمراجعة الشاملة والاختبار المحاكي. المستوى: ${level}.`
+      title = `خطة فصل: ${topicText}`
+    } else if (studyMode === 'url') {
+      user = `اشرح ولخّص محتوى الصفحة التالية في درس منظم: عنوان، فكرة رئيسية في فقرة، نقاط رئيسية، مصطلحات مهمة، و3 أسئلة مراجعة سريعة.\n\n${source.slice(0, 14000)}`
+      title = topicText || 'درس من رابط'
     } else {
       if (!topicText) { pushToast('اكتب موضوع خطة المذاكرة أولاً', 'warn'); return }
-      user = `ضع خطة مذاكرة عملية لمدة ${studyDays} يوم لموضوع: ${topicText}، بمستوى ${studyLevel}. لكل يوم: هدف اليوم، مهام محددة بوقت تقريبي، وطريقة تحقق قصيرة (اختبار ذاتي). رتّبها من الأساسيات إلى التطبيقات، وخصص اليوم الأخير للمراجعة الشاملة واختبار محاكاة.`
+      user = `ضع خطة مذاكرة عملية لمدة ${studyDays} يوم لموضوع: ${topicText}، بمستوى ${level}. لكل يوم: هدف اليوم، مهام محددة بوقت تقريبي، وطريقة تحقق قصيرة (اختبار ذاتي). رتّبها من الأساسيات إلى التطبيقات، وخصص اليوم الأخير للمراجعة الشاملة واختبار محاكاة.`
       title = `خطة مذاكرة: ${topicText}`
     }
     const text = await callAI(system, user)
@@ -676,6 +1234,58 @@ export default function Education() {
     pushToast('جهزت المادة', 'ok')
   })
 
+  const quickQuizFromStudy = () => runGenerate('يُنشئ الاختبار السريع…', async () => {
+    const src = (studyOutput || sourceText).trim()
+    if (!src) { pushToast('جهّز مادة أولًا أو الصق نص الدرس', 'warn'); return }
+    const text = await callAI(
+      'أنت مدرس يضع اختبارًا سريعًا. أعد JSON فقط بلا أي نص خارجي:\n{"title":"اختبار سريع","questions":[{"type":"mcq","question":"...","options":["أ","ب","ج","د"],"answerIndex":0,"explanation":"تعليل"}]}\n٥ أسئلة اختيار متعدد فقط من المادة.',
+      `المادة:\n${src.slice(0, 14000)}`,
+    )
+    const qs = normalizeQuestions(parseJsonObject(text), 'mcq').filter((q) => q.type === 'mcq')
+    if (qs.length < 3) throw new Error('لم تُنتج أسئلة كافية — حاول مرة أخرى')
+    setQuestions(qs.slice(0, 5))
+    setExamTitle(`اختبار سريع: ${topic.trim() || 'من النص'}`.slice(0, 90))
+    resetPlayer()
+    setTab('exam')
+    pushToast(`جهز اختبار سريع من ${Math.min(5, qs.length)} أسئلة`, 'ok')
+  })
+
+  const generateEduImage = () => runGenerate('يولّد الصورة التوضيحية على جهازك…', async () => {
+    const promptText = (topic.trim() || studyTitle || 'رسم توضيحي تعليمي')
+    const ok = await comfyPing().catch(() => false)
+    if (!ok) { pushToast('ComfyUI غير متصل على جهازك — شغّله أولًا (راجع مركز الاتصال والتشخيص) ثم أعد المحاولة', 'warn'); return }
+    const url = await comfyGenerate(`clear educational illustration about ${promptText}, labeled diagram style, clean background`, { signal: abortRef.current?.signal })
+    setEduImage(url)
+    pushToast('وُلّدت الصورة التوضيحية بموديل جهازك المحلي', 'ok')
+  })
+
+  const ocrFromImage = async (file) => {
+    if (!file) return
+    if (settings.provider !== 'local') { pushToast('استخراج النص من الصورة يحتاج نموذج رؤية محليًا (Ollama) — بدّل المحرك إلى «محلي» أولًا', 'warn'); return }
+    if (!settings.localModel) { pushToast('اختر نموذج Ollama أولًا من الإعدادات', 'warn'); return }
+    setBusy(true)
+    setBusyLabel('يقرأ النص من الصورة…')
+    setErrorText('')
+    try {
+      const objectUrl = URL.createObjectURL(file)
+      const b64 = await fileToBase64(objectUrl)
+      URL.revokeObjectURL(objectUrl)
+      const text = await ollamaChat({
+        model: settings.localModel,
+        messages: [{ role: 'user', content: 'استخرج كل النص المكتوب في هذه الصورة حرفيًا كما هو، بلا أي تعليق أو شرح إضافي.', images: [b64] }],
+        temperature: 0.1,
+        numCtx: 8192,
+      })
+      if (!String(text || '').trim()) throw new Error('لم يُقرأ أي نص — جرّب صورة أوضح أو نموذجًا يدعم الرؤية')
+      setSourceText(String(text).trim())
+      pushToast('استُخرج النص — راجعه في خانة المصدر ثم جهّز المادة', 'ok')
+    } catch (err) {
+      pushToast(`تعذّر قراءة الصورة: ${err?.message || 'خطأ'} — تأكد أن النموذج المحلي يدعم الصور (مثل gemma4-omni)`, 'warn')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const saveCurrentSet = (kind) => {
     if (kind === 'exam' && !questions.length) return
     if (kind === 'cards' && !cards.length) return
@@ -683,7 +1293,17 @@ export default function Education() {
       ? { id: uid(), kind, title: examTitle || topic || 'اختبار', at: Date.now(), payload: { title: examTitle, questions } }
       : { id: uid(), kind, title: topic || 'بطاقات حفظ', at: Date.now(), payload: { cards } }
     persistSets([entry, ...sets])
-    pushToast('حُفظ في مكتبة التعليم على جهازك', 'ok')
+    db.upsert('eduSets', entry, entry.id).catch(() => {})
+    pushToast('حُفظ في مكتبة التعليم (جهازك وحسابك إن سجّلت الدخول)', 'ok')
+  }
+
+  const sharePayload = async (obj) => {
+    try {
+      const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(obj))))
+      const url = `${window.location.origin}${window.location.pathname}#/education?share=${b64}`
+      await navigator.clipboard.writeText(url)
+      pushToast('نُسخ رابط المشاركة', 'ok')
+    } catch { pushToast('تعذّر نسخ الرابط في هذا المتصفح', 'warn') }
   }
 
   const openSet = (entry) => {
@@ -701,7 +1321,11 @@ export default function Education() {
 
   const downloadExamHtml = async () => {
     if (!questions.length) return
-    await saveTextFile(buildExamHtml(examTitle || topic || 'امتحان', questions), fileName(examTitle || topic || 'امتحان', 'html'), 'text/html;charset=utf-8')
+    const exported = numStyle === 'eastern'
+      ? questions.map((q) => ({ ...q, question: dn(q.question), options: (q.options || []).map(dn), answer: dn(q.answer), explanation: dn(q.explanation) }))
+      : questions
+    const scalePx = printScale === 'lg' ? 18 : printScale === 'sm' ? 14 : 16
+    await saveTextFile(buildExamHtml(examTitle || topic || 'امتحان', exported, scalePx), fileName(examTitle || topic || 'امتحان', 'html'), 'text/html;charset=utf-8')
     pushToast('نُزّل ملف الامتحان (جاهز للطباعة مع مفتاح إجابة في آخره)', 'ok')
   }
 
@@ -713,11 +1337,82 @@ export default function Education() {
 
   const score = useMemo(() => questions.reduce((sum, q, i) => {
     if (q.type === 'open') return sum + (openSelf[i] ? 1 : 0)
+    if (q.type === 'multi') {
+      const picks = new Set(multiPicks[i] || [])
+      const targets = q.answerIndexes || []
+      return sum + (picks.size === targets.length && targets.every((x) => picks.has(x)) ? 1 : 0)
+    }
+    if (q.type === 'match' || q.type === 'order') return sum + (answers[i] === 1 ? 1 : 0)
     return sum + (answers[i] === q.answerIndex ? 1 : 0)
-  }, 0), [questions, answers, openSelf])
+  }, 0), [questions, answers, openSelf, multiPicks])
 
   const current = questions[qIndex]
   const clock = `${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')}`
+  const dn = (s) => (numStyle === 'eastern' ? String(s ?? '').replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[+d]) : String(s ?? ''))
+  const totalMarks = questions.length * qMarks
+  const points = score * qMarks
+  const remainSec = examMinutes > 0 ? Math.max(0, examMinutes * 60 - elapsed) : null
+  const remainClock = remainSec == null ? null : `${String(Math.floor(remainSec / 60)).padStart(2, '0')}:${String(remainSec % 60).padStart(2, '0')}`
+
+  useEffect(() => {
+    if (examMinutes > 0 && questions.length && !finished && elapsed >= examMinutes * 60) setFinished(true)
+  }, [elapsed, examMinutes, questions.length, finished])
+
+  useEffect(() => {
+    if (!finished || !questions.length || savedAttemptRef.current) return
+    savedAttemptRef.current = true
+    const wrong = questions.filter((q, i) => {
+      if (q.type === 'open') return !openSelf[i]
+      if (q.type === 'multi') { const p = new Set(multiPicks[i] || []); const tg = q.answerIndexes || []; return !(p.size === tg.length && tg.every((x) => p.has(x))) }
+      if (q.type === 'match' || q.type === 'order') return answers[i] !== 1
+      return answers[i] !== q.answerIndex
+    }).map((q) => q.question)
+    const entry = { id: uid(), at: Date.now(), title: examTitle || topic || 'اختبار', total: questions.length, correct: score, durationSec: elapsed, wrong }
+    const next = [entry, ...attempts].slice(0, 100)
+    setAttempts(next)
+    saveJson(ATTEMPTS_KEY, next)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finished])
+
+  useEffect(() => {
+    let cancelled = false
+    db.selectAll('eduSets', {}, { order: '-updatedAt' }).then((rows) => {
+      if (cancelled || !Array.isArray(rows) || !rows.length) return
+      setSets((prev) => {
+        const byId = new Map(prev.map((s) => [s.id, s]))
+        for (const row of rows) {
+          const existing = byId.get(row.id)
+          if (!existing || (Date.parse(row.updatedAt || row.at || 0) >= Date.parse(existing.updatedAt || existing.at || 0))) byId.set(row.id, row)
+        }
+        const merged = [...byId.values()].sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 30)
+        saveJson(STORAGE_KEY, merged)
+        return merged
+      })
+    }).catch(() => {})
+    return () => { cancelled = true }
+  }, [])
+
+  useEffect(() => {
+    try {
+      const m = window.location.hash.match(/[?&]share=([^&]+)/)
+      if (!m) return
+      const obj = JSON.parse(decodeURIComponent(escape(atob(m[1]))))
+      if (obj.kind === 'exam' && Array.isArray(obj.questions) && obj.questions.length) {
+        setQuestions(obj.questions)
+        setExamTitle(obj.title || 'امتحان مشارك')
+        resetPlayer()
+        setTab('exam')
+        pushToast('فُتح الامتحان المشارك', 'ok')
+      } else if (obj.kind === 'cards' && Array.isArray(obj.cards) && obj.cards.length) {
+        setCards(obj.cards)
+        setCardIndex(0)
+        setCardFlipped(false)
+        setTab('cards')
+        pushToast('فُتحت البطاقات المشاركة', 'ok')
+      }
+    } catch { /* رابط مشاركة غير صالح */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const chooseOption = (optIdx) => {
     if (!current || revealed[qIndex]) return
@@ -730,13 +1425,134 @@ export default function Education() {
     else { setQIndex(qIndex + 1) }
   }
 
+  const checkMulti = () => { setRevealed((r) => ({ ...r, [qIndex]: true })) }
+
+  const checkMatch = () => {
+    if (!current) return
+    const picks = matchPicks[qIndex] || {}
+    const ok = (current.pairs || []).every((p, pi) => picks[pi] === (current.shuffledRights || []).findIndex((r) => r.pair === pi))
+    setAnswers((a) => ({ ...a, [qIndex]: ok ? 1 : 0 }))
+    setRevealed((r) => ({ ...r, [qIndex]: true }))
+  }
+
+  const checkOrder = () => {
+    if (!current) return
+    const seq = orderPicks[qIndex] || []
+    const ok = seq.length === (current.items || []).length && seq.every((v, i) => v === i)
+    setAnswers((a) => ({ ...a, [qIndex]: ok ? 1 : 0 }))
+    setRevealed((r) => ({ ...r, [qIndex]: true }))
+  }
+
+  const speakText = (text) => {
+    if (!('speechSynthesis' in window)) { pushToast('التلقيم الصوتي غير متاح في هذا المتصفح', 'warn'); return }
+    try { window.speechSynthesis.cancel() } catch { /* ignore */ }
+    const utterance = new SpeechSynthesisUtterance(String(text || ''))
+    utterance.lang = 'ar-SA'
+    utterance.rate = 0.95
+    const voice = window.speechSynthesis.getVoices().find((v) => String(v.lang || '').toLowerCase().startsWith('ar'))
+    if (voice) utterance.voice = voice
+    utterance.onend = () => setSpeaking(false)
+    utterance.onerror = () => setSpeaking(false)
+    setSpeaking(true)
+    window.speechSynthesis.speak(utterance)
+  }
+
+  const makeVariantB = () => {
+    if (!questions.length) return
+    const variant = shuffleArr(questions.map((q) => {
+      const copy = { ...q }
+      if (q.type === 'mcq' || q.type === 'cloze') {
+        const order = shuffleArr(q.options.map((_, oi) => oi))
+        copy.options = order.map((oi) => q.options[oi])
+        copy.answerIndex = order.indexOf(q.answerIndex)
+      } else if (q.type === 'multi') {
+        const order = shuffleArr(q.options.map((_, oi) => oi))
+        copy.options = order.map((oi) => q.options[oi])
+        copy.answerIndexes = (q.answerIndexes || []).map((x) => order.indexOf(x))
+        copy.answerIndex = copy.answerIndexes[0]
+      } else if (q.type === 'match') {
+        copy.shuffledRights = shuffleArr((q.pairs || []).map((p, pi) => ({ text: p.right, pair: pi })))
+      } else if (q.type === 'order') {
+        copy.shuffledItems = shuffleArr((q.items || []).map((text, oi) => ({ text, correctIndex: oi })))
+      }
+      return copy
+    }))
+    setQuestions(variant)
+    setExamTitle((t) => `${String(t || 'اختبار').replace(/ — نموذج [أب]$/, '')} — نموذج ب`)
+    resetPlayer()
+    pushToast('أُنشئ نموذج ب مختلف الترتيب والخيارات', 'ok')
+  }
+
+  const addToBank = () => {
+    if (!questions.length) return
+    const existing = new Set(bank.map((x) => x.question))
+    const fresh = questions.filter((q) => !existing.has(q.question))
+    if (!fresh.length) { pushToast('كل أسئلة الاختبار موجودة أصلًا في البنك', 'warn'); return }
+    const next = [...fresh.map((q) => ({ ...q, id: uid() })), ...bank].slice(0, 500)
+    setBank(next)
+    saveJson(BANK_KEY, next)
+    pushToast(`أُضيف ${fresh.length} سؤالًا إلى بنك الأسئلة (الإجمالي ${next.length})`, 'ok')
+  }
+
+  const createFromBank = () => {
+    if (!bank.length) { pushToast('بنك الأسئلة فارغ — أضف أسئلة الاختبار الحالي أولاً', 'warn'); return }
+    const picked = shuffleArr(bank).slice(0, Math.min(qCount, bank.length))
+    setQuestions(picked.map((q, i) => ({ ...q, id: `bank${i}` })))
+    setExamTitle('اختبار من بنك الأسئلة')
+    resetPlayer()
+    pushToast(`أُنشئ اختبار من البنك: ${picked.length} أسئلة مخلوطة`, 'ok')
+  }
+
+  const parseImportQuestions = () => {
+    const qs = []
+    importText.split('\n').map((l) => l.trim()).filter(Boolean).forEach((line, li) => {
+      const parts = line.split('|').map((x) => x.trim())
+      if (parts.length < 4) return
+      const correctIdx = parseInt(parts[parts.length - 1], 10) - 1
+      const opts = parts.slice(1, -1)
+      if (correctIdx < 0 || correctIdx >= opts.length) return
+      qs.push({ id: `imp${li}`, type: 'mcq', question: parts[0], options: opts, answerIndex: correctIdx, answer: opts[correctIdx], explanation: '' })
+    })
+    if (qs.length < 2) { pushToast('لم تُقرأ أسئلة صالحة — الصيغة: السؤال | خيار | خيار | خيار | خيار | رقم الصحيح (1-4)، سطر لكل سؤال', 'warn'); return }
+    setQuestions(qs)
+    setExamTitle(topic.trim() || 'أسئلة مستوردة')
+    resetPlayer()
+    setImportText('')
+    pushToast(`استُوردت ${qs.length} أسئلة — جاهزة للعب والطباعة`, 'ok')
+  }
+
+  const placementTest = () => runGenerate('يُنشئ اختبار تحديد المستوى…', async () => {
+    const text = await callAI(
+      'أنت مدرس يضع اختبار تحديد مستوى. أعد JSON فقط بلا أي نص خارجي:\n{"title":"اختبار تحديد المستوى","questions":[{"type":"mcq","question":"...","options":["أ","ب","ج","د"],"answerIndex":0,"explanation":"تعليل قصير"}]}\nقواعد: ١٢ سؤال اختيار متعدد فقط تغطي أساسيات الحساب واللغة والعلوم العامة، متدرجة من الأسهل إلى الأصعب، بلا تكرار.',
+      'أنشئ اختبار تحديد مستوى من 12 سؤالًا فقط.',
+    )
+    const data = parseJsonObject(text)
+    const qs = normalizeQuestions(data, 'mcq').filter((q) => q.type === 'mcq')
+    if (qs.length < 6) throw new Error(`لم يُنتج أسئلة كافية. ردّ النموذج بدأ بـ: ${String(text || '').slice(0, 150) || 'فارغ'}`)
+    setQuestions(qs)
+    setExamTitle('اختبار تحديد المستوى')
+    resetPlayer()
+    pushToast(`جهز اختبار تحديد المستوى: ${qs.length} أسئلة`, 'ok')
+  })
+
+  const viewCards = dueOnly ? cards.filter((c) => { const s = srs[c.id]; return !s || !s.due || s.due <= Date.now() }) : cards
+  const dueCount = cards.filter((c) => { const s = srs[c.id]; return !s || !s.due || s.due <= Date.now() }).length
+  const persistSrs = (next) => { setSrs(next); saveJson(SRS_KEY, next) }
+
   const markCard = (known) => {
-    const card = cards[cardIndex]
+    const card = viewCards[cardIndex] || cards[cardIndex]
     if (!card) return
-    if (known) { setKnownIds((p) => [...new Set([...p, card.id])]); setUnknownIds((p) => p.filter((x) => x !== card.id)) }
-    else { setUnknownIds((p) => [...new Set([...p, card.id])]); setKnownIds((p) => p.filter((x) => x !== card.id)) }
+    const prev = srs[card.id] || { reps: 0 }
+    if (known) {
+      const interval = [1, 3, 7, 14, 30][Math.min(prev.reps || 0, 4)]
+      persistSrs({ ...srs, [card.id]: { reps: (prev.reps || 0) + 1, intervalDays: interval, due: Date.now() + interval * 86400000 } })
+      setKnownIds((p) => [...new Set([...p, card.id])]); setUnknownIds((p) => p.filter((x) => x !== card.id))
+    } else {
+      persistSrs({ ...srs, [card.id]: { reps: 0, intervalDays: 0, due: Date.now() } })
+      setUnknownIds((p) => [...new Set([...p, card.id])]); setKnownIds((p) => p.filter((x) => x !== card.id))
+    }
     setCardFlipped(false)
-    setCardIndex((i) => Math.min(i + 1, cards.length - 1))
+    setCardIndex((i) => Math.min(i + 1, Math.max(0, viewCards.length - 1)))
   }
 
   const shuffleCards = () => {
@@ -755,6 +1571,10 @@ export default function Education() {
   const [deckTitle, setDeckTitle] = useState('')
   const [slideIndex, setSlideIndex] = useState(0)
   const [mindmap, setMindmap] = useState(null)
+  const [mindOffsets, setMindOffsets] = useState({})
+  const [mindCollapsed, setMindCollapsed] = useState([])
+  const [mindColors, setMindColors] = useState({})
+  const mindDragRef = useRef(null)
   const [chartBars, setChartBars] = useState([])
   const [chartTitle, setChartTitle] = useState('')
   const [chartUnit, setChartUnit] = useState('')
@@ -776,14 +1596,31 @@ export default function Education() {
   const playAudio = () => {
     if (!audioText || !('speechSynthesis' in window)) { pushToast('التلقيم الصوتي غير متاح في هذا المتصفح', 'warn'); return }
     stopSpeech()
+    const voices = window.speechSynthesis.getVoices().filter((v) => String(v.lang || '').toLowerCase().startsWith('ar'))
+    const dialogueLines = audioText.split('\n').map((l) => l.trim()).filter((l) => /^(مقدم|مذيع|خبير|ضيف|سائل|مجاوب)\s*:/.test(l))
+    setSpeaking(true)
+    if (dialogueLines.length >= 2) {
+      dialogueLines.forEach((line, idx) => {
+        const utterance = new SpeechSynthesisUtterance(line.replace(/^(مقدم|مذيع|خبير|ضيف|سائل|مجاوب)\s*:\s*/, ''))
+        utterance.lang = 'ar-SA'
+        utterance.rate = 0.95
+        utterance.pitch = idx % 2 === 0 ? 1 : 0.85
+        const voice = voices.length ? voices[idx % voices.length] : null
+        if (voice) utterance.voice = voice
+        if (idx === dialogueLines.length - 1) {
+          utterance.onend = () => setSpeaking(false)
+          utterance.onerror = () => setSpeaking(false)
+        }
+        window.speechSynthesis.speak(utterance)
+      })
+      return
+    }
     const utterance = new SpeechSynthesisUtterance(audioText)
     utterance.lang = 'ar-SA'
     utterance.rate = 0.95
-    const voice = window.speechSynthesis.getVoices().find((v) => String(v.lang || '').toLowerCase().startsWith('ar'))
-    if (voice) utterance.voice = voice
+    if (voices[0]) utterance.voice = voices[0]
     utterance.onend = () => setSpeaking(false)
     utterance.onerror = () => setSpeaking(false)
-    setSpeaking(true)
     window.speechSynthesis.speak(utterance)
   }
 
@@ -805,25 +1642,25 @@ export default function Education() {
     if (!mindmap) return null
     const nodes = []
     let leaf = 0
-    const walk = (node, depth, parent) => {
+    const walk = (node, depth, parent, path) => {
       const idx = nodes.length
-      nodes.push({ title: node.title, depth, x: 24 + depth * 218, y: 0, parent })
-      const kids = node.children || []
+      nodes.push({ title: node.title, depth, x: 24 + depth * 218, y: 0, parent, path, hasChildren: (node.children || []).length > 0 })
+      const kids = mindCollapsed.includes(path) ? [] : (node.children || [])
       if (!kids.length) {
         nodes[idx].y = 34 + leaf * 48
         leaf += 1
       } else {
-        const ys = kids.map((k) => walk(k, depth + 1, idx))
+        const ys = kids.map((k) => walk(k, depth + 1, idx, `${path}/${k.title}`))
         nodes[idx].y = (ys[0] + ys[ys.length - 1]) / 2
       }
       return nodes[idx].y
     }
-    walk(mindmap, 0, -1)
+    walk(mindmap, 0, -1, mindmap.title)
     const links = []
-    nodes.forEach((n, i) => { if (n.parent >= 0) links.push({ x1: nodes[n.parent].x + 202, y1: nodes[n.parent].y, x2: n.x, y2: n.y }) })
+    nodes.forEach((n, i) => { if (n.parent >= 0) links.push({ from: n.parent, to: i }) })
     const maxDepth = Math.max(0, ...nodes.map((n) => n.depth))
     return { nodes, links, width: 250 + maxDepth * 218, height: Math.max(leaf * 48 + 70, 230), leafCount: leaf }
-  }, [mindmap])
+  }, [mindmap, mindCollapsed])
 
   const downloadSvg = async (ref, title) => {
     const svg = ref.current?.querySelector('svg')
@@ -839,7 +1676,9 @@ export default function Education() {
     const source = sourceText.trim()
     if (!topicText && !source) { pushToast('اكتب الموضوع أو الصق الدرس أولاً', 'warn'); return }
     const text = await callAI(
-      'أنت مدرس يكتب ملخصًا صوتيًا يُقرأ بصوت مسموع. اكتب بالعربية الفصحى البسيطة فقرات قصيرة طبيعية (180-260 كلمة)، بلا Markdown ولا قوائم ولا علامات ترقيم غريبة، وقدم بجملة جذابة واختم بخلاصة سريعة.',
+      audioMode === 'dialogue'
+        ? 'أنت معد برنامج تعليمي صوتي. اكتب حوارًا قصيرًا طبيعيًا بين «مقدم» يسأل و«خبير» يشرح: كل سطر يبدأ باسم المتحدث متبوعًا بنقطتين رأسيتين (مقدم: ... / خبير: ...)، من 8 إلى 12 تبادلًا، بالعربية الفصحى المبسطة، بلا Markdown ولا قوائم.'
+        : 'أنت مدرس يكتب ملخصًا صوتيًا يُقرأ بصوت مسموع. اكتب بالعربية الفصحى البسيطة فقرات قصيرة طبيعية (180-260 كلمة)، بلا Markdown ولا قوائم ولا علامات ترقيم غريبة، وقدم بجملة جذابة واختم بخلاصة سريعة.',
       `الموضوع: ${topicText || '(من النص المرفق)'}\n\n${source ? `اعتمد على النص:\n${source.slice(0, 12000)}` : 'لخّص الموضوع العام بدقة.'}`,
     )
     if (!String(text || '').trim()) throw new Error('ردّ النموذج فارغًا — حاول مرة أخرى')
@@ -883,6 +1722,24 @@ export default function Education() {
   })
 
   const generateChart = () => runGenerate('يُنشئ المخطط البياني…', async () => {
+    if (chartSource === 'venn') {
+      const topicText = topic.trim()
+      const source = sourceText.trim()
+      if (!topicText && !source) { pushToast('اكتب الموضوعين للمقارنة أولًا (مثال: التمثيل الضوئي ضد التنفس الخلوي)', 'warn'); return }
+      const text = await callAI(
+        'أنت مدرس يقارن بين مفهومين. أعد JSON فقط بلا أي نص خارجي:\n{"a":{"title":"المفهوم الأول","items":["نقطة قصيرة"]},"b":{"title":"المفهوم الثاني","items":["نقطة قصيرة"]},"both":["نقطة مشتركة"]}\nقواعد: 3-5 نقاط قصيرة لكل جانب، ونقاط مشتركة حقيقية فقط.',
+        `قارن المخطط: ${topicText}${source ? `\n\nالمصدر:\n${source.slice(0, 12000)}` : ''}`,
+      )
+      const data = parseJsonObject(text)
+      const normSide = (s) => ({ title: String(s?.title || '').trim(), items: (Array.isArray(s?.items) ? s.items : []).map((x) => String(x).trim()).filter(Boolean).slice(0, 5) })
+      const vd = { a: normSide(data?.a), b: normSide(data?.b), both: (Array.isArray(data?.both) ? data.both : []).map((x) => String(x).trim()).filter(Boolean).slice(0, 5) }
+      if (!vd.a.title || !vd.b.title || (!vd.a.items.length && !vd.b.items.length)) throw new Error('لم يُنتج مخطط مقارنة صالحًا — وضّح الموضوعين وحاول مجددًا')
+      setVennData(vd)
+      setChartBars([])
+      setChartTitle(topicText || 'مخطط مقارنة')
+      pushToast('أُنشئ مخطط المقارنة (Venn)', 'ok')
+      return
+    }
     let bars = []
     let title = chartTitle.trim() || topic.trim() || 'مخطط بياني'
     let unit = chartUnit.trim()
@@ -907,19 +1764,44 @@ export default function Education() {
       unit = String(data?.unit || unit)
       if (bars.length < 2) throw new Error(`لم تُنتج بيانات مخطط صالحة. ردّ النموذج بدأ بـ: ${String(text || '').slice(0, 180) || 'فارغ'}`)
     }
+    setVennData(null)
     setChartBars(bars)
     setChartTitle(title)
     setChartUnit(unit)
     pushToast(`أُنشئ المخطط: ${bars.length} أعمدة`, 'ok')
   })
 
+  const generateTimeline = () => runGenerate('يرسم الخط الزمني…', async () => {
+    const topicText = topic.trim()
+    const source = sourceText.trim()
+    if (!topicText && !source) { pushToast('اكتب موضوع الخط الزمني أو الصق مصدره أولاً', 'warn'); return }
+    const text = await callAI(
+      'أنت مؤرخ ومدرس. أعد JSON فقط بلا أي نص خارجي:\n{"title":"عنوان الخط الزمني","events":[{"year":"السنة أو العصر","label":"الحدث","desc":"شرح قصير سطر واحد"}]}\nقواعد: 6 إلى 12 حدثًا مرتبة زمنيًا من الأقدم إلى الأحدث، تواريخ دقيقة حيث أمكن.',
+      `الموضوع: ${topicText || '(من النص المرفق)'}\n\n${source ? `المصدر — ابنِ الأحداث منه:\n${source.slice(0, 12000)}` : ''}`,
+    )
+    const data = parseJsonObject(text)
+    const events = (Array.isArray(data?.events) ? data.events : [])
+      .map((e) => ({ year: String(e?.year || e?.date || '').trim(), label: String(e?.label || e?.title || '').trim(), desc: String(e?.desc || e?.description || '').trim() }))
+      .filter((e) => e.year && e.label)
+      .slice(0, 20)
+    if (events.length < 3) throw new Error(`لم تُنتج أحداثًا كافية. ردّ النموذج بدأ بـ: ${String(text || '').slice(0, 150) || 'فارغ'}`)
+    setTimelineEvents(events)
+    setTimelineTitle(String(data?.title || topicText || 'خط زمني').slice(0, 90))
+    pushToast(`رُسم خط زمني من ${events.length} أحداث`, 'ok')
+  })
+
   const generateReport = () => runGenerate('يُنشئ التقرير…', async () => {
     const topicText = topic.trim()
     const source = sourceText.trim()
     if (!topicText && !source) { pushToast('اكتب موضوع التقرير أو الصق مصدره أولاً', 'warn'); return }
+    let webNotes = ''
+    try {
+      const wr = topicText ? await webResearch(topicText) : null
+      if (wr?.notes) webNotes = wr.notes
+    } catch { /* البحث اختياري هنا */ }
     const text = await callAI(
-      'أنت كاتب تقارير محترف بالعربية. اكتب تقريرًا منظمًا بتنسيق Markdown: عنوان رئيسي، ملخص تنفيذي قصير، مقدمة، تحليل بأقسام فرعية، جدول مقارنة إن ناسب الموضوع، ثم توصيات وخاتمة. استند إلى المصدر المرفق إن وُجد ولا تخترع أرقامًا.',
-      `نوع التقرير: ${reportType}\nالموضوع: ${topicText || '(من النص المرفق)'}\n\n${source ? `المصدر:\n${source.slice(0, 14000)}` : ''}`,
+      'أنت كاتب تقارير محترف بالعربية. اكتب تقريرًا منظمًا بتنسيق Markdown: عنوان رئيسي، ملخص تنفيذي قصير، مقدمة، تحليل بأقسام فرعية، جدول مقارنة إن ناسب الموضوع، ثم توصيات وخاتمة وقسم «المراجع» من نتائج البحث المرفقة إن وُجدت. استند إلى المصدر ونتائج البحث المرفقة ولا تخترع أرقامًا.',
+      `نوع التقرير: ${reportType}\nالموضوع: ${topicText || '(من النص المرفق)'}\n\n${source ? `المصدر:\n${source.slice(0, 14000)}` : ''}${webNotes ? `\n\nنتائج بحث ويب حقيقية — اعتمدها واذكر مصادرها في قسم المراجع:\n${webNotes.slice(0, 6000)}` : ''}`,
     )
     if (!String(text || '').trim()) throw new Error('ردّ النموذج فارغًا — حاول مرة أخرى')
     setReportText(String(text).trim())
@@ -927,12 +1809,75 @@ export default function Education() {
     pushToast('جهز التقرير', 'ok')
   })
 
+  const generateExecSummary = () => runGenerate('يلخّص تنفيذيًا…', async () => {
+    if (!reportText) return
+    const text = await callAI(
+      'لخّص التقرير التالي في ملخص تنفيذي من صفحة واحدة: أهم 5 نقاط مرقمة ثم خلاصة في سطر واحد. بالعربية وبتنسيق Markdown مختصر.',
+      reportText.slice(0, 14000),
+    )
+    if (!String(text || '').trim()) throw new Error('ردّ النموذج فارغًا — حاول مرة أخرى')
+    setExecSummary(String(text).trim())
+    pushToast('جهز الملخص التنفيذي', 'ok')
+  })
+
   const chartMax = Math.max(1, ...chartBars.map((b) => Math.abs(b.value)))
+
+  const attemptsStats = useMemo(() => {
+    const dayKey = (ts) => { const d = new Date(ts); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}` }
+    const days = new Set(attempts.map((a) => dayKey(a.at)))
+    let streak = 0
+    const cursor = new Date()
+    if (!days.has(dayKey(cursor.getTime()))) cursor.setDate(cursor.getDate() - 1)
+    while (days.has(dayKey(cursor.getTime()))) { streak += 1; cursor.setDate(cursor.getDate() - 1) }
+    const totalQ = attempts.reduce((s, a) => s + (a.total || 0), 0)
+    const totalMin = Math.round(attempts.reduce((s, a) => s + (a.durationSec || 0), 0) / 60)
+    const todayKey = dayKey(Date.now())
+    const todayQ = attempts.filter((a) => dayKey(a.at) === todayKey).reduce((s, a) => s + (a.total || 0), 0)
+    const badges = [
+      { label: 'أول اختبار', ok: attempts.length >= 1 },
+      { label: '٥ اختبارات', ok: attempts.length >= 5 },
+      { label: 'علامة كاملة', ok: attempts.some((a) => a.total && a.correct === a.total) },
+      { label: 'سلسلة ٣ أيام', ok: streak >= 3 },
+      { label: 'سلسلة ٧ أيام', ok: streak >= 7 },
+      { label: '١٠٠ سؤال منجز', ok: totalQ >= 100 },
+    ]
+    return { totalQ, totalMin, streak, todayQ, badges }
+  }, [attempts])
+
+  const analyzeWeakness = () => runGenerate('يحلّل نقاط الضعف…', async () => {
+    const wrongs = [...new Set(attempts.flatMap((a) => a.wrong || []))].slice(-25)
+    if (!wrongs.length) { pushToast('لا أخطاء مسجلة بعد — أنجز اختبارًا أولًا', 'warn'); return }
+    const text = await callAI(
+      'أنت مرشد تعليمي. حلّل أسئلة أخطأ فيها الطالب: حدّد أنماط الأخطاء المشتركة (مفاهيم ناقصة)، ثم اقترح خطة مراجعة محددة بترتيب الأولوية. بالعربية وبتنسيق Markdown مختصر.',
+      `أسئلة أخطأ فيها الطالب:\n${wrongs.map((w, i) => `${i + 1}. ${w}`).join('\n')}`,
+    )
+    if (!String(text || '').trim()) throw new Error('ردّ النموذج فارغًا — حاول مرة أخرى')
+    setWeakText(String(text).trim())
+    pushToast('جهز تحليل نقاط الضعف', 'ok')
+  })
 
   const downloadSlidesHtml = async () => {
     if (!slides.length) return
-    await saveTextFile(buildSlidesHtml(deckTitle || topic || 'شرائح', slides), fileName(deckTitle || topic || 'شرائح', 'html'), 'text/html;charset=utf-8')
+    await saveTextFile(buildSlidesHtml(deckTitle || topic || 'شرائح', slides, slideTheme), fileName(deckTitle || topic || 'شرائح', 'html'), 'text/html;charset=utf-8')
     pushToast('نُزّل ملف الشرائح (يُفتح في المتصفح للعرض، ويُطبع PDF من Ctrl+P)', 'ok')
+  }
+
+  const downloadPptx = async () => {
+    if (!slides.length) return
+    try {
+      const blob = await buildPptxBlob(slides, deckTitle || topic || 'شرائح', slideTheme)
+      await saveBlobFile(blob, fileName(deckTitle || topic || 'شرائح', 'pptx'))
+      pushToast('نُزّل ملف PowerPoint (.pptx)', 'ok')
+    } catch (err) {
+      pushToast(`تعذّر إنشاء ملف PowerPoint: ${err?.message || 'خطأ'}`, 'warn')
+    }
+  }
+
+  const downloadRevision = async () => {
+    if (!questions.length) return
+    const title = examTitle || topic || 'مراجعة'
+    await saveTextFile(buildRevisionHtml(title, questions), fileName(`${title} — نشرة مراجعة`, 'html'), 'text/html;charset=utf-8')
+    pushToast('نُزّلت نشرة المراجعة (أسئلة بإجاباتها)', 'ok')
   }
 
   const fieldCls = 'field w-full rounded-xl px-3 py-2 text-[12px] text-slate-100 outline-none'
@@ -944,6 +1889,9 @@ export default function Education() {
     <div className="h-full min-h-0 overflow-y-auto scroll-thin">
       <style>{`
         .edu-sheet { display: none; }
+        @keyframes edu-dash { to { stroke-dashoffset: -24; } }
+        .edu-shape-anim { stroke-dasharray: 7 5; animation: edu-dash 1.4s linear infinite; }
+        @media (prefers-reduced-motion: reduce) { .edu-shape-anim { animation: none; } }
         @media print {
           body * { visibility: hidden !important; }
           .edu-sheet, .edu-sheet * { visibility: visible !important; }
@@ -969,6 +1917,7 @@ export default function Education() {
             { id: 'slides', label: 'مجموعة شرائح', icon: 'Presentation' },
             { id: 'mindmap', label: 'خريطة ذهنية', icon: 'Brain' },
             { id: 'chart', label: 'مخطط بياني', icon: 'BarChart3' },
+            { id: 'timeline', label: 'خط زمني', icon: 'History' },
             { id: 'reports', label: 'تقارير', icon: 'FileText', badge: 'جديد' },
             { id: 'study', label: 'تلخيص وشرح وخطة', icon: 'BookOpen' },
           ].map((t) => (
@@ -1012,6 +1961,10 @@ export default function Education() {
                   <label htmlFor="edu-source" className={labelCls}>نص الدرس / المصدر (اختياري)</label>
                   <textarea id="edu-source" value={sourceText} onChange={(e) => setSourceText(e.target.value)} rows={5} placeholder="الصق نص الدرس هنا ليبني النموذج الأسئلة منه حصرًا…" className={`${fieldCls} resize-y`} />
                 </div>
+                <div>
+                  <label htmlFor="edu-chapters" className={labelCls}>الفصول المطلوبة (اختياري)</label>
+                  <input id="edu-chapters" value={chapters} onChange={(e) => setChapters(e.target.value)} placeholder="مثال: الوحدة الأولى، الدرس الثاني والثالث" className={fieldCls} />
+                </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label htmlFor="edu-qtype" className={labelCls}>نوع الأسئلة</label>
@@ -1039,10 +1992,51 @@ export default function Education() {
                       <option value="ai">ذكاء اصطناعي فقط</option>
                     </select>
                   </div>
+                  <div>
+                    <label htmlFor="edu-minutes" className={labelCls}>مؤقّت الامتحان</label>
+                    <select id="edu-minutes" value={examMinutes} onChange={(e) => setExamMinutes(Number(e.target.value))} className={fieldCls}>
+                      <option value={0}>بدون مؤقّت</option>
+                      {[5, 10, 15, 30, 60].map((n) => <option key={n} value={n}>{n} دقائق</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="edu-marks" className={labelCls}>درجة كل سؤال</label>
+                    <select id="edu-marks" value={qMarks} onChange={(e) => setQMarks(Number(e.target.value))} className={fieldCls}>
+                      {[1, 2, 5].map((n) => <option key={n} value={n}>{n} {n === 1 ? 'درجة' : 'درجات'}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="edu-numstyle" className={labelCls}>نوع الأرقام</label>
+                    <select id="edu-numstyle" value={numStyle} onChange={(e) => setNumStyle(e.target.value)} className={fieldCls}>
+                      <option value="western">غربية (123)</option>
+                      <option value="eastern">مشرقية (١٢٣)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="edu-lang" className={labelCls}>لغة الأسئلة</label>
+                    <select id="edu-lang" value={eduLang} onChange={(e) => setEduLang(e.target.value)} className={fieldCls}>
+                      <option value="ar">العربية</option>
+                      <option value="en">English</option>
+                    </select>
+                  </div>
+                  <div className="col-span-2">
+                    <label htmlFor="edu-printscale" className={labelCls}>حجم خط ورقة الطباعة</label>
+                    <select id="edu-printscale" value={printScale} onChange={(e) => setPrintScale(e.target.value)} className={fieldCls}>
+                      <option value="sm">صغير (أسئلة أكثر في الصفحة)</option>
+                      <option value="md">متوسط</option>
+                      <option value="lg">كبير (قراءة أسهل)</option>
+                    </select>
+                  </div>
                 </div>
                 <button type="button" onClick={generateExam} disabled={busy} className={`${primaryBtn} w-full justify-center`}>
                   <Icon name="Sparkles" size={14} /> {busy ? 'جارٍ الإنشاء…' : 'أنشئ الاختبار'}
                 </button>
+                <button type="button" onClick={placementTest} disabled={busy} className={`${ghostBtn} w-full justify-center`}><Icon name="Target" size={12} /> اختبار تحديد المستوى (12 سؤالًا)</button>
+                <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-2.5">
+                  <label htmlFor="edu-import" className={labelCls}>أو استورد أسئلة جاهزة من نص</label>
+                  <textarea id="edu-import" value={importText} onChange={(e) => setImportText(e.target.value)} rows={4} placeholder={'سطر لكل سؤال بالصيغة:\nالسؤال | خيار1 | خيار2 | خيار3 | خيار4 | رقم الصحيح 1-4'} className={`${fieldCls} resize-y`} />
+                  <button type="button" onClick={parseImportQuestions} disabled={!importText.trim()} className={`${ghostBtn} mt-2 w-full justify-center`}><Icon name="UploadCloud" size={12} /> استورد الأسئلة</button>
+                </div>
                 <p className="text-[10px] leading-relaxed text-slate-500">يُولّد بالنموذج النشط الحالي ({settings.provider === 'local' ? (settings.localModel || '—') : 'سحابي'}). بعد الإنشاء: العب تفاعليًا، أو اطبع الامتحان، أو نزّله ملف HTML جاهزًا.</p>
               </div>
             </section>
@@ -1066,11 +2060,19 @@ export default function Education() {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[12px] font-extrabold text-white">{examTitle || 'اختبار'}</span>
                     <span className="rounded-full bg-white/[0.05] px-2 py-0.5 text-[10px] font-bold text-slate-300">سؤال {qIndex + 1} من {questions.length}</span>
-                    <span className="rounded-full bg-emerald-400/10 px-2 py-0.5 text-[10px] font-bold text-emerald-200">النقاط: {score}</span>
+                    <span className="rounded-full bg-emerald-400/10 px-2 py-0.5 text-[10px] font-bold text-emerald-200">النقاط: {dn(points)} / {dn(totalMarks)}</span>
                     <span className="rounded-full bg-white/[0.05] px-2 py-0.5 font-mono text-[10px] text-slate-300" dir="ltr">{clock}</span>
-                    <span className="ms-auto flex gap-1">
+                    {remainSec != null && (
+                      <span className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-bold ${remainSec < 60 ? 'bg-rose-500/20 text-rose-200' : 'bg-amber-400/10 text-amber-200'}`} dir="ltr" aria-label="الوقت المتبقي">⏱ {remainClock}</span>
+                    )}
+                    <span className="ms-auto flex flex-wrap gap-1">
+                      <button type="button" onClick={() => speakText(current.question)} className={ghostBtn}><Icon name="Volume2" size={11} /> استمع</button>
+                      <button type="button" onClick={makeVariantB} className={ghostBtn}><Icon name="Repeat" size={11} /> نموذج ب</button>
+                      <button type="button" onClick={addToBank} className={ghostBtn}><Icon name="Database" size={11} /> أضف للبنك</button>
                       <button type="button" onClick={() => saveCurrentSet('exam')} className={ghostBtn}><Icon name="Save" size={11} /> حفظ</button>
-                      <button type="button" onClick={() => window.print()} className={ghostBtn}><Icon name="Printer" size={11} /> طباعة</button>
+                      <button type="button" onClick={() => { setPrintMode('exam'); window.setTimeout(() => window.print(), 80) }} className={ghostBtn}><Icon name="Printer" size={11} /> طباعة</button>
+                      <button type="button" onClick={() => { setPrintMode('answers'); window.setTimeout(() => window.print(), 80) }} className={ghostBtn}><Icon name="BookOpen" size={11} /> دفتر الإجابة</button>
+                      <button type="button" onClick={() => sharePayload({ kind: 'exam', title: examTitle || topic || 'اختبار', questions })} className={ghostBtn}><Icon name="Link2" size={11} /> مشاركة</button>
                       <button type="button" onClick={downloadExamHtml} className={ghostBtn}><Icon name="Download" size={11} /> تنزيل HTML</button>
                     </span>
                   </div>
@@ -1078,14 +2080,105 @@ export default function Education() {
                     <div className="h-full rounded-full bg-emerald-400 transition-all" style={{ width: `${((qIndex + 1) / questions.length) * 100}%` }} />
                   </div>
 
-                  <p className="mt-4 text-[14px] font-bold leading-relaxed text-slate-100">{current.question}</p>
+                  <p className="mt-4 text-[14px] font-bold leading-relaxed text-slate-100">{dn(current.question)}</p>
                   {current.shape && (
                     <div className="mx-auto mt-3 w-full max-w-[340px] rounded-xl border border-white/[0.08] bg-white/[0.02] p-2">
                       <ShapeFigure shape={current.shape} />
                     </div>
                   )}
 
-                  {current.type === 'open' ? (
+                  {current.type === 'multi' ? (
+                    <div className="mt-3 space-y-2">
+                      <p className="text-[11px] font-bold text-slate-400">اختر كل الإجابات الصحيحة ثم تحقق:</p>
+                      <div className="grid gap-1.5 sm:grid-cols-2">
+                        {current.options.map((opt, oi) => {
+                          const picks = multiPicks[qIndex] || []
+                          const isChosen = picks.includes(oi)
+                          const isCorrect = (current.answerIndexes || []).includes(oi)
+                          const showState = revealed[qIndex]
+                          const cls = showState && isCorrect
+                            ? 'border-emerald-300/50 bg-emerald-400/[0.14] text-emerald-100'
+                            : showState && isChosen && !isCorrect
+                              ? 'border-rose-400/50 bg-rose-500/[0.12] text-rose-100'
+                              : isChosen
+                                ? 'border-white/30 bg-white/[0.1] text-white'
+                                : 'border-white/[0.09] bg-white/[0.03] text-slate-200 hover:bg-white/[0.06]'
+                          return (
+                            <button key={oi} type="button" disabled={!!revealed[qIndex]} aria-pressed={isChosen}
+                              onClick={() => setMultiPicks((m) => { const cur = m[qIndex] || []; return { ...m, [qIndex]: cur.includes(oi) ? cur.filter((x) => x !== oi) : [...cur, oi] } })}
+                              className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-right text-[12px] font-semibold transition ${cls}`}>
+                              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-white/[0.07] text-[11px] font-black">{LETTERS[oi] || oi + 1}</span>
+                              <span className="min-w-0 flex-1">{dn(opt)}</span>
+                              {showState && isCorrect && <Icon name="Check" size={14} className="shrink-0 text-emerald-300" />}
+                              {showState && isChosen && !isCorrect && <Icon name="X" size={14} className="shrink-0 text-rose-300" />}
+                            </button>
+                          )
+                        })}
+                      </div>
+                      {!revealed[qIndex] && <button type="button" onClick={checkMulti} disabled={!(multiPicks[qIndex]?.length)} className={ghostBtn}>تحقق من اختياراتي</button>}
+                    </div>
+                  ) : current.type === 'match' ? (
+                    <div className="mt-3 space-y-1.5">
+                      <p className="text-[11px] font-bold text-slate-400">صِل كل عنصر في العمود الأول بما يقابله: اضغط العنصر ثم مقابله.</p>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="space-y-1.5">
+                          {(current.pairs || []).map((p, pi) => {
+                            const paired = (matchPicks[qIndex] || {})[pi]
+                            return (
+                              <button key={pi} type="button" disabled={!!revealed[qIndex]} onClick={() => setMatchSelLeft(pi)} aria-pressed={matchSelLeft === pi}
+                                className={`flex w-full items-center gap-2 rounded-xl border px-3 py-2 text-right text-[12px] font-semibold transition ${matchSelLeft === pi ? 'border-emerald-300/50 bg-emerald-400/[0.12] text-white' : 'border-white/[0.09] bg-white/[0.03] text-slate-200 hover:bg-white/[0.06]'}`}>
+                                <span className="min-w-0 flex-1">{dn(p.left)}</span>
+                                {paired != null && <span className="shrink-0 text-[11px] text-emerald-300">← {dn(current.shuffledRights[paired]?.text)}</span>}
+                              </button>
+                            )
+                          })}
+                        </div>
+                        <div className="space-y-1.5">
+                          {(current.shuffledRights || []).map((r, ri2) => {
+                            const usedBy = Object.entries(matchPicks[qIndex] || {}).find(([, v]) => v === ri2)
+                            const isRight = usedBy && r.pair === Number(usedBy[0])
+                            const cls = revealed[qIndex] && usedBy
+                              ? (isRight ? 'border-emerald-300/50 bg-emerald-400/[0.14] text-emerald-100' : 'border-rose-400/50 bg-rose-500/[0.12] text-rose-100')
+                              : usedBy ? 'border-white/25 bg-white/[0.08] text-white' : 'border-white/[0.09] bg-white/[0.03] text-slate-200 hover:bg-white/[0.06]'
+                            return (
+                              <button key={ri2} type="button" disabled={!!revealed[qIndex]} onClick={() => { if (matchSelLeft == null) return; setMatchPicks((m) => ({ ...m, [qIndex]: { ...(m[qIndex] || {}), [matchSelLeft]: ri2 } })); setMatchSelLeft(null) }}
+                                className={`w-full rounded-xl border px-3 py-2 text-right text-[12px] font-semibold transition ${cls}`}>{dn(r.text)}</button>
+                            )
+                          })}
+                        </div>
+                      </div>
+                      {!revealed[qIndex] ? (
+                        <button type="button" onClick={checkMatch} disabled={Object.keys(matchPicks[qIndex] || {}).length < (current.pairs || []).length} className={ghostBtn}>تحقق من التوصيل</button>
+                      ) : (
+                        <p className={`text-[12px] font-bold ${answers[qIndex] === 1 ? 'text-emerald-200' : 'text-rose-200'}`}>{answers[qIndex] === 1 ? 'توصيل صحيح بالكامل' : 'بعض التوصيلات خاطئة — راجع الألوان والتعليل'}</p>
+                      )}
+                    </div>
+                  ) : current.type === 'order' ? (
+                    <div className="mt-3 space-y-2">
+                      <p className="text-[11px] font-bold text-slate-400">اضغط الأحداث بالترتيب الصحيح من الأول إلى الأخير:</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(current.shuffledItems || []).map((it, si) => {
+                          const seq = orderPicks[qIndex] || []
+                          const pos = seq.indexOf(it.correctIndex)
+                          const used = pos >= 0
+                          return (
+                            <button key={si} type="button" disabled={used || !!revealed[qIndex]} onClick={() => setOrderPicks((o) => ({ ...o, [qIndex]: [...(o[qIndex] || []), it.correctIndex] }))}
+                              className={`rounded-full border px-3 py-1.5 text-[12px] font-bold transition ${used ? 'border-white/20 bg-white/[0.08] text-slate-400' : 'border-white/[0.12] bg-white/[0.04] text-slate-100 hover:bg-white/[0.09]'}`}>
+                              {used ? `${pos + 1}. ` : ''}{dn(it.text)}
+                            </button>
+                          )
+                        })}
+                      </div>
+                      {!revealed[qIndex] ? (
+                        <div className="flex gap-1.5">
+                          <button type="button" onClick={checkOrder} disabled={(orderPicks[qIndex] || []).length < (current.items || []).length} className={ghostBtn}>تحقق من الترتيب</button>
+                          <button type="button" onClick={() => setOrderPicks((o) => ({ ...o, [qIndex]: (o[qIndex] || []).slice(0, -1) }))} disabled={!(orderPicks[qIndex]?.length)} className={ghostBtn}>تراجع</button>
+                        </div>
+                      ) : (
+                        <p className={`text-[12px] font-bold ${answers[qIndex] === 1 ? 'text-emerald-200' : 'text-rose-200'}`}>{answers[qIndex] === 1 ? 'ترتيب صحيح' : `الترتيب الصحيح: ${(current.items || []).map(dn).join(' ← ')}`}</p>
+                      )}
+                    </div>
+                  ) : current.type === 'open' ? (
                     <div className="mt-3 space-y-2">
                       <textarea
                         value={openDraft[qIndex] || ''}
@@ -1100,8 +2193,8 @@ export default function Education() {
                       ) : (
                         <>
                           <div className="rounded-xl border border-emerald-300/25 bg-emerald-400/[0.07] p-3 text-[12px] leading-relaxed text-emerald-50">
-                            <p className="font-bold">الإجابة النموذجية: {current.answer}</p>
-                            {current.explanation && <p className="mt-1 text-emerald-100/80">{current.explanation}</p>}
+                            <p className="font-bold">الإجابة النموذجية: {dn(current.answer)}</p>
+                            {current.explanation && <p className="mt-1 text-emerald-100/80">{dn(current.explanation)}</p>}
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="text-[11px] font-bold text-slate-300">قيّم نفسك:</span>
@@ -1134,7 +2227,7 @@ export default function Education() {
                             className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-right text-[12px] font-semibold transition ${cls}`}
                           >
                             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-white/[0.07] text-[11px] font-black">{LETTERS[oi] || oi + 1}</span>
-                            <span className="min-w-0 flex-1">{opt}</span>
+                            <span className="min-w-0 flex-1">{dn(opt)}</span>
                             {showState && isCorrect && <Icon name="Check" size={14} className="shrink-0 text-emerald-300" />}
                             {showState && isChosen && !isCorrect && <Icon name="X" size={14} className="shrink-0 text-rose-300" />}
                           </button>
@@ -1145,7 +2238,7 @@ export default function Education() {
 
                   {revealed[qIndex] && current.type !== 'open' && current.explanation && (
                     <div className="mt-3 rounded-xl border border-white/[0.08] bg-white/[0.03] p-3 text-[12px] leading-relaxed text-slate-200">
-                      <span className="font-bold text-emerald-200">التعليل: </span>{current.explanation}
+                      <span className="font-bold text-emerald-200">التعليل: </span>{dn(current.explanation)}
                     </div>
                   )}
 
@@ -1177,26 +2270,48 @@ export default function Education() {
                       <Icon name="Trophy" size={26} strokeWidth={2.2} />
                     </span>
                     <div>
-                      <p className="text-[16px] font-black text-white">نتيجتك: {score} / {questions.length}</p>
-                      <p className="text-[11.5px] text-slate-400">{Math.round((score / questions.length) * 100)}% — الوقت: <span dir="ltr" className="font-mono">{clock}</span></p>
+                      <p className="text-[16px] font-black text-white">نتيجتك: {dn(points)} / {dn(totalMarks)}</p>
+                      <p className="text-[11.5px] text-slate-400">{dn(Math.round((score / questions.length) * 100))}% — الوقت: <span dir="ltr" className="font-mono">{clock}</span></p>
+                      {(() => {
+                        const same = attempts.filter((a) => a.title === (examTitle || topic || 'اختبار'))
+                        if (!same.length) return null
+                        const best = Math.max(...same.map((a) => (a.total ? Math.round((a.correct / a.total) * 100) : 0)))
+                        return <p className="text-[11px] font-bold text-amber-200">أفضل نتيجة مسجلة لهذا الاختبار: {dn(best)}%</p>
+                      })()}
+                      {String(examTitle || '').includes('تحديد المستوى') && (
+                        <p className="text-[11.5px] font-bold text-emerald-200">مستواك التقديري: {(score / questions.length) >= 0.8 ? 'متقدم' : (score / questions.length) >= 0.5 ? 'متوسط' : 'مبتدئ — ابدأ من الأساسيات ثم أعد المحاولة'}</p>
+                      )}
                     </div>
                     <span className="ms-auto flex flex-wrap gap-1.5">
                       <button type="button" onClick={resetPlayer} className={primaryBtn}><Icon name="RotateCcw" size={12} /> العب مجددًا</button>
                       <button type="button" onClick={() => window.print()} className={ghostBtn}><Icon name="Printer" size={11} /> طباعة الامتحان</button>
                       <button type="button" onClick={downloadExamHtml} className={ghostBtn}><Icon name="Download" size={11} /> تنزيل كملف</button>
+                      <button type="button" onClick={downloadRevision} className={ghostBtn}><Icon name="FileText" size={11} /> نشرة مراجعة</button>
                       <button type="button" onClick={() => saveCurrentSet('exam')} className={ghostBtn}><Icon name="Save" size={11} /> حفظ</button>
                     </span>
                   </div>
                   <div className="mt-4 space-y-2">
                     {questions.map((q, i) => {
-                      const ok = q.type === 'open' ? openSelf[i] === true : answers[i] === q.answerIndex
+                      const ok = q.type === 'open'
+                        ? openSelf[i] === true
+                        : q.type === 'multi'
+                          ? (() => { const p = new Set(multiPicks[i] || []); const tg = q.answerIndexes || []; return p.size === tg.length && tg.every((x) => p.has(x)) })()
+                          : (q.type === 'match' || q.type === 'order')
+                            ? answers[i] === 1
+                            : answers[i] === q.answerIndex
                       return (
                         <div key={q.id} className={`rounded-xl border p-3 text-[12px] leading-relaxed ${ok ? 'border-emerald-300/25 bg-emerald-400/[0.06]' : 'border-rose-400/25 bg-rose-500/[0.06]'}`}>
-                          <p className="font-bold text-slate-100">{i + 1}. {q.question}</p>
+                          <p className="font-bold text-slate-100">{i + 1}. {dn(q.question)}</p>
                           <p className="mt-1 text-slate-300">
-                            {q.type === 'open' ? `الإجابة النموذجية: ${q.answer}` : `إجابتك: ${answers[i] != null ? `${LETTERS[answers[i]] || ''}- ${q.options[answers[i]] || ''}` : '—'} · الصحيحة: ${LETTERS[q.answerIndex] || ''}- ${q.options[q.answerIndex] || q.answer}`}
+                            {q.type === 'open'
+                              ? `الإجابة النموذجية: ${dn(q.answer)}`
+                              : q.type === 'multi'
+                                ? `إجابتك: ${(multiPicks[i] || []).map((x) => `${LETTERS[x] || ''}-${dn(q.options[x] || '')}`).join('، ') || '—'} · الصحيحة: ${(q.answerIndexes || []).map((x) => `${LETTERS[x] || ''}-${dn(q.options[x] || '')}`).join('، ')}`
+                                : (q.type === 'match' || q.type === 'order')
+                                  ? `الصحيحة: ${dn(q.answer)}`
+                                  : `إجابتك: ${answers[i] != null ? `${LETTERS[answers[i]] || ''}- ${dn(q.options[answers[i]] || '')}` : '—'} · الصحيحة: ${LETTERS[q.answerIndex] || ''}- ${dn(q.options[q.answerIndex] || q.answer)}`}
                           </p>
-                          {q.explanation && <p className="mt-0.5 text-slate-400">{q.explanation}</p>}
+                          {q.explanation && <p className="mt-0.5 text-slate-400">{dn(q.explanation)}</p>}
                         </div>
                       )
                     })}
@@ -1238,13 +2353,15 @@ export default function Education() {
                   <p className="mt-1 max-w-sm text-[11px] leading-relaxed text-slate-500">أنشئ بطاقات من أي موضوع أو درس، ثم راجعها بقلبها وتعليم ما تعرفه.</p>
                 </div>
               )}
-              {!!cards.length && cards[cardIndex] && (
+              {!!viewCards.length && viewCards[cardIndex] && (
                 <div className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[11.5px] font-bold text-slate-200">بطاقة {cardIndex + 1} من {cards.length}</span>
+                    <span className="text-[11.5px] font-bold text-slate-200">بطاقة {cardIndex + 1} من {viewCards.length}</span>
                     <span className="rounded-full bg-emerald-400/10 px-2 py-0.5 text-[10px] font-bold text-emerald-200">أعرف: {knownIds.length}</span>
                     <span className="rounded-full bg-rose-500/10 px-2 py-0.5 text-[10px] font-bold text-rose-200">أعيد: {unknownIds.length}</span>
-                    <span className="ms-auto flex gap-1.5">
+                    <span className="rounded-full bg-amber-400/10 px-2 py-0.5 text-[10px] font-bold text-amber-200">مستحقة اليوم: {dueCount}</span>
+                    <span className="ms-auto flex flex-wrap gap-1.5">
+                      <button type="button" onClick={() => { if (!dueOnly && dueCount === 0) { pushToast('لا بطاقات مستحقة اليوم — أحسنت! راجع الكل للتمرين', 'ok'); return } setDueOnly((v) => !v); setCardIndex(0); setCardFlipped(false) }} className={dueOnly ? primaryBtn : ghostBtn}>{dueOnly ? 'عرض الكل' : 'المستحقة فقط'}</button>
                       <button type="button" onClick={shuffleCards} className={ghostBtn}><Icon name="Shuffle" size={11} /> خلط</button>
                       <button type="button" onClick={() => saveCurrentSet('cards')} className={ghostBtn}><Icon name="Save" size={11} /> حفظ</button>
                     </span>
@@ -1256,13 +2373,13 @@ export default function Education() {
                     className="mt-4 flex min-h-[210px] w-full flex-col items-center justify-center gap-2 rounded-2xl border border-emerald-300/20 bg-gradient-to-b from-emerald-400/[0.07] to-transparent p-6 text-center transition hover:border-emerald-300/40"
                   >
                     <span className="text-[10px] font-bold tracking-wide text-slate-500">{cardFlipped ? 'الإجابة' : 'السؤال / المصطلح — اضغط للقلب'}</span>
-                    <span className={`max-w-xl text-[16px] font-extrabold leading-relaxed ${cardFlipped ? 'text-emerald-100' : 'text-white'}`}>{cardFlipped ? cards[cardIndex].back : cards[cardIndex].front}</span>
+                    <span className={`max-w-xl text-[16px] font-extrabold leading-relaxed ${cardFlipped ? 'text-emerald-100' : 'text-white'}`}>{cardFlipped ? viewCards[cardIndex].back : viewCards[cardIndex].front}</span>
                   </button>
                   <div className="mt-3 flex flex-wrap items-center gap-1.5">
                     <button type="button" onClick={() => { setCardFlipped(false); setCardIndex((i) => Math.max(0, i - 1)) }} disabled={cardIndex === 0} className={ghostBtn}><Icon name="ArrowRight" size={11} /> السابق</button>
                     <button type="button" onClick={() => markCard(false)} className="inline-flex items-center gap-1 rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-1.5 text-[11px] font-bold text-rose-200"><Icon name="RotateCcw" size={11} /> لا أعرف بعد</button>
                     <button type="button" onClick={() => markCard(true)} className="inline-flex items-center gap-1 rounded-xl bg-emerald-400 px-3 py-1.5 text-[11px] font-extrabold text-[#052e22]"><Icon name="Check" size={11} /> أعرفها</button>
-                    <button type="button" onClick={() => { setCardFlipped(false); setCardIndex((i) => Math.min(i + 1, cards.length - 1)) }} disabled={cardIndex >= cards.length - 1} className={`${ghostBtn} ms-auto`}>التالي <Icon name="ArrowLeft" size={11} /></button>
+                    <button type="button" onClick={() => { setCardFlipped(false); setCardIndex((i) => Math.min(i + 1, Math.max(0, viewCards.length - 1))) }} disabled={cardIndex >= viewCards.length - 1} className={`${ghostBtn} ms-auto`}>التالي <Icon name="ArrowLeft" size={11} /></button>
                   </div>
                   {knownIds.length === cards.length && (
                     <p className="mt-3 rounded-xl border border-emerald-300/25 bg-emerald-400/[0.08] p-3 text-center text-[12px] font-bold text-emerald-100">أحسنت — تعرف كل البطاقات. جرّب الخلط أو أنشئ مجموعة جديدة.</p>
@@ -1284,6 +2401,11 @@ export default function Education() {
                     <option value="summarize">تلخيص درس (الصق النص)</option>
                     <option value="explain">شرح مبسط لموضوع</option>
                     <option value="plan">خطة مذاكرة بالأيام</option>
+                    <option value="compare">مقارنة بين موضوعين</option>
+                    <option value="glossary">مسرد مصطلحات</option>
+                    <option value="questions">أسئلة فهم من النص</option>
+                    <option value="url">درس من رابط ويب</option>
+                    <option value="termplan">خطة فصل كاملة بالأسابيع</option>
                   </select>
                 </div>
                 <div>
@@ -1291,10 +2413,15 @@ export default function Education() {
                   <input id="edu-study-topic" value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="مثال: الدوال المثلثية" className={fieldCls} />
                 </div>
                 <div>
-                  <label htmlFor="edu-study-source" className={labelCls}>نص الدرس (للتلخيص والشرح)</label>
-                  <textarea id="edu-study-source" value={sourceText} onChange={(e) => setSourceText(e.target.value)} rows={6} placeholder="الصق الدرس هنا…" className={`${fieldCls} resize-y`} />
+                  <label htmlFor="edu-study-source" className={labelCls}>{studyMode === 'url' ? 'رابط الدرس على الويب' : 'نص الدرس (للتلخيص والشرح)'}</label>
+                  <textarea id="edu-study-source" value={sourceText} onChange={(e) => setSourceText(e.target.value)} rows={6} placeholder={studyMode === 'url' ? 'الصق رابط الصفحة https://… هنا' : 'الصق الدرس هنا…'} className={`${fieldCls} resize-y`} />
                 </div>
-                {studyMode !== 'summarize' && (
+                <div>
+                  <label htmlFor="edu-ocr" className={labelCls}>أو استخرج نص الدرس من صورة (OCR محلي)</label>
+                  <input id="edu-ocr" type="file" accept="image/*" aria-label="استيراد نص من صورة" onChange={(e) => { ocrFromImage(e.target.files?.[0]); e.target.value = '' }} className={`${fieldCls} cursor-pointer`} />
+                  <p className="mt-1 text-[10px] text-slate-500">يحتاج نموذج رؤية محليًا (Ollama) — يُملأ النص المستخرج في الخانة أعلاه.</p>
+                </div>
+                {['explain', 'plan', 'termplan'].includes(studyMode) && (
                   <div>
                     <label htmlFor="edu-study-level" className={labelCls}>المستوى</label>
                     <select id="edu-study-level" value={studyLevel} onChange={(e) => setStudyLevel(e.target.value)} className={fieldCls}>
@@ -1302,11 +2429,11 @@ export default function Education() {
                     </select>
                   </div>
                 )}
-                {studyMode === 'plan' && (
+                {['plan', 'termplan'].includes(studyMode) && (
                   <div>
-                    <label htmlFor="edu-study-days" className={labelCls}>مدة الخطة</label>
+                    <label htmlFor="edu-study-days" className={labelCls}>{studyMode === 'termplan' ? 'عدد أسابيع الفصل' : 'مدة الخطة'}</label>
                     <select id="edu-study-days" value={studyDays} onChange={(e) => setStudyDays(Number(e.target.value))} className={fieldCls}>
-                      {[3, 7, 14, 21, 30].map((d) => <option key={d} value={d}>{d} أيام</option>)}
+                      {[3, 7, 14, 21, 30].map((d) => <option key={d} value={d}>{studyMode === 'termplan' ? `${d} أسبوع` : `${d} أيام`}</option>)}
                     </select>
                   </div>
                 )}
@@ -1325,9 +2452,20 @@ export default function Education() {
                 <div className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="min-w-0 flex-1 truncate text-[13px] font-extrabold text-white">{studyTitle}</span>
+                    <button type="button" onClick={quickQuizFromStudy} disabled={busy} className={ghostBtn}><Icon name="Zap" size={11} /> اختبار سريع</button>
+                    <button type="button" onClick={generateEduImage} disabled={busy} className={ghostBtn}><Icon name="Image" size={11} /> صورة توضيحية</button>
                     <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(studyOutput); pushToast('نُسخت المادة', 'ok') } catch { pushToast('تعذّر النسخ في هذا المتصفح', 'warn') } }} className={ghostBtn}><Icon name="Copy" size={11} /> نسخ</button>
                     <button type="button" onClick={downloadStudy} className={ghostBtn}><Icon name="Download" size={11} /> تنزيل كملف</button>
                   </div>
+                  {studyMode === 'explain' && (
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10.5px] font-bold text-slate-400">اشرح لي بمستوى:</span>
+                      {[{ v: 'للمبتدئ تمامًا', l: 'مبسط' }, { v: 'طالب مدرسة', l: 'متوسط' }, { v: 'طالب جامعي', l: 'متقدم' }].map((lv) => (
+                        <button key={lv.v} type="button" disabled={busy} onClick={() => { setStudyLevel(lv.v); generateStudy(lv.v) }} className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition ${studyLevel === lv.v ? 'bg-emerald-400 text-[#052e22]' : 'border border-white/10 text-slate-300 hover:bg-white/[0.06]'}`}>{lv.l}</button>
+                      ))}
+                    </div>
+                  )}
+                  {!!eduImage && <img src={eduImage} alt="صورة توضيحية مولدة على جهازك" className="mt-3 w-full rounded-xl border border-white/10" />}
                   <div className="mt-3 text-[12.5px] leading-7 text-slate-200">
                     <Markdown text={studyOutput} />
                   </div>
@@ -1349,6 +2487,10 @@ export default function Education() {
                 <div>
                   <label htmlFor="edu-audio-source" className={labelCls}>نص الدرس (اختياري)</label>
                   <textarea id="edu-audio-source" value={sourceText} onChange={(e) => setSourceText(e.target.value)} rows={5} placeholder="الصق الدرس ليُلخّص صوتيًا منه…" className={`${fieldCls} resize-y`} />
+                </div>
+                <div className="flex gap-1 rounded-xl border border-white/[0.08] bg-white/[0.02] p-1" role="group" aria-label="نوع الملخص الصوتي">
+                  <button type="button" onClick={() => setAudioMode('summary')} aria-pressed={audioMode === 'summary'} className={`flex-1 rounded-lg px-2 py-1.5 text-[11px] font-bold transition ${audioMode === 'summary' ? 'bg-emerald-400 text-[#052e22]' : 'text-slate-400 hover:text-white'}`}>ملخص منطوق</button>
+                  <button type="button" onClick={() => setAudioMode('dialogue')} aria-pressed={audioMode === 'dialogue'} className={`flex-1 rounded-lg px-2 py-1.5 text-[11px] font-bold transition ${audioMode === 'dialogue' ? 'bg-emerald-400 text-[#052e22]' : 'text-slate-400 hover:text-white'}`}>حوار ثنائي (بودكاست)</button>
                 </div>
                 <button type="button" onClick={generateAudio} disabled={busy} className={`${primaryBtn} w-full justify-center`}><Icon name="Mic" size={14} /> {busy ? 'جارٍ التجهيز…' : 'جهّز الملخص الصوتي'}</button>
                 <p className="text-[10px] leading-relaxed text-slate-500">يُشغَّل النص بصوت المتصفح العربي فورًا — ولا يُنتج ملف MP3، لكن النص نفسه قابل للتنزيل.</p>
@@ -1395,6 +2537,15 @@ export default function Education() {
                   <label htmlFor="edu-slides-source" className={labelCls}>المصدر (اختياري)</label>
                   <textarea id="edu-slides-source" value={sourceText} onChange={(e) => setSourceText(e.target.value)} rows={5} placeholder="الصق الدرس/المصدر ليُبنى العرض منه…" className={`${fieldCls} resize-y`} />
                 </div>
+                <div>
+                  <label htmlFor="edu-slide-theme" className={labelCls}>قالب الألوان</label>
+                  <select id="edu-slide-theme" value={slideTheme} onChange={(e) => setSlideTheme(e.target.value)} className={fieldCls}>
+                    <option value="emerald">زمردي</option>
+                    <option value="ocean">محيطي أزرق</option>
+                    <option value="sunset">غروب برتقالي</option>
+                    <option value="mono">رمادي أحادي</option>
+                  </select>
+                </div>
                 <button type="button" onClick={generateSlides} disabled={busy} className={`${primaryBtn} w-full justify-center`}><Icon name="Presentation" size={14} /> {busy ? 'جارٍ الإنشاء…' : 'أنشئ مجموعة الشرائح'}</button>
                 <p className="text-[10px] leading-relaxed text-slate-500">يُبنى عرض كامل (عنوان، أقسام، خلاصة) يُعاين هنا ويُنزَّل كملف شرائح HTML يفتح في المتصفح ويُطبع PDF بشرائح منفصلة.</p>
               </div>
@@ -1409,7 +2560,7 @@ export default function Education() {
               )}
               {!!slides.length && slides[slideIndex] && (
                 <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.025]">
-                  <div className="flex aspect-[16/9] flex-col justify-center bg-[radial-gradient(ellipse_700px_400px_at_50%_0%,rgba(52,211,153,0.16),transparent_70%)] p-6 sm:p-10">
+                  <div className="flex aspect-[16/9] flex-col justify-center p-6 sm:p-10" style={{ background: `radial-gradient(ellipse 700px 400px at 50% 0%, ${(SLIDE_THEMES[slideTheme] || SLIDE_THEMES.emerald)}2E, transparent 70%)` }}>
                     <span className="text-[11px] font-bold text-emerald-300">شريحة {slideIndex + 1} / {slides.length}</span>
                     <h3 className="mt-2 text-[22px] font-black leading-snug text-white sm:text-[28px]">{slides[slideIndex].title}</h3>
                     <ul className="mt-4 list-disc space-y-1.5 ps-5 text-[13px] leading-relaxed text-slate-200">
@@ -1421,6 +2572,7 @@ export default function Education() {
                     <button type="button" onClick={() => setSlideIndex((i) => Math.min(slides.length - 1, i + 1))} disabled={slideIndex >= slides.length - 1} className={ghostBtn}>التالي <Icon name="ArrowLeft" size={11} /></button>
                     <span className="ms-auto flex flex-wrap gap-1.5">
                       <button type="button" onClick={downloadSlidesHtml} className={primaryBtn}><Icon name="Download" size={12} /> تنزيل الشرائح HTML</button>
+                      <button type="button" onClick={downloadPptx} className={ghostBtn}><Icon name="Presentation" size={11} /> تنزيل PowerPoint</button>
                       <button type="button" onClick={async () => { await saveTextFile(`# ${deckTitle || topic}\n\n${slides.map((s, i) => `## ${i + 1}. ${s.title}\n${(s.bullets || []).map((b) => `- ${b}`).join('\n')}`).join('\n\n')}\n`, fileName(deckTitle || topic || 'شرائح', 'md'), 'text/markdown;charset=utf-8'); pushToast('نُزّل مخطط الشرائح', 'ok') }} className={ghostBtn}>تنزيل المخطط</button>
                     </span>
                   </div>
@@ -1449,7 +2601,7 @@ export default function Education() {
                   <textarea id="edu-mind-source" value={sourceText} onChange={(e) => setSourceText(e.target.value)} rows={5} placeholder="الصق الدرس ليُرسم منه…" className={`${fieldCls} resize-y`} />
                 </div>
                 <button type="button" onClick={generateMindmap} disabled={busy} className={`${primaryBtn} w-full justify-center`}><Icon name="Brain" size={14} /> {busy ? 'جارٍ الرسم…' : 'ارسم الخريطة الذهنية'}</button>
-                <p className="text-[10px] leading-relaxed text-slate-500">شجرة من ثلاثة مستويات تُرسم هنا وتُنزَّل كصورة SVG أو مخطط نصي.</p>
+                <p className="text-[10px] leading-relaxed text-slate-500">شجرة من ثلاثة مستويات: اسحب العقد لترتيبها، انقرها لطي الفروع أو فتحها، وانقر نقرًا مزدوجًا لتلوينها — ثم نزّلها SVG أو مخططًا نصيًا.</p>
               </div>
             </section>
             <section className="min-w-0" aria-label="الخريطة الذهنية">
@@ -1464,19 +2616,46 @@ export default function Education() {
                 <div className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-3">
                   <div ref={mindmapRef} className="overflow-x-auto scroll-thin rounded-xl bg-white/[0.02] p-2">
                     <svg viewBox={`0 0 ${mindLayout.width} ${mindLayout.height}`} className="min-w-[560px] w-full" role="img" aria-label={`خريطة ذهنية: ${mindmap.title}`} direction="ltr">
-                      {mindLayout.links.map((l, i) => (
-                        <path key={i} d={`M ${l.x1} ${l.y1} C ${l.x1 + 36} ${l.y1}, ${l.x2 - 36} ${l.y2}, ${l.x2} ${l.y2}`} fill="none" stroke="#475569" strokeWidth="2" />
-                      ))}
-                      {mindLayout.nodes.map((n, i) => (
-                        <g key={i}>
-                          <rect x={n.x} y={n.y - 17} width="202" height="34" rx="10" fill={['#059669', '#0284c7', '#9333ea', '#d97706'][n.depth] || '#059669'} />
-                          <text x={n.x + 101} y={n.y + 4} textAnchor="middle" fill="#fff" fontSize="12" fontWeight="700">{n.title.length > 26 ? `${n.title.slice(0, 25)}…` : n.title}</text>
-                        </g>
-                      ))}
+                      {mindLayout.links.map((l, i) => {
+                        const a = mindLayout.nodes[l.from]
+                        const b = mindLayout.nodes[l.to]
+                        const ao = mindOffsets[a.path] || { x: 0, y: 0 }
+                        const bo = mindOffsets[b.path] || { x: 0, y: 0 }
+                        const x1 = a.x + 202 + ao.x; const y1 = a.y + ao.y
+                        const x2 = b.x + bo.x; const y2 = b.y + bo.y
+                        return <path key={i} d={`M ${x1} ${y1} C ${x1 + 36} ${y1}, ${x2 - 36} ${y2}, ${x2} ${y2}`} fill="none" stroke="#475569" strokeWidth="2" />
+                      })}
+                      {mindLayout.nodes.map((n, i) => {
+                        const off = mindOffsets[n.path] || { x: 0, y: 0 }
+                        const fill = mindColors[n.path] != null ? MIND_COLORS[mindColors[n.path] % MIND_COLORS.length] : (['#059669', '#0284c7', '#9333ea', '#d97706'][n.depth] || '#059669')
+                        const collapsed = mindCollapsed.includes(n.path)
+                        return (
+                          <g
+                            key={i}
+                            transform={`translate(${off.x} ${off.y})`}
+                            style={{ cursor: 'grab' }}
+                            onPointerDown={(e) => { mindDragRef.current = { path: n.path, startX: e.clientX, startY: e.clientY, orig: off, moved: false }; e.currentTarget.setPointerCapture?.(e.pointerId) }}
+                            onPointerMove={(e) => {
+                              const d = mindDragRef.current
+                              if (!d || d.path !== n.path) return
+                              const rect = e.currentTarget.ownerSVGElement?.getBoundingClientRect()
+                              const ratio = rect ? mindLayout.width / rect.width : 1
+                              if (Math.abs(e.clientX - d.startX) + Math.abs(e.clientY - d.startY) > 4) d.moved = true
+                              setMindOffsets((o) => ({ ...o, [n.path]: { x: d.orig.x + (e.clientX - d.startX) * ratio, y: d.orig.y + (e.clientY - d.startY) * ratio } }))
+                            }}
+                            onPointerUp={() => { const d = mindDragRef.current; mindDragRef.current = null; if (d && !d.moved && n.hasChildren) setMindCollapsed((c) => (c.includes(n.path) ? c.filter((x) => x !== n.path) : [...c, n.path])) }}
+                            onDoubleClick={() => setMindColors((c) => ({ ...c, [n.path]: ((c[n.path] ?? -1) + 1) }))}
+                          >
+                            <rect x={n.x} y={n.y - 17} width="202" height="34" rx="10" fill={fill} />
+                            <text x={n.x + 101} y={n.y + 4} textAnchor="middle" fill="#fff" fontSize="12" fontWeight="700" pointerEvents="none">{`${n.title.length > 24 ? `${n.title.slice(0, 23)}…` : n.title}${n.hasChildren ? (collapsed ? ' [+]' : ' [−]') : ''}`}</text>
+                          </g>
+                        )
+                      })}
                     </svg>
                   </div>
                   <div className="mt-3 flex flex-wrap gap-1.5">
                     <button type="button" onClick={() => downloadSvg(mindmapRef, topic || 'خريطة ذهنية')} className={primaryBtn}><Icon name="Download" size={12} /> تنزيل SVG</button>
+                    <button type="button" onClick={() => { const converted = [{ title: mindmap.title, bullets: (mindmap.children || []).map((c) => c.title) }, ...(mindmap.children || []).map((ch) => ({ title: ch.title, bullets: (ch.children || []).map((g) => g.title) }))]; setSlides(converted); setDeckTitle(mindmap.title); setSlideIndex(0); setTab('slides'); pushToast('حُوّلت الخريطة إلى شرائح', 'ok') }} className={ghostBtn}><Icon name="Presentation" size={11} /> حوّل إلى شرائح</button>
                     <button type="button" onClick={async () => { await saveTextFile(`# ${mindmap.title}\n\n${mindOutline(mindmap)}`, fileName(mindmap.title || 'خريطة ذهنية', 'md'), 'text/markdown;charset=utf-8'); pushToast('نُزّل المخطط النصي', 'ok') }} className={ghostBtn}>تنزيل مخطط نصي</button>
                   </div>
                 </div>
@@ -1493,12 +2672,13 @@ export default function Education() {
                 <div className="flex gap-1 rounded-xl border border-white/[0.08] bg-white/[0.02] p-1" role="group" aria-label="مصدر بيانات المخطط">
                   <button type="button" onClick={() => setChartSource('ai')} aria-pressed={chartSource === 'ai'} className={`flex-1 rounded-lg px-2 py-1.5 text-[11px] font-bold transition ${chartSource === 'ai' ? 'bg-emerald-400 text-[#052e22]' : 'text-slate-400 hover:text-white'}`}>بالذكاء الاصطناعي</button>
                   <button type="button" onClick={() => setChartSource('paste')} aria-pressed={chartSource === 'paste'} className={`flex-1 rounded-lg px-2 py-1.5 text-[11px] font-bold transition ${chartSource === 'paste' ? 'bg-emerald-400 text-[#052e22]' : 'text-slate-400 hover:text-white'}`}>بياناتي الخاصة</button>
+                  <button type="button" onClick={() => setChartSource('venn')} aria-pressed={chartSource === 'venn'} className={`flex-1 rounded-lg px-2 py-1.5 text-[11px] font-bold transition ${chartSource === 'venn' ? 'bg-emerald-400 text-[#052e22]' : 'text-slate-400 hover:text-white'}`}>مقارنة Venn</button>
                 </div>
                 <div>
                   <label htmlFor="edu-chart-title" className={labelCls}>عنوان المخطط</label>
                   <input id="edu-chart-title" value={chartTitle} onChange={(e) => setChartTitle(e.target.value)} placeholder="مثال: درجات الطلاب" className={fieldCls} />
                 </div>
-                {chartSource === 'ai' ? (
+                {chartSource !== 'paste' ? (
                   <>
                     <div>
                       <label htmlFor="edu-chart-topic" className={labelCls}>الموضوع</label>
@@ -1529,6 +2709,26 @@ export default function Education() {
                   <Icon name="BarChart3" size={34} className="text-slate-600" />
                   <p className="mt-3 text-[13px] font-bold text-slate-200">لا مخطط بعد</p>
                   <p className="mt-1 max-w-sm text-[11px] leading-relaxed text-slate-500">حوّل أرقامك أو أي موضوع إلى مخطط أعمدة واضح قابل للتنزيل بصيغة SVG.</p>
+                </div>
+              )}
+              {!!vennData && (
+                <div className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4">
+                  <h3 className="text-center text-[14px] font-extrabold text-white">{chartTitle || 'مخطط مقارنة'}</h3>
+                  <div ref={chartRef} className="mt-2 overflow-x-auto scroll-thin">
+                    <svg viewBox="0 0 680 340" className="min-w-[540px] w-full" role="img" aria-label="مخطط مقارنة" direction="ltr">
+                      <circle cx="255" cy="170" r="118" fill="rgba(52,211,153,0.20)" stroke="#34d399" strokeWidth="2.5" />
+                      <circle cx="425" cy="170" r="118" fill="rgba(56,189,248,0.20)" stroke="#38bdf8" strokeWidth="2.5" />
+                      <text x="185" y="92" textAnchor="middle" fill="#a7f3d0" fontSize="16" fontWeight="800">{vennData.a.title}</text>
+                      {vennData.a.items.map((it, i) => <text key={i} x="185" y={120 + i * 24} textAnchor="middle" fill="#e2e8f0" fontSize="12">{it.length > 20 ? `${it.slice(0, 19)}…` : it}</text>)}
+                      <text x="495" y="92" textAnchor="middle" fill="#bae6fd" fontSize="16" fontWeight="800">{vennData.b.title}</text>
+                      {vennData.b.items.map((it, i) => <text key={i} x="495" y={120 + i * 24} textAnchor="middle" fill="#e2e8f0" fontSize="12">{it.length > 20 ? `${it.slice(0, 19)}…` : it}</text>)}
+                      <text x="340" y="120" textAnchor="middle" fill="#fde68a" fontSize="13" fontWeight="800">مشترك</text>
+                      {vennData.both.map((it, i) => <text key={i} x="340" y={146 + i * 24} textAnchor="middle" fill="#fef3c7" fontSize="12">{it.length > 18 ? `${it.slice(0, 17)}…` : it}</text>)}
+                    </svg>
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    <button type="button" onClick={() => downloadSvg(chartRef, chartTitle || 'مقارنة')} className={primaryBtn}><Icon name="Download" size={12} /> تنزيل SVG</button>
+                  </div>
                 </div>
               )}
               {!!chartBars.length && (
@@ -1573,6 +2773,53 @@ export default function Education() {
           </div>
         )}
 
+        {tab === 'timeline' && (
+          <div className="mt-4 grid gap-4 lg:grid-cols-[360px_1fr]">
+            <section className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4" aria-label="إعداد الخط الزمني">
+              <h2 className="text-[13px] font-extrabold text-white">خط زمني للأحداث</h2>
+              <div className="mt-3 space-y-3">
+                <div>
+                  <label htmlFor="edu-timeline-topic" className={labelCls}>الموضوع</label>
+                  <input id="edu-timeline-topic" value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="مثال: تاريخ الدولة الأموية" className={fieldCls} />
+                </div>
+                <div>
+                  <label htmlFor="edu-timeline-source" className={labelCls}>المصدر (اختياري)</label>
+                  <textarea id="edu-timeline-source" value={sourceText} onChange={(e) => setSourceText(e.target.value)} rows={5} placeholder="الصق نصًا تاريخيًا ليُرسم منه…" className={`${fieldCls} resize-y`} />
+                </div>
+                <button type="button" onClick={generateTimeline} disabled={busy} className={`${primaryBtn} w-full justify-center`}><Icon name="History" size={14} /> {busy ? 'جارٍ الرسم…' : 'ارسم الخط الزمني'}</button>
+                <p className="text-[10px] leading-relaxed text-slate-500">يُرتّب الأحداث زمنيًا من الأقدم إلى الأحدث مع شرح قصير لكل حدث.</p>
+              </div>
+            </section>
+            <section className="min-w-0" aria-label="الخط الزمني">
+              {!timelineEvents.length && !busy && (
+                <div className="flex h-full min-h-[260px] flex-col items-center justify-center rounded-2xl border border-dashed border-white/[0.12] bg-white/[0.015] p-6 text-center">
+                  <Icon name="History" size={34} className="text-slate-600" />
+                  <p className="mt-3 text-[13px] font-bold text-slate-200">لا خط زمني بعد</p>
+                  <p className="mt-1 max-w-sm text-[11px] leading-relaxed text-slate-500">أي فترة تاريخية أو تطور لموضوع يتحول إلى خط زمني واضح بالسنوات والأحداث.</p>
+                </div>
+              )}
+              {!!timelineEvents.length && (
+                <div className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate text-[13px] font-extrabold text-white">{timelineTitle}</span>
+                    <button type="button" onClick={async () => { await saveTextFile(`# ${timelineTitle}\n\n${timelineEvents.map((e) => `- **${e.year}** — ${e.label}${e.desc ? `: ${e.desc}` : ''}`).join('\n')}\n`, fileName(timelineTitle || 'خط زمني', 'md'), 'text/markdown;charset=utf-8'); pushToast('نُزّل الخط الزمني كملف', 'ok') }} className={ghostBtn}><Icon name="Download" size={11} /> تنزيل كملف</button>
+                  </div>
+                  <div className="relative mt-4 space-y-4 border-r-2 border-white/10 ps-6">
+                    {timelineEvents.map((e, i) => (
+                      <div key={i} className="relative">
+                        <span className="absolute -right-[31px] top-1 h-3 w-3 rounded-full border-2 border-emerald-300 bg-[#0b0f16]" />
+                        <span className="inline-block rounded-full bg-emerald-400/15 px-2 py-0.5 text-[11px] font-black text-emerald-200">{e.year}</span>
+                        <p className="mt-1 text-[13px] font-bold text-white">{e.label}</p>
+                        {e.desc && <p className="mt-0.5 text-[12px] leading-relaxed text-slate-400">{e.desc}</p>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
         {tab === 'reports' && (
           <div className="mt-4 grid gap-4 lg:grid-cols-[360px_1fr]">
             <section className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4" aria-label="إعداد التقرير">
@@ -1609,8 +2856,18 @@ export default function Education() {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="min-w-0 flex-1 truncate text-[13px] font-extrabold text-white">{reportTitle}</span>
                     <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(reportText); pushToast('نُسخ التقرير', 'ok') } catch { pushToast('تعذّر النسخ في هذا المتصفح', 'warn') } }} className={ghostBtn}><Icon name="Copy" size={11} /> نسخ</button>
+                    <button type="button" onClick={generateExecSummary} disabled={busy} className={ghostBtn}><Icon name="Sparkles" size={11} /> ملخص تنفيذي</button>
                     <button type="button" onClick={async () => { await saveTextFile(`# ${reportTitle}\n\n${reportText}\n`, fileName(reportTitle, 'md'), 'text/markdown;charset=utf-8'); pushToast('نُزّل التقرير كملف', 'ok') }} className={ghostBtn}><Icon name="Download" size={11} /> تنزيل كملف</button>
                   </div>
+                  {!!execSummary && (
+                    <div className="mt-3 rounded-xl border border-emerald-300/25 bg-emerald-400/[0.06] p-3">
+                      <div className="flex items-center gap-2">
+                        <span className="flex-1 text-[12px] font-extrabold text-emerald-100">الملخص التنفيذي (صفحة واحدة)</span>
+                        <button type="button" onClick={async () => { await saveTextFile(`# ملخص تنفيذي — ${reportTitle}\n\n${execSummary}\n`, fileName(`${reportTitle} — ملخص تنفيذي`, 'md'), 'text/markdown;charset=utf-8'); pushToast('نُزّل الملخص التنفيذي', 'ok') }} className={ghostBtn}><Icon name="Download" size={11} /> تنزيل الملخص</button>
+                      </div>
+                      <div className="mt-2 text-[12px] leading-6 text-slate-100"><Markdown text={execSummary} /></div>
+                    </div>
+                  )}
                   <div className="mt-3 text-[12.5px] leading-7 text-slate-200">
                     <Markdown text={reportText} />
                   </div>
@@ -1618,6 +2875,96 @@ export default function Education() {
               )}
             </section>
           </div>
+        )}
+
+        {!!bank.length && (
+          <section className="mt-6 rounded-2xl border border-white/[0.08] bg-white/[0.02] p-4" aria-label="بنك الأسئلة">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-white"><Icon name="Database" size={14} className="text-emerald-300" /> بنك الأسئلة ({bank.length})</h2>
+              <span className="ms-auto flex gap-1.5">
+                <button type="button" onClick={createFromBank} className={primaryBtn}><Icon name="Sparkles" size={12} /> إنشاء اختبار من البنك</button>
+                <button type="button" onClick={() => { setBank([]); saveJson(BANK_KEY, []); pushToast('فُرّغ بنك الأسئلة', 'info') }} className={ghostBtn}>تفريغ البنك</button>
+              </span>
+            </div>
+            <ul className="mt-2 space-y-1 text-[11.5px] leading-relaxed text-slate-400">
+              {bank.slice(0, 6).map((q) => <li key={q.id} className="truncate">• {dn(q.question)}</li>)}
+              {bank.length > 6 && <li className="text-slate-500">… و{dn(bank.length - 6)} أسئلة أخرى</li>}
+            </ul>
+          </section>
+        )}
+
+        {!!attempts.length && (
+          <section className="mt-4 rounded-2xl border border-white/[0.08] bg-white/[0.02] p-4" aria-label="سجل النتائج والتقدم">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-white"><Icon name="Trophy" size={14} className="text-amber-300" /> سجل النتائج والتقدم</h2>
+              <span className="ms-auto flex flex-wrap gap-1.5">
+                <button type="button" onClick={analyzeWeakness} disabled={busy} className={ghostBtn}><Icon name="Target" size={11} /> حلّل نقاط ضعفي</button>
+              </span>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-1.5 text-[11px] font-bold">
+              <span className="rounded-full bg-white/[0.05] px-2.5 py-1 text-slate-200">اختبارات منجزة: {dn(attempts.length)}</span>
+              <span className="rounded-full bg-white/[0.05] px-2.5 py-1 text-slate-200">أسئلة منجزة: {dn(attemptsStats.totalQ)}</span>
+              <span className="rounded-full bg-white/[0.05] px-2 py-0.5 text-slate-200">وقت مذاكرة: {dn(attemptsStats.totalMin)} دقيقة</span>
+              <span className="rounded-full bg-amber-400/10 px-2.5 py-1 text-amber-200">🔥 سلسلة {dn(attemptsStats.streak)} يوم</span>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {attemptsStats.badges.map((b) => (
+                <span key={b.label} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold ${b.ok ? 'bg-amber-400/15 text-amber-200 border border-amber-300/30' : 'bg-white/[0.03] text-slate-500 border border-white/[0.07]'}`}>
+                  <Icon name={b.ok ? 'Trophy' : 'Lock'} size={10} /> {b.label}
+                </span>
+              ))}
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <label htmlFor="edu-goal" className="text-[11px] font-bold text-slate-300">هدف اليوم (أسئلة)</label>
+              <input
+                id="edu-goal"
+                type="number"
+                min="1"
+                max="500"
+                value={dailyGoal}
+                onChange={(e) => { const v = Math.max(1, Number(e.target.value) || 1); setDailyGoal(v); saveJson(GOAL_KEY, v) }}
+                className="field w-24 rounded-lg px-2 py-1.5 text-[12px] text-slate-100 outline-none"
+              />
+              <span className="text-[11px] text-slate-400">أنجزت اليوم: {dn(attemptsStats.todayQ)} / {dn(dailyGoal)}</span>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    if (!('Notification' in window)) { pushToast('الإشعارات غير متاحة في هذا المتصفح', 'warn'); return }
+                    const perm = await Notification.requestPermission()
+                    if (perm !== 'granted') { pushToast('لم يُمنح إذن الإشعارات', 'warn'); return }
+                    window.setTimeout(() => { try { new Notification('وقت المذاكرة', { body: `هدف اليوم: ${dailyGoal} أسئلة — أنجزت ${attemptsStats.todayQ} حتى الآن. أكمل!` }) } catch { /* ignore */ } }, 60 * 60 * 1000)
+                    pushToast('سيصلك تذكير بعد ساعة (طالما بقيت الصفحة مفتوحة)', 'ok')
+                  } catch { pushToast('تعذّر التذكير في هذا المتصفح', 'warn') }
+                }}
+                className={ghostBtn}
+              >
+                <Icon name="Clock" size={11} /> ذكّرني بعد ساعة
+              </button>
+            </div>
+            <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/[0.06]" role="progressbar" aria-valuenow={Math.min(100, Math.round((attemptsStats.todayQ / Math.max(1, dailyGoal)) * 100))} aria-valuemax={100}>
+              <div className="h-full rounded-full bg-emerald-400 transition-all" style={{ width: `${Math.min(100, (attemptsStats.todayQ / Math.max(1, dailyGoal)) * 100)}%` }} />
+            </div>
+            <div className="mt-3 space-y-1.5">
+              {attempts.slice(0, 8).map((a) => {
+                const pct = a.total ? Math.round((a.correct / a.total) * 100) : 0
+                return (
+                  <div key={a.id} className="flex items-center gap-2 text-[11px]">
+                    <span className="min-w-0 flex-1 truncate text-slate-300">{a.title}</span>
+                    <span className="h-2 w-28 shrink-0 overflow-hidden rounded-full bg-white/[0.07]"><span className="block h-full rounded-full bg-emerald-400" style={{ width: `${pct}%` }} /></span>
+                    <span className="shrink-0 font-bold text-slate-200">{dn(pct)}%</span>
+                    <span className="shrink-0 text-slate-500">{new Date(a.at).toLocaleDateString('ar-EG-u-nu-latn')}</span>
+                  </div>
+                )
+              })}
+            </div>
+            {!!weakText && (
+              <div className="mt-3 rounded-xl border border-amber-300/25 bg-amber-400/[0.06] p-3">
+                <p className="text-[12px] font-extrabold text-amber-100">تحليل نقاط الضعف وخطة المراجعة</p>
+                <div className="mt-2 text-[12px] leading-6 text-slate-100"><Markdown text={weakText} /></div>
+              </div>
+            )}
+          </section>
         )}
 
         {!!sets.length && (
@@ -1631,7 +2978,8 @@ export default function Education() {
                     <span className="block truncate text-[12px] font-bold text-slate-100">{s.title}</span>
                     <span className="block text-[10px] text-slate-500">{s.kind === 'exam' ? 'اختبار/امتحان' : 'بطاقات'} · {new Date(s.at).toLocaleDateString('ar-EG-u-nu-latn')}</span>
                   </button>
-                  <button type="button" onClick={() => persistSets(sets.filter((x) => x.id !== s.id))} aria-label={`حذف ${s.title}`} className="shrink-0 rounded-lg p-1.5 text-slate-500 transition hover:bg-rose-500/10 hover:text-rose-300"><Icon name="Trash2" size={13} /></button>
+                  <button type="button" onClick={() => sharePayload({ kind: s.kind, title: s.title, questions: s.payload?.questions, cards: s.payload?.cards })} aria-label={`مشاركة ${s.title}`} className="shrink-0 rounded-lg p-1.5 text-slate-500 transition hover:bg-emerald-500/10 hover:text-emerald-300"><Icon name="Link2" size={13} /></button>
+                  <button type="button" onClick={() => { persistSets(sets.filter((x) => x.id !== s.id)); db.delete('eduSets', s.id).catch(() => {}) }} aria-label={`حذف ${s.title}`} className="shrink-0 rounded-lg p-1.5 text-slate-500 transition hover:bg-rose-500/10 hover:text-rose-300"><Icon name="Trash2" size={13} /></button>
                 </article>
               ))}
             </div>
@@ -1640,21 +2988,46 @@ export default function Education() {
       </div>
 
       {!!questions.length && (
-        <div className="edu-sheet" aria-hidden="true">
+        <div className="edu-sheet" aria-hidden="true" style={printScale === 'lg' ? { zoom: 1.2 } : printScale === 'sm' ? { zoom: 0.85 } : undefined}>
+          {printMode === 'answers' ? (
+            <div>
+              <header style={{ border: '2px solid #111', padding: 14, textAlign: 'center', marginBottom: 16 }}>
+                <h1 style={{ margin: '0 0 8px', fontSize: 22 }}>دفتر الإجابة — {examTitle || topic || 'امتحان'}</h1>
+                <p style={{ fontSize: 13 }}>اسم الطالب: .................................... &nbsp; الصف: .......... &nbsp; الدرجة: .......... / {totalMarks}</p>
+              </header>
+              {questions.map((q, i) => (
+                <section key={q.id} style={{ marginBottom: 16, pageBreakInside: 'avoid' }}>
+                  <p style={{ fontWeight: 'bold', margin: '0 0 4px' }}>س{i + 1}: اكتب إجابتك هنا</p>
+                  <p style={{ fontSize: 11, color: '#555', margin: '0 0 6px' }}>{dn(q.question)}</p>
+                  {[0, 1, 2].map((n) => <div key={n} style={{ borderBottom: '1px solid #999', height: 30 }} />)}
+                </section>
+              ))}
+            </div>
+          ) : (
+          <>
           <header style={{ border: '2px solid #111', padding: 14, textAlign: 'center', marginBottom: 16 }}>
             <h1 style={{ margin: '0 0 8px', fontSize: 22 }}>{examTitle || topic || 'امتحان'}</h1>
-            <p style={{ fontSize: 13 }}>اسم الطالب: .................................... &nbsp; الصف: .......... &nbsp; التاريخ: ................ &nbsp; الدرجة: .......... / {questions.length}</p>
+            <p style={{ fontSize: 13 }}>اسم الطالب: .................................... &nbsp; الصف: .......... &nbsp; التاريخ: ................ &nbsp; الدرجة: .......... / {totalMarks}</p>
           </header>
           {questions.map((q, i) => (
             <section key={q.id} style={{ marginBottom: 18, pageBreakInside: 'avoid' }}>
-              <h3 style={{ fontSize: 15, margin: '0 0 8px' }}>س{i + 1}: {q.question}</h3>
+              <h3 style={{ fontSize: 15, margin: '0 0 8px' }}>س{i + 1}: {dn(q.question)}</h3>
               {q.shape && <div style={{ width: 260, maxWidth: '80%', margin: '4px auto 10px' }}><ShapeFigure shape={q.shape} theme="print" /></div>}
               {q.type === 'open' ? (
                 <div>{[0, 1, 2].map((n) => <div key={n} style={{ borderBottom: '1px solid #999', height: 30 }} />)}</div>
+              ) : q.type === 'match' ? (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px 22px', fontSize: 14 }}>
+                  <div>{(q.pairs || []).map((p, pi) => <div key={pi}>{pi + 1}- {dn(p.left)}</div>)}</div>
+                  <div>{(q.shuffledRights || []).map((r, ri) => <div key={ri}>{String.fromCharCode(65 + ri)}- {dn(r.text)}</div>)}</div>
+                </div>
+              ) : q.type === 'order' ? (
+                <div style={{ fontSize: 14 }}>
+                  {(q.shuffledItems || []).map((it, ii) => <div key={ii}>{ii + 1}- {dn(it.text)} <span style={{ color: '#999' }}>← ( )</span></div>)}
+                </div>
               ) : (
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px 22px', fontSize: 14 }}>
                   {q.options.map((o, oi) => (
-                    <div key={oi}><span style={{ display: 'inline-block', width: 12, height: 12, border: '1.5px solid #111', verticalAlign: -2 }} /> {LETTERS[oi] || oi + 1}- {o}</div>
+                    <div key={oi}><span style={{ display: 'inline-block', width: 12, height: 12, border: '1.5px solid #111', verticalAlign: -2 }} /> {LETTERS[oi] || oi + 1}- {dn(o)}</div>
                   ))}
                 </div>
               )}
@@ -1668,13 +3041,15 @@ export default function Education() {
                 {questions.map((q, i) => (
                   <tr key={q.id}>
                     <td style={{ border: '1px solid #333', padding: 6 }}>{i + 1}</td>
-                    <td style={{ border: '1px solid #333', padding: 6 }}>{q.type === 'open' ? q.answer : `${LETTERS[q.answerIndex] || ''}- ${q.options[q.answerIndex] || q.answer}`}</td>
-                    <td style={{ border: '1px solid #333', padding: 6 }}>{q.explanation}</td>
+                    <td style={{ border: '1px solid #333', padding: 6 }}>{q.type === 'open' || q.type === 'match' || q.type === 'order' ? dn(q.answer) : q.type === 'multi' ? (q.answerIndexes || []).map((x) => `${LETTERS[x] || ''}- ${dn(q.options[x] || '')}`).join('، ') : `${LETTERS[q.answerIndex] || ''}- ${dn(q.options[q.answerIndex] || q.answer)}`}</td>
+                    <td style={{ border: '1px solid #333', padding: 6 }}>{dn(q.explanation)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </section>
+          </>
+          )}
         </div>
       )}
     </div>
