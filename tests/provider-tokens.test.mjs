@@ -22,6 +22,32 @@ test('maxOutputTokens defaults to 32768 and clamps to 1024..131072', () => {
   assert.equal(maxOutputTokens(), 32768)
 })
 
+test('server GEMINI_API_KEY env is used when no user key is supplied', async () => {
+  process.env.GEMINI_API_KEY = 'env-gemini-key'
+  let capturedKey = null
+  globalThis.fetch = async (url, init) => {
+    capturedKey = init.headers['x-goog-api-key']
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => 'application/json' },
+      text: async () => JSON.stringify({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] }),
+    }
+  }
+  try {
+    const result = await completeWithUserKey({
+      provider: 'gemini',
+      apiKey: '',
+      model: 'gemini-test',
+      messages: [{ role: 'user', content: 'hi' }],
+    })
+    assert.deepEqual(result, { text: 'ok' })
+    assert.equal(capturedKey, 'env-gemini-key')
+  } finally {
+    delete process.env.GEMINI_API_KEY
+  }
+})
+
 test('completeWithUserKey sends the configured max_tokens to the provider', async () => {
   process.env.PROVIDER_MAX_OUTPUT_TOKENS = '12345'
   let capturedBody = null

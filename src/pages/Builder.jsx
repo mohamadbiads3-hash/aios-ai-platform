@@ -725,7 +725,7 @@ export default function Builder() {
           ? 'استخدم Canvas 2D وJavaScript مباشرةً بلا مكتبات أو طلب اعتماديات خارجية.'
           : 'عند طلب لعبة 3D استخدم Three.js عبر ES module CDN، وعند طلب لعبة 2D استخدم Phaser 3 عبر CDN. إذا لم تكن المهمة لعبة فالتزم بتقنية المشروع المعتادة.'
     const targetHint = builderTargetRef.current === 'android'
-      ? '\n- المنصة المستهدفة: تطبيق جوال بعرض أقصى 430px متمركزًا، شريط تنقل سفلي ثابت بأقسام التطبيق، أهداف لمس كبيرة (44px+)، وتخطيط جوال أولًا.'
+      ? '\n- المنصة المستهدفة: مشروع Android أصلي بـ Kotlin وJetpack Compose — أنشئ ملفات مشروع Gradle كاملة (settings.gradle.kts وbuild.gradle.kts وأنشطة Compose في MainActivity.kt وAndroidManifest.xml وقيم res الأساسية)، ولا تُخرج HTML. المعاينة هنا تعرض ملفات المصدر فقط ولا تبني APK؛ بناء APK الحقيقي يتم عبر خدمة بناء منفصلة (CI/Android Studio بعد تصدير ZIP). اجعل الواجهات Compose حقيقية بحالة وحفظ محلي عبر DataStore أو ملفات داخلية، واشرح في نهاية الرد كيفية فتح المشروع في Android Studio وبناء APK.'
       : '\n- المنصة المستهدفة: ويب متجاوب كامل للهاتف واللوحي وسطح المكتب.'
     const p = planCtx.current.plan
     const research = planCtx.current.research

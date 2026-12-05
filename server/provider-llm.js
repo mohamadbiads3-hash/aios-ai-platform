@@ -41,8 +41,13 @@ export class ProviderError extends Error {
 
 function credentials(providerId, apiKey) {
   const provider = PROVIDERS[providerId]
-  const key = typeof apiKey === 'string' ? apiKey.trim() : ''
+  let key = typeof apiKey === 'string' ? apiKey.trim() : ''
   if (!provider) throw new ProviderError('المزوّد المحدد غير مدعوم.', 'PROVIDER_NOT_ALLOWED', 400)
+  // Server-side Gemini key (GEMINI_API_KEY env) is an alternative to a
+  // per-request user key: the secret never reaches the browser.
+  if (!key && providerId === 'gemini') {
+    key = String(process.env.GEMINI_API_KEY || '').trim()
+  }
   if (!key || key.length > MAX_KEY_LENGTH) throw new ProviderError('أدخل مفتاحاً صالحاً للمزوّد.', 'KEY_REQUIRED', 400)
   return { provider, key }
 }

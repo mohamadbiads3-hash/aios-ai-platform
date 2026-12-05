@@ -928,7 +928,10 @@ export function findCloudProvider(id) {
 export async function keyedCloudChat({ provider, model, system, messages, signal, onToken }) {
   const p = findCloudProvider(provider)
   const apiKey = readProviderKey(p.id)
-  if (!apiKey) throw new LocalError('أضف مفتاحك الشخصي في إعدادات النماذج أولاً.', 'KEY_REQUIRED')
+  // Gemini may be configured server-side via GEMINI_API_KEY env (never in
+  // the browser) — in that case an empty user key is allowed through and
+  // the server decides; other providers always require the user's key.
+  if (!apiKey && p.id !== 'gemini') throw new LocalError('أضف مفتاحك الشخصي في إعدادات النماذج أولاً.', 'KEY_REQUIRED')
   if (signal?.aborted) throw new LocalError('أُلغي الطلب', 'ABORTED')
   if (onToken) return completeWithProviderStream({ providerId: p.id, apiKey, model, system, messages, signal, onToken })
   return completeWithProvider({ providerId: p.id, apiKey, model, system, messages, signal })
