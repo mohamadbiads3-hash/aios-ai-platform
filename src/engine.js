@@ -479,8 +479,9 @@ export async function comfyPing(signal) {
  * مزوّد الصور الاحتياطي.
  */
 function comfyOptions(info, node, input) {
-  const arr = info?.[node]?.input?.required?.[input]
-  return Array.isArray(arr) ? arr : []
+  const spec = info?.[node]?.input?.required?.[input]
+  if (Array.isArray(spec) && Array.isArray(spec[0])) return spec[0]
+  return Array.isArray(spec) ? spec : []
 }
 
 /* يختار وركفلوي يناسب النماذج المثبتة فعليًا على جهاز المستخدم:
@@ -636,14 +637,14 @@ export async function pcInfo(signal) {
   }
 }
 
-export async function pcExec(command, signal, { cwd } = {}) {
+export async function pcExec(command, signal, { cwd, shell } = {}) {
   const { res } = await send(
     pcBase(),
     '/api/pc/exec',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ command, cwd: cwd || undefined }),
+      body: JSON.stringify({ command, cwd: cwd || undefined, shell: shell || undefined }),
       signal,
     },
     180000,
