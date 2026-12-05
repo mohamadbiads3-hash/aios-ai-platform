@@ -4,9 +4,20 @@ let cachedJwksUrl = ''
 let cachedJwks = null
 
 function authConfig() {
-  const jwksUrl = String(process.env.AUTH_JWKS_URL || '').trim()
-  const issuer = String(process.env.AUTH_ISSUER || '').trim()
-  const audience = String(process.env.AUTH_AUDIENCE || '').trim()
+  let jwksUrl = String(process.env.AUTH_JWKS_URL || '').trim()
+  let issuer = String(process.env.AUTH_ISSUER || '').trim()
+  let audience = String(process.env.AUTH_AUDIENCE || '').trim()
+
+  // Supabase derivation: when a Supabase project URL is configured, the
+  // standard Supabase JWT contract is derived automatically so deployments
+  // only need SUPABASE_URL + LLM_ALLOWED_SUBJECTS. Explicit AUTH_* values
+  // always win (for non-Supabase identity providers).
+  const supabaseUrl = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim().replace(/\/$/, '')
+  if (supabaseUrl) {
+    if (!jwksUrl) jwksUrl = `${supabaseUrl}/auth/v1/.well-known/jwks.json`
+    if (!issuer) issuer = `${supabaseUrl}/auth/v1`
+    if (!audience) audience = 'authenticated'
+  }
   const allowedSubjects = new Set(
     String(process.env.LLM_ALLOWED_SUBJECTS || '')
       .split(',')

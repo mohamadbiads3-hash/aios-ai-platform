@@ -1,9 +1,19 @@
 import express from 'express'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { existsSync } from 'node:fs'
 import { authenticateRequest } from './auth.js'
 import { completeChat, listAllowedModels } from './llm.js'
 import { completeWithUserKey, listUserKeyModels, ProviderError } from './provider-llm.js'
+import { supabaseConfig, verifySupabaseSession } from './supabase-auth.js'
+
+// Local development: pick up .env.server.local / .env.server / .env.local
+// when present. Values already set by the hosting platform always win.
+for (const envFile of ['.env.server.local', '.env.server', '.env.local']) {
+  try {
+    if (existsSync(envFile) && typeof process.loadEnvFile === 'function') process.loadEnvFile(envFile)
+  } catch { /* optional files */ }
+}
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const appRoot = path.resolve(here, '..')
@@ -98,6 +108,23 @@ function providerRateLimit(req, res, next) {
   next()
 }
 
+// Provider routes accept the caller's own provider API key per request.
+// When Supabase is configured on the server, a valid Supabase session is
+// required too (same rule as the Vercel handler); without Supabase config
+// the routes stay usable for keyless local development only.
+async function requireProviderSession(req, res, next) {
+  if (!supabaseConfig()) return next()
+  try {
+    req.providerUser = await verifySupabaseSession(req)
+    return next()
+  } catch (error) {
+    if (error instanceof ProviderError) {
+      return res.status(error.status).json({ error: { code: error.code, message: error.message } })
+    }
+    return res.status(502).json({ error: { code: 'AUTH_UNAVAILABLE', message: 'تعذّر التحقق من جلسة الدخول لدى Supabase.' } })
+  }
+}
+
 function sendSafeError(res, error) {
   const code = error?.code || 'MANUS_UPSTREAM_ERROR'
   if (code === 'MANUS_NOT_CONFIGURED') return res.status(503).json({ error: { code, message: 'لم يكتمل إعداد خدمة Manus أو قائمة النماذج في الخادم.' } })
@@ -143,7 +170,7 @@ function sendProviderError(res, error) {
 
 // User-supplied provider keys are accepted only in the request body, used for
 // this upstream call, and never stored or included in logs or error responses.
-app.post('/api/llm/provider/models', providerRateLimit, async (req, res) => {
+app.post('/api/llm/provider/models', requireProviderSession, providerRateLimit, async (req, res) => {
   try {
     const models = await listUserKeyModels({ provider: req.body?.provider, apiKey: req.body?.apiKey, origin: req.get('Origin') || '' })
     return res.json({ models })
@@ -152,7 +179,7 @@ app.post('/api/llm/provider/models', providerRateLimit, async (req, res) => {
   }
 })
 
-app.post('/api/llm/provider/chat', providerRateLimit, async (req, res) => {
+app.post('/api/llm/provider/chat', requireProviderSession, providerRateLimit, async (req, res) => {
   try {
     const result = await completeWithUserKey({
       provider: req.body?.provider,

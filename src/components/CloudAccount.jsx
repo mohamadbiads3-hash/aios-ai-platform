@@ -104,6 +104,25 @@ export default function CloudAccount() {
             <Icon name={importing ? 'Loader2' : 'UploadCloud'} size={13} className={importing ? 'animate-spin' : ''} /> استيراد بيانات هذا الجهاز
           </button>}
           <button type="button" onClick={signOut} className="inline-flex min-h-[38px] items-center gap-2 rounded-lg border border-white/[0.08] px-3 text-[10.5px] font-semibold text-slate-300 transition hover:bg-white/[0.05]"><Icon name="LogOut" size={13} /> تسجيل الخروج</button>
+          <div className="basis-full rounded-lg border border-white/[0.07] bg-black/20 p-2.5">
+            <p className="text-[9.5px] leading-5 text-slate-400">
+              معرّف المستخدم (<span dir="ltr" className="codeblock">sub</span>) — انسخه إلى <span dir="ltr" className="codeblock">LLM_ALLOWED_SUBJECTS</span> في بيئة خادم Manus للسماح لحسابك باستخدام النماذج السحابية:
+            </p>
+            <button
+              type="button"
+              title="نسخ معرّف المستخدم"
+              onClick={() => {
+                if (navigator.clipboard?.writeText) {
+                  navigator.clipboard.writeText(user.id).then(() => setMessage('تم نسخ معرّف المستخدم. الصقه في LLM_ALLOWED_SUBJECTS على الخادم ثم أعد تشغيله.')).catch(() => setError('تعذّر النسخ التلقائي — انسخ المعرّف يدويًا.'))
+                }
+              }}
+              className="group mt-1.5 flex w-full items-center gap-2 text-right codeblock text-[10.5px] text-indigo-200 bg-[#050810] border border-white/[0.07] rounded-lg px-2 py-1.5 hover:border-indigo-400/40 transition-colors"
+            >
+              <Icon name="Copy" size={10} className="shrink-0 text-slate-500 group-hover:text-indigo-300" />
+              <span dir="ltr" className="ltr flex-1 truncate text-left">{user.id}</span>
+              <span className="text-[9px] text-slate-500 shrink-0">نسخ sub</span>
+            </button>
+          </div>
         </div>
       ) : (
         <form onSubmit={submit} className="mt-4 grid gap-2 sm:grid-cols-2">

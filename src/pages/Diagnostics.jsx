@@ -6,6 +6,9 @@ import { diagnose, getEndpoints, appOrigin } from '../engine'
 import { saveTextFile } from '../fileExport'
 import QuickConnect from '../components/QuickConnect'
 import { BRIDGE_SCRIPT, BRIDGE_VERSION, BRIDGE_FILENAME, START_WINDOWS, START_UNIX, COMFY_SETUP, renderBridgeScript } from '../bridgeScript'
+import { supabaseConfigured } from '../lib/supabaseClient'
+import { auth } from '../lib/auth'
+import { readProviderKey } from '../lib/provider-key-store'
 
 const SERVICES = [
   {
@@ -22,7 +25,7 @@ const SERVICES = [
     title: 'ComfyUI — توليد الصور',
     icon: 'Image',
     port: '8188',
-    why: 'محرّك الصور المحلي بنموذج flux. عند غيابه يتحوّل التطبيق تلقائياً إلى Pollinations.',
+    why: 'محرّك الصور المحلي بنموذج flux. عند غيابه لا تُولّد صور ولا يُرسَل الوصف لأي خدمة خارجية.',
     fixTitle: 'شغّل ComfyUI مع رؤوس CORS',
     fixNote: 'بدون هذا الخيار يمنع المتصفح قراءة الصور من الخادم المحلي.',
   },
@@ -112,7 +115,7 @@ function StatusDot({ ok, pending }) {
 }
 
 export default function Diagnostics() {
-  const { settings, setSettings, pushToast, ollama, services, checkServices, refreshOllama, recordActivity } = useApp()
+  const { settings, setSettings, pushToast, ollama, services, checkServices, refreshOllama, recordActivity, user } = useApp()
   const navigate = useNavigate()
   const [results, setResults] = useState({})
   const [busy, setBusy] = useState({})
@@ -125,6 +128,52 @@ export default function Diagnostics() {
     bridgeHost: settings.bridgeHost || 'http://localhost:8090',
     relayServices: !!settings.relayServices,
   })
+
+  // ── فحص تفعيل السحابة والنماذج ──
+  const [cloudChecking, setCloudChecking] = useState(false)
+  const [cloudHealth, setCloudHealth] = useState(null) // true | false | null (لم يُفحص)
+  const [cloudManus, setCloudManus] = useState(null) // not-configured | auth-required | not-allowed | ready | unreachable
+  const [cloudModelsCount, setCloudModelsCount] = useState(0)
+
+  const probeCloud = useCallback(async () => {
+    setCloudChecking(true)
+    const base = String(import.meta.env.VITE_LLM_API_BASE || '').trim().replace(/\/$/, '')
+    let healthOk = false
+    try {
+      const h = await fetch(`${base}/healthz`, { cache: 'no-store' })
+      healthOk = h.ok && (h.headers.get('content-type') || '').includes('application/json')
+    } catch { healthOk = false }
+    setCloudHealth(healthOk)
+    if (!healthOk) {
+      setCloudManus('unreachable')
+      setCloudChecking(false)
+      return
+    }
+    try {
+      const token = auth.getToken()
+      const r = await fetch(`${base}/api/llm/models`, {
+        headers: { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        cache: 'no-store',
+      })
+      const data = await r.json().catch(() => ({}))
+      const code = data?.error?.code
+      if (r.ok) {
+        setCloudManus('ready')
+        setCloudModelsCount(Array.isArray(data.models) ? data.models.length : 0)
+      } else if (code === 'AUTH_NOT_CONFIGURED') setCloudManus('not-configured')
+      else if (code === 'USER_NOT_ALLOWED') setCloudManus('not-allowed')
+      else if (r.status === 401) setCloudManus('auth-required')
+      else setCloudManus('unreachable')
+    } catch {
+      setCloudManus('unreachable')
+    } finally {
+      setCloudChecking(false)
+    }
+  }, [])
+
+  useEffect(() => { probeCloud() }, [probeCloud, user?.id])
+
+  const hasProviderKey = ['openrouter', 'groq', 'gemini'].some((id) => Boolean(readProviderKey(id)))
 
   useEffect(() => {
     setForm({
@@ -274,6 +323,80 @@ export default function Diagnostics() {
             كل الخدمات دفعة واحدة ويجتاز قيود الشبكة الخاصة في Chrome). لا تسمح بـ CORS لجميع المواقع؛ استخدم منشأ هذا التطبيق أو الجسر.
           </p>
         </div>
+
+        {/* تفعيل السحابة والنماذج */}
+        <section className="rounded-2xl glass p-3.5 mb-3" aria-labelledby="cloud-activation-title">
+          <div className="flex items-center gap-2 mb-1">
+            <Icon name="Cloud" size={13} className="text-cyan-300" />
+            <h2 id="cloud-activation-title" className="text-[11.5px] font-bold text-slate-100">تفعيل السحابة والنماذج</h2>
+            <button type="button" onClick={probeCloud} disabled={cloudChecking} className="ms-auto inline-flex items-center gap-1 text-[10px] text-cyan-300 hover:text-cyan-200 disabled:opacity-60">
+              <Icon name="RefreshCw" size={11} className={cloudChecking ? 'animate-spin' : ''} /> إعادة الفحص
+            </button>
+          </div>
+          <p className="text-[10px] text-slate-500 leading-relaxed mb-2.5">
+            مساران للسحابة: نماذج Manus عبر بوابة الخادم (تتطلب جلسة Supabase + قائمة مسموحين)، أو مزوّد بمفتاحك أنت
+            (OpenRouter/Groq/Gemini — يُحفظ في ذاكرة الصفحة فقط ويُرسل للخادم لكل طلب دون تخزين). القائمة أدناه تُظهر ما ينقصك الآن بالضبط.
+          </p>
+          <div className="space-y-1.5">
+            {[
+              {
+                ok: supabaseConfigured,
+                title: 'Supabase مُعدّ في الواجهة',
+                hint: supabaseConfigured ? 'الحسابات والمزامنة السحابية مفعّلة.' : 'أضف VITE_SUPABASE_URL وVITE_SUPABASE_PUBLISHABLE_KEY إلى .env.local (محليًا) أو متغيرات Vercel ثم أعد البناء/التشغيل — انظر SUPABASE-SETUP.md.',
+              },
+              {
+                ok: Boolean(user?.id),
+                title: 'تسجيل الدخول',
+                hint: user?.id ? `مسجل بحساب ${user.email || ''}.` : 'سجّل الدخول من «الإعدادات ← الحساب والتخزين السحابي» — بدونه تبقى البيانات على هذا الجهاز فقط.',
+              },
+              {
+                ok: cloudHealth === true,
+                pending: cloudChecking || cloudHealth === null,
+                title: 'خادم النماذج متصل (Express أو وظائف Vercel)',
+                hint: cloudHealth === true ? 'نقطة الصحة /healthz ترد بشكل سليم.' : 'محليًا شغّل npm run dev:full (واجهة + خادم على 8787)، وعلى Vercel تأكد من نشر مجلد api/ مع متغيرات Supabase.',
+              },
+              {
+                ok: cloudManus === 'ready' || cloudManus === 'auth-required' || cloudManus === 'not-allowed',
+                pending: cloudChecking,
+                title: 'مصادقة Manus مُعدّة على الخادم',
+                hint: cloudManus === 'ready'
+                  ? `بوابة Manus جاهزة${cloudModelsCount ? ` — ${cloudModelsCount} نموذج متاح` : ''}.`
+                  : cloudManus === 'not-allowed'
+                    ? 'الخادم جاهز لكن حسابك ليس في قائمة المسموحين — انسخ معرّفك (sub) من بطاقة الحساب وأضفه إلى LLM_ALLOWED_SUBJECTS في بيئة الخادم.'
+                    : cloudManus === 'auth-required'
+                      ? 'عقد JWT السحابي مُعدّ على الخادم؛ سجّل الدخول للتحقق من صلاحية حسابك.'
+                      : 'اضبط SUPABASE_URL وLLM_ALLOWED_SUBJECTS في بيئة الخادم (العقد يُشتق تلقائيًا من Supabase) إضافة إلى بيانات بوابة Forge إن توفرت.',
+              },
+              {
+                ok: cloudManus === 'ready',
+                pending: cloudChecking || cloudManus === 'auth-required' || cloudManus === 'unreachable' || cloudManus === null,
+                title: 'حسابك مسموح له بنماذج Manus',
+                hint: cloudManus === 'ready' ? 'يمكنك اختيار «المحرك السحابي» في المحادثة الآن.' : 'يُتحقق منه تلقائيًا بعد تسجيل الدخول واتصال الخادم.',
+              },
+              {
+                ok: hasProviderKey,
+                title: 'مفتاح مزوّد (OpenRouter / Groq / Gemini)',
+                hint: hasProviderKey ? 'يوجد مفتاح في ذاكرة الصفحة — مسار المفاتيح جاهز متى سجّلت الدخول واتصل الخادم.' : 'الصق مفتاح أي مزوّد من الإعدادات لاستخدام نماذجه السحابية بمفتاحك (لا يُخزّن ولا يُسجّل على الخادم).',
+              },
+            ].map((item) => (
+              <div key={item.title} className="flex items-start gap-2 rounded-xl border border-white/[0.06] bg-black/20 px-2.5 py-2">
+                <span className="mt-1 shrink-0"><StatusDot ok={item.ok} pending={item.pending} /></span>
+                <span className="min-w-0">
+                  <span className="block text-[11px] font-semibold text-slate-200">{item.title}</span>
+                  <span className="block text-[9.5px] leading-relaxed text-slate-500 mt-0.5">{item.hint}</span>
+                </span>
+              </div>
+            ))}
+          </div>
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
+            <button type="button" onClick={() => navigate('/settings')} className="inline-flex items-center gap-1 rounded-lg border border-cyan-300/20 bg-cyan-400/[0.07] px-2.5 py-1.5 text-[10px] font-semibold text-cyan-200 hover:bg-cyan-400/[0.12]">
+              <Icon name="Cloud" size={11} /> الحساب ومفاتيح المزوّدين
+            </button>
+            <button type="button" onClick={() => navigate('/chat')} className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-[10px] font-semibold text-slate-300 hover:bg-white/[0.08]">
+              <Icon name="MessageSquare" size={11} /> تجربة المحادثة
+            </button>
+          </div>
+        </section>
 
         {/* العناوين */}
         <div className="rounded-2xl glass p-3.5 mb-3">

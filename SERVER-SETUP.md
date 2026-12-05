@@ -19,6 +19,7 @@
 - `BUILT_IN_FORGE_API_URL` و`BUILT_IN_FORGE_API_KEY`: بيانات اعتماد الخادم التي توفرها بيئة Manus WebDev المدعومة. قد لا تتوفر على استضافة خارج Manus؛ لا تضعها في المتصفح.
 - `AUTH_JWKS_URL` و`AUTH_ISSUER` و`AUTH_AUDIENCE`: قيم التحقق من JWT لدى موفر هوية موثوق.
 - `LLM_ALLOWED_SUBJECTS`: معرّفات `sub` المسموح لها، مفصولة بفواصل. لا تستخدم البريد الإلكتروني أو قيمة يرسلها المتصفح بديلاً عن هوية JWT الموقعة.
+- **عقد Supabase الافتراضي (مشتق تلقائيًا):** عند ضبط `SUPABASE_URL` (و`SUPABASE_PUBLISHABLE_KEY`) يشتق الخادم قيم JWT القياسية لمشروع Supabase نفسه — ‏`AUTH_JWKS_URL=<SUPABASE_URL>/auth/v1/.well-known/jwks.json` و`AUTH_ISSUER=<SUPABASE_URL>/auth/v1` و`AUTH_AUDIENCE=authenticated` — فلا يلزم ضبط `AUTH_*` يدويًا إلا لمزوّد هوية غير Supabase. معرّف `sub` الخاص بك يظهر في بطاقة «الحساب والتخزين السحابي» داخل التطبيق بعد تسجيل الدخول، انسخه إلى `LLM_ALLOWED_SUBJECTS`. ومسارات المزوّدين (`/api/llm/provider/*`) في خادم Express تتطلب جلسة Supabase صالحة متى كان Supabase مُعدًّا على الخادم، تمامًا كوظائف Vercel.
 - `APP_ORIGINS`: الأصول الدقيقة للواجهة، مفصولة بفواصل ومن دون wildcard.
 - `LLM_USER_MINUTE_LIMIT` و`LLM_USER_DAILY_LIMIT` و`LLM_IP_MINUTE_LIMIT`: حدود دفاعية داخل عملية Node الواحدة. يلزم مخزن حصص مشترك عند تشغيل أكثر من نسخة خادم.
 - `MANUS_MAX_OUTPUT_TOKENS`: سقف الخرج لكل طلب، محدود في الكود بحد أعلى 2048 رمزاً.
