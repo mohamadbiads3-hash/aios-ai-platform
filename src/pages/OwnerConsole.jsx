@@ -3,23 +3,44 @@ import Icon from '../components/Icon'
 import Markdown from '../components/Markdown'
 import { useApp } from '../hooks/useAppState'
 import { ollamaChat, cloudChat, keyedCloudChat } from '../engine'
-import { webResearch, wikiLookup, weatherLookup, currencyLookup, timeLookup, wantsTimeInfo, wantsCurrencyInfo, cleanQuery } from '../weblive'
+import { webResearch, wikiLookup, weatherLookup, currencyLookup, timeLookup, newsLookup, wantsNewsInfo, wantsTimeInfo, wantsCurrencyInfo, cleanQuery } from '../weblive'
 import { db } from '../lib/db'
 import { saveTextFile } from '../fileExport'
 
 const OWNER_EMAIL = 'mohamadbiadsy1@gmail.com'
 const PRESET_QUESTIONS = [
+  'كم الساعة في لندن؟',
   'ما الطقس اليوم في القدس؟',
   'ما سعر الدولار اليوم مقابل الشيكل؟',
-  'كم الساعة في لندن؟',
   'من هو ابن سينا؟',
-  'ما عاصمة أستراليا ولماذا سُميت كانبرا بهذا الاسم؟',
+  'ما عاصمة أستراليا؟',
+  'كم عدد سكان اليابان؟',
   'ما أحدث إصدار من نظام أندرويد؟',
+  'ما سبب ارتفاع سعر الذهب اليوم؟',
+  'قارن بين التمثيل الضوئي والتنفس الخلوي',
+  'ما العلاقة بين سعر الفائدة والتضخم ولماذا ترفع البنوك المركزية أسعار الفائدة عند التضخم المرتفع؟',
 ]
 
-async function semanticScholar(query) {
+async function academicLookup(query) {
+  // OpenAlex أولاً (بلا مفتاح ويعمل من المتصفح)، وSemantic Scholar احتياطًا عند توفر حصته.
+  try {
+    const res = await fetch(`https://api.openalex.org/works?search=${encodeURIComponent(query)}&per-page=5&select=title,publication_year,doi`)
+    if (res.ok) {
+      const data = await res.json()
+      const works = Array.isArray(data?.results) ? data.results : []
+      const usable = works.filter((w) => w?.title)
+      if (usable.length) {
+        return {
+          kind: 'academic',
+          title: query,
+          notes: usable.map((w) => `- ${w.title}${w.publication_year ? ` (${w.publication_year})` : ''}`).join('\n'),
+          sources: usable.map((w) => ({ title: w.title, url: w.doi ? `https://doi.org/${String(w.doi).replace(/^https?:\/\/doi\.org\//, '')}` : 'https://openalex.org/', host: w.doi ? 'doi.org' : 'openalex.org' })),
+        }
+      }
+    }
+  } catch { /* تابع للاحتياط */ }
   const res = await fetch(`https://api.semanticscholar.org/graph/v1/paper/search?query=${encodeURIComponent(query)}&limit=5&fields=title,abstract,year,url`)
-  if (!res.ok) throw new Error(`Semantic Scholar ${res.status}`)
+  if (!res.ok) throw new Error(`Academic ${res.status}`)
   const data = await res.json()
   const papers = Array.isArray(data?.data) ? data.data : []
   if (!papers.length) return null
@@ -134,12 +155,13 @@ export default function OwnerConsole() {
     if (wantsTimeInfo(text)) add('الوقت', () => timeLookup(text))
     if (wantsCurrencyInfo(text)) add('العملات', () => currencyLookup(text))
     if (/طقس|الجو|حراره|حرارة|مطر|رياح|weather/i.test(text)) add('الطقس', () => weatherLookup(text))
+    if (wantsNewsInfo(text)) add('أخبار حديثة', () => newsLookup(text))
     add('بحث ويب عام', () => webResearch(clean))
     if (!hasDirect) {
       add('ويكيبيديا عربية', () => wikiLookup(clean, 'ar'))
       add('ويكيبيديا إنجليزية', () => wikiLookup(clean, 'en'))
     }
-    add('أكاديمي', () => semanticScholar(clean))
+    add('أكاديمي', () => academicLookup(clean))
     const settled = await Promise.all(tasks.map(async ([label, fn]) => {
       try { return { label, ok: true, value: await fn() } } catch (e) { return { label, ok: false, error: e?.message || String(e) } }
     }))
@@ -234,7 +256,7 @@ export default function OwnerConsole() {
 
         <section className="mt-5 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4" aria-label="محرك بحث الويب">
           <h2 className="flex items-center gap-1.5 text-[14px] font-extrabold text-white"><Icon name="Search" size={15} className="text-emerald-300" /> محرك بحث الويب — يجلب ويحلل</h2>
-          <p className="mt-1 text-[11.5px] leading-relaxed text-slate-400">يبحث بالتوازي في: الوقت والعملات والطقس (حسب نوع السؤال) + بحث ويب عام + ويكيبيديا عربية وإنجليزية + أبحاث أكاديمية، ثم يجيب النموذج النشط معتمدًا على النتائج مع ترقيم المصادر.</p>
+          <p className="mt-1 text-[11.5px] leading-relaxed text-slate-400">يبحث بالتوازي في: الوقت والعملات والطقس (حسب نوع السؤال) + أخبار حديثة + بحث ويب عام + ويكيبيديا عربية وإنجليزية + أبحاث أكاديمية، ثم يجيب النموذج النشط معتمدًا على النتائج مع ترقيم المصادر.</p>
           <div className="mt-3 flex flex-wrap gap-1.5">
             <input
               value={query}
@@ -348,7 +370,7 @@ export default function OwnerConsole() {
               <p className="font-bold text-slate-100">ما الذي يخرج من جهازك وإلى أين؟</p>
               <ul className="mt-1 list-disc space-y-1 ps-5">
                 <li><b>Ollama/ComfyUI/الجسر:</b> محلي على جهازك فقط — لا يغادر.</li>
-                <li><b>بحث الويب:</b> نص سؤالك فقط إلى DuckDuckGo وويكيبيديا وOpen-Meteo وFrankfurter وJina.</li>
+                <li><b>بحث الويب:</b> نص سؤالك فقط إلى DuckDuckGo وويكيبيديا وOpen-Meteo وFrankfurter وJina، والأخبار عبر وكيل خادم التطبيق (/api/news) إلى Google News RSS.</li>
                 <li><b>Pollinations/Groq/OpenRouter/Gemini:</b> محتوى المحادثة عبر خادم التطبيق إلى المزود المختار فقط.</li>
                 <li><b>Supabase:</b> بيانات حسابك المحفوظة (محادثات/مشاريع/تعليم) لحسابك أنت فقط.</li>
               </ul>

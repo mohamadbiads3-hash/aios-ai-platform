@@ -1,6 +1,7 @@
 import { test, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { cleanQuery, currencyLookup, fetchUrlText, placeCandidates, timeLookup, wantsCurrencyInfo, wantsTimeInfo, webResearch } from '../src/weblive.js'
+import { cleanQuery, currencyLookup, fetchUrlText, newsLookup, placeCandidates, timeLookup, wantsCurrencyInfo, wantsNewsInfo, wantsTimeInfo, webResearch, wikiLookup } from '../src/weblive.js'
+import { parseNewsRss } from '../server/news.js'
 
 const originalFetch = globalThis.fetch
 
@@ -105,6 +106,80 @@ test('webResearch returns DuckDuckGo instant answers for general queries', async
   assert.equal(result.kind, 'web')
   assert.match(result.notes, /Fetch API provides/)
   assert.equal(result.sources[0].host, 'developer.mozilla.org')
+})
+
+test('wantsCurrencyInfo ignores بين/ين and interest-rate/gold news phrasing', () => {
+  assert.equal(wantsCurrencyInfo('ما العلاقة بين سعر الفائدة والتضخم ولماذا ترفع البنوك المركزية أسعار الفائدة عند التضخم المرتفع؟'), false)
+  assert.equal(wantsCurrencyInfo('ما سبب ارتفاع سعر الذهب اليوم؟'), false)
+  assert.equal(wantsCurrencyInfo('ما سعر الين الياباني مقابل الدولار؟'), true)
+  assert.equal(wantsCurrencyInfo('قارن بين الدولار واليورو'), false)
+})
+
+test('wantsNewsInfo detects latest-release and today-price questions', () => {
+  assert.equal(wantsNewsInfo('ما أحدث إصدار من نظام أندرويد؟'), true)
+  assert.equal(wantsNewsInfo('ما سبب ارتفاع سعر الذهب اليوم؟'), true)
+  assert.equal(wantsNewsInfo('من هو ابن سينا؟'), false)
+  assert.equal(wantsNewsInfo('قارن بين التمثيل الضوئي والتنفس الخلوي'), false)
+})
+
+test('wikiLookup rejects irrelevant titles (no more Windows for Android queries)', async () => {
+  globalThis.fetch = async (url) => {
+    const u = String(url)
+    if (u.includes('list=search')) {
+      return fakeResponse(JSON.stringify({ query: { search: [{ title: 'مايكروسوفت ويندوز' }] } }))
+    }
+    return fakeResponse(JSON.stringify({ query: { pages: { 1: { title: 'مايكروسوفت ويندوز', extract: 'نظام تشغيل من إنتاج مايكروسوفت صدر عام 1985.' } } } }))
+  }
+  const result = await wikiLookup('ما أحدث إصدار من نظام أندرويد؟', 'ar')
+  assert.equal(result, null)
+})
+
+test('wikiLookup picks the capital sentence from the extract', async () => {
+  globalThis.fetch = async (url) => {
+    const u = String(url)
+    if (u.includes('list=search')) {
+      return fakeResponse(JSON.stringify({ query: { search: [{ title: 'أستراليا' }] } }))
+    }
+    return fakeResponse(JSON.stringify({
+      query: {
+        pages: {
+          1: {
+            title: 'أستراليا',
+            extract: 'أستراليا دولة ذات سيادة تضم البر الرئيسي للقارة الأسترالية. تقع أستراليا في نصف الكرة الجنوبي بين المحيطين الهندي والهادئ. عاصمة أستراليا هي كانبرا، وهي مدينة مخططة بُنيت خصيصًا لتكون العاصمة.',
+          },
+        },
+      },
+    }))
+  }
+  const result = await wikiLookup('ما عاصمة أستراليا؟', 'ar')
+  assert.equal(result.kind, 'encyclopedia')
+  assert.match(result.notes, /كانبرا/)
+})
+
+test('newsLookup reads items from the /api/news server proxy', async () => {
+  globalThis.fetch = async (url) => {
+    assert.match(String(url), /\/api\/news\?q=/)
+    return fakeResponse(JSON.stringify({
+      items: [
+        { title: 'غوغل تبدأ اختبار أندرويد 18', link: 'https://news.google.com/rss/articles/x', pubDate: 'Sat, 05 Dec 2026 10:00:00 GMT', source: 'العين الإخبارية' },
+      ],
+    }))
+  }
+  const result = await newsLookup('ما أحدث إصدار من نظام أندرويد؟')
+  assert.equal(result.kind, 'news')
+  assert.match(result.notes, /أندرويد 18/)
+  assert.equal(result.sources[0].host, 'news.google.com')
+})
+
+test('parseNewsRss extracts real items and skips the channel title', () => {
+  const xml = `<rss><channel><title>أخبار Google</title>
+    <item><title>ارتفاع الذهب لليوم الثاني - اليوم السابع</title><link>https://news.google.com/rss/articles/abc</link><pubDate>Sat, 05 Dec 2026 09:00:00 GMT</pubDate><source url="https://example.com">اليوم السابع</source></item>
+    <item><title><![CDATA[أسعار الذهب اليوم]]></title><link>https://news.google.com/rss/articles/def</link><pubDate>Sat, 05 Dec 2026 08:00:00 GMT</pubDate></item>
+  </channel></rss>`
+  const items = parseNewsRss(xml)
+  assert.equal(items.length, 2)
+  assert.match(items[0].title, /ارتفاع الذهب/)
+  assert.equal(items[1].title, 'أسعار الذهب اليوم')
 })
 
 test('webResearch returns null when every source is empty', async () => {

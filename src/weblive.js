@@ -199,17 +199,84 @@ export async function timeLookup(query) {
   }
 }
 
-/** ملخصات ويكيبيديا — مصادر نصية حقيقية. */
+/** ملخصات ويكيبيديا — مصادر نصية حقيقية، مع حارس صلة مُسجَّل بالنقاط على العنوان. */
 export async function wikiLookup(query, lang = 'ar') {
   const api = `https://${lang}.wikipedia.org/w/api.php`
-  const search = await http.getJSON(
-    `${api}?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=3&srprop=snippet&format=json&origin=*`,
-  )
-  const hits = search?.query?.search || []
-  if (!hits.length) return null
-  const titles = hits.map((h) => h.title).slice(0, 3).join('|')
-  const body = await http.getJSON(
-    `${api}?action=query&prop=extracts&exintro=1&explaintext=1&exlimit=3&titles=${encodeURIComponent(titles)}&format=json&origin=*`,
+  const keywords = keywordTokens(query)
+  if (!keywords.length) return null
+  const qNorm = normAr(query)
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+  const wikiHeaders = { 'User-Agent': 'AIOS-WebSearch/1.0 (educational assistant; contact: mohamadbiadsy1@gmail.com)', 'Api-User-Agent': 'AIOS-WebSearch/1.0' }
+  const getJSONRetry = async (url) => {
+    let lastErr
+    // تقييد مؤقت من ويكيبيديا (429) أو خطأ عابر: حتى 4 محاولات بتراجع زمني متصاعد.
+    // وكيل وصفي ثابت يقلل التقييد المفروض على وكلاء Node الافتراضيين (يُتجاهل في المتصفح بأمان).
+    for (const delay of [0, 1200, 3000, 6000]) {
+      if (delay) await sleep(delay)
+      try {
+        return await http.getJSON(url, { headers: wikiHeaders })
+      } catch (err) {
+        lastErr = err
+        if (err?.code === 'HOST_NOT_APPROVED' || err?.code === 'SECRET_MISSING' || err?.code === 'QUOTA_EXCEEDED') throw err
+      }
+    }
+    throw lastErr
+  }
+  const scored = [] // { title, score, order }
+  const seenTitles = new Set()
+  let orderCounter = 0
+  const collect = (hits) => {
+    for (const h of hits || []) {
+      if (!h?.title || seenTitles.has(normAr(h.title))) continue
+      const { score, matched } = titleMatchInfo(h.title, keywords)
+      if (!score) continue
+      // سؤال طويل + مطابقة كلمة عامة واحدة («العلاقه» ← مسلسل) لا تكفي
+      if (score < 2 && keywords.length > 4 && matched.every((m) => GENERIC_TOKENS.has(m))) continue
+      seenTitles.add(normAr(h.title))
+      scored.push({ title: h.title, score, order: orderCounter++ })
+    }
+  }
+  const searchTerm = async (term, limit) => {
+    if (!term) return
+    try {
+      const data = await getJSONRetry(
+        `${api}?action=query&list=search&srsearch=${encodeURIComponent(term)}&srlimit=${limit}&srprop=snippet&format=json&origin=*`,
+      )
+      collect(data?.query?.search || [])
+    } catch { /* عبارة بحث فاشلة لا تُسقط الباقي */ }
+  }
+  const topScore = () => scored.reduce((m, s) => Math.max(m, s.score), 0)
+  // 1) العبارة الكاملة، 2) ثنائيات متجاورة («سعر الفائدة»)، 3) أجزاء مركّبة، 4) كلمات مفردة
+  await searchTerm(keywordQuery(query) || query, 5)
+  if (topScore() < 2) {
+    const pairs = []
+    for (let i = 0; i + 1 < keywords.length; i++) pairs.push(`${keywords[i]} ${keywords[i + 1]}`)
+    for (const pair of [...new Set(pairs)].slice(0, 7)) {
+      await searchTerm(pair, 3)
+      if (scored.length >= 3 && topScore() >= 2) break
+      await sleep(300)
+    }
+  }
+  if (scored.length < 2) {
+    for (const sub of splitCompound(query)) {
+      const st = keywordQuery(sub)
+      if (st && st !== keywordQuery(query)) await searchTerm(st, 3)
+      if (scored.length >= 3) break
+    }
+  }
+  if (!scored.length && keywords.length > 1) {
+    for (const kw of keywords.slice(0, 3)) {
+      await searchTerm(kw, 3)
+      if (scored.length) break
+    }
+    if (!scored.length) await searchTerm(keywords[keywords.length - 1], 3)
+  }
+  if (!scored.length) return null
+  scored.sort((a, b) => (b.score - a.score) || (a.order - b.order))
+  const chosenTitles = scored.slice(0, 3).map((s) => s.title)
+  const titlesParam = chosenTitles.join('|')
+  const body = await getJSONRetry(
+    `${api}?action=query&prop=extracts&exintro=1&explaintext=1&exlimit=3&titles=${encodeURIComponent(titlesParam)}&format=json&origin=*`,
   )
   const pages = Object.values(body?.query?.pages || {})
   const lines = []
@@ -217,8 +284,7 @@ export async function wikiLookup(query, lang = 'ar') {
   for (const p of pages) {
     const extract = String(p.extract || '').trim()
     if (!extract) continue
-    const first = extract.split(/\n\n/)[0].slice(0, 420)
-    lines.push(`- [${p.title}] ${first}`)
+    lines.push(`- [${p.title}] ${relevantSentences(extract, keywords, qNorm)}`)
     sources.push({
       title: `ويكيبيديا: ${p.title}`,
       url: `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(String(p.title).replace(/ /g, '_'))}`,
@@ -303,7 +369,7 @@ export async function ddgLookup(query, { signal } = {}) {
   const q = String(query || '').trim()
   if (!q) return null
   try {
-    const data = await http.getJSON(`https://api.duckduckgo.com/?q=${encodeURIComponent(q)}&format=json&no_html=1&skip_disambig=1`, { signal, timeoutMs: 20000 })
+    const data = await http.getJSON(`https://api.duckduckgo.com/?q=${encodeURIComponent(q)}&format=json&no_html=1&skip_disambig=1`, { signal, timeoutMs: 9000 })
     const lines = []
     const sources = []
     const push = (text, url) => {
@@ -331,11 +397,80 @@ export async function ddgLookup(query, { signal } = {}) {
   }
 }
 
+const SEARCH_STOPWORDS = new Set(['ما', 'هو', 'هي', 'هل', 'كيف', 'كم', 'عدد', 'في', 'من', 'إلى', 'الي', 'على', 'عن', 'أن', 'إن', 'لماذا', 'قارن', 'بين', 'مع', 'كان', 'يكون', 'تكون', 'تم', 'يتم', 'هذا', 'هذه', 'ذلك', 'التي', 'الذي', 'أو', 'ثم', 'بعد', 'قبل', 'حول', 'عند', 'لدى', 'غير', 'كل', 'أي', 'اي', 'what', 'is', 'the', 'how', 'many', 'who', 'when', 'why', 'does', 'did', 'are', 'was', 'were', 'and', 'for', 'with', 'between', 'compare', 'of', 'in', 'on', 'a', 'an'])
+
+/** كلمات البحث الجوهرية من السؤال (بلا أدوات وحروف جر) — لرفع صلة ويكيبيديا والبحث العام. */
+export function keywordTokens(text) {
+  return [...new Set(normAr(text).replace(/[?؟!.,:؛"«»()]/g, ' ').split(/\s+/).filter((w) => w.length >= 3 && !SEARCH_STOPWORDS.has(w)))]
+}
+
+export function keywordQuery(text) {
+  return keywordTokens(text).join(' ')
+}
+
+/** يجرّد أداة التعريف Δ من الكلمة للمطابقة («التمثيل» ≈ «تمثيل»). */
+function stripArticle(w) {
+  return String(w || '').replace(/^(وال|فال|بال|كال|لـ|ال)/, '') || String(w || '')
+}
+
+const GENERIC_TOKENS = new Set(['العلاقه', 'علاقه', 'سعر', 'اسعار', 'عدد', 'سبب', 'اسباب', 'تعريف', 'اهميه', 'انواع', 'خصائص', 'تاريخ', 'معلومات', 'بحث', 'مقال', 'الفرق', 'مقارنه'])
+
+function titleMatchInfo(title, keywords) {
+  const nt = normAr(title)
+  const titleWords = nt.split(/\s+/).map(stripArticle).filter(Boolean)
+  const titleStripped = titleWords.join(' ')
+  const matched = []
+  for (const k of keywords || []) {
+    const sk = stripArticle(k)
+    if (sk.length < 3) continue
+    if (titleStripped.includes(sk) || titleWords.some((tw) => tw.length >= 3 && (sk.startsWith(tw) || tw.startsWith(sk)) && Math.min(sk.length, tw.length) >= 4)) matched.push(sk)
+  }
+  return { score: matched.length, matched }
+}
+
+function titleMatches(title, keywords) {
+  return titleMatchInfo(title, keywords).score > 0
+}
+
+function relevantSentences(text, keywords, queryNorm = '') {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim()
+  const sentences = clean.split(/(?<=[.!؟?])\s+/).map((s) => s.trim()).filter((s) => s.length > 15)
+  if (!sentences.length) return clean.slice(0, 420)
+  const q = String(queryNorm || '')
+  const scored = sentences.map((s, idx) => {
+    const ns = normAr(s)
+    let score = 0
+    const nsStripped = ns.replace(/(^|\s)(وال|فال|بال|كال|ال)/g, '$1')
+    for (const k of keywords || []) { if (ns.includes(k) || (stripArticle(k).length >= 3 && nsStripped.includes(stripArticle(k)))) score += 2 }
+    // قصد السؤال يقود اختيار الجملة الحاسمة (عاصمة/سكان/إصدار…)
+    if (/عاصم/.test(q) && /عاصم/.test(ns)) score += 6
+    if (/(سكان|سكاني)/.test(q) && /(نسمة|سكان|مليون|الف )/ .test(ns)) score += 6
+    if (/(احدث|اخر).*(اصدار|نسخه)/.test(q) && /(اصدار|نسخه|version)/.test(ns)) score += 5
+    if (/متى تاسس|تاسيس|تأسس/.test(q) && /(تاسس|اسس|انشئ|عام \d)/.test(ns)) score += 5
+    if (/عاصم|سكان|نسمة|تأسس|ولد|اشتهر|يقع|تقع|عدد/.test(ns)) score += 1
+    return { s, score, idx }
+  }).sort((a, b) => (b.score - a.score) || (a.idx - b.idx))
+  const chosen = scored.filter((x) => x.score > 0).slice(0, 2)
+  const picked = (chosen.length ? chosen : [{ s: sentences[0], idx: 0 }]).sort((a, b) => a.idx - b.idx).map((x) => x.s).join(' ')
+  return picked.slice(0, 560)
+}
+
+/** يفكّك سؤالًا مركّبًا («قارن بين X وY»، «ما عاصمة X ولماذا…») إلى عبارات بحث فرعية. */
+function splitCompound(query) {
+  const out = []
+  const s = String(query || '')
+  for (const part of s.split(/\s+بين\s+|\s+و\s+|\s+وال(?=[\u0600-\u06FF])|،|؛|,|\s+ولماذا\s+/)) {
+    const t = part.trim().replace(/[?؟]+$/, '')
+    if (t && keywordQuery(t)) out.push(t)
+  }
+  return [...new Set(out)].slice(0, 3)
+}
+
 /** ينظّف صياغة السؤال إلى كلمات بحث (يحذف «ابحث لي عن»، «ما هو»…) لتحسين صلة النتائج. */
 export function cleanQuery(text) {
   let s = normAr(text).replace(/[?؟!.,:؛"«»()]/g, ' ').replace(/\s+/g, ' ').trim()
   s = s.replace(/\s+(في الويب|في الانترنت|علي الويب|عبر الانترنت)\b/g, ' ')
-  const prefixes = ['ابحث لي عن', 'ابحث في الويب عن', 'ابحث في الانترنت عن', 'ابحث عن', 'ابحث لي', 'ابحث', 'بحث عن', 'بحث في الويب', 'اخبرني عن', 'أخبرني عن', 'ما هو', 'ما هي', 'من هو', 'من هي', 'ما', 'هل', 'عن']
+  const prefixes = ['ابحث لي عن', 'ابحث في الويب عن', 'ابحث في الانترنت عن', 'ابحث عن', 'ابحث لي', 'ابحث', 'بحث عن', 'بحث في الويب', 'اخبرني عن', 'أخبرني عن', 'قارن بين', 'قارن', 'اشرح لي', 'اشرح', 'عرف', 'عرّف', 'ما سبب', 'ما أسباب', 'أسباب', 'سبب', 'ما هو', 'ما هي', 'من هو', 'من هي', 'كم', 'ما', 'هل', 'عن']
   let changed = true
   while (changed && s) {
     changed = false
@@ -350,15 +485,38 @@ export function cleanQuery(text) {
 
 const CURRENCY_WORDS = [
   ['جنيه مصري', 'EGP'], ['جنيه استرليني', 'GBP'], ['دولار امريكي', 'USD'], ['ريال سعودي', 'SAR'],
-  ['درهم اماراتي', 'AED'], ['دينار كويتي', 'KWD'], ['شيكل', 'ILS'], ['شيقل', 'ILS'],
+  ['درهم اماراتي', 'AED'], ['دينار كويتي', 'KWD'], ['شيكل', 'ILS'], ['شيقل', 'ILS'], ['ين ياباني', 'JPY'],
   ['دولار', 'USD'], ['يورو', 'EUR'], ['جنيه', 'EGP'], ['استرليني', 'GBP'], ['ريال', 'SAR'],
-  ['درهم', 'AED'], ['دينار', 'KWD'], ['ليره', 'TRY'], ['ين', 'JPY'], ['يوان', 'CNY'], ['فرنك', 'CHF'], ['كرونه', 'SEK'], ['روبل', 'RUB'],
+  ['درهم', 'AED'], ['دينار', 'KWD'], ['ليره', 'TRY'], ['يوان', 'CNY'], ['فرنك', 'CHF'], ['كرونه', 'SEK'], ['روبل', 'RUB'],
 ]
+
+function escapeRegExp(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/** مطابقة كلمة عملة كاملة (لا جزءًا من كلمة مثل «بين» ← «ين») مع قبول «ال» ملتصقة («الدولار»). */
+function currencyWordMatchAt(qNorm, word) {
+  const tokens = normAr(word).split(/\s+/).filter(Boolean).map(escapeRegExp)
+  if (!tokens.length) return -1
+  // «ال» ملتصقة مقبولة قبل كل كلمة («الين الياباني» ← «ين ياباني»)
+  const phrase = tokens.join('\\s+(?:وال|فال|بال|كال|ال)?')
+  const re = new RegExp(`(^|[^\\u0600-\\u06FFa-z0-9])(?:وال|فال|بال|كال|ال)?${phrase}(?![\\u0600-\\u06FFa-z0-9])`)
+  const m = re.exec(qNorm)
+  return m ? m.index + m[1].length : -1
+}
+
+function hasCurrencyWord(text) {
+  const q = normAr(text)
+  return CURRENCY_WORDS.some(([w]) => currencyWordMatchAt(q, w) >= 0) || /\b(usd|eur|gbp|egp|ils|sar|aed|jod|kwd|jpy|cny)\b/i.test(String(text || ''))
+}
 
 export function wantsCurrencyInfo(text) {
   const q = normAr(text)
-  const hasWord = CURRENCY_WORDS.some(([w]) => q.includes(normAr(w))) || /\b(usd|eur|gbp|egp|ils|sar|aed|jod|kwd)\b/i.test(String(text || ''))
-  return hasWord && /(سعر|اسعار|تحويل|صرف|مقابل|exchange|rate|convert)/.test(q)
+  if (!hasCurrencyWord(text)) return false
+  if (!/(سعر|اسعار|تحويل|صرف|مقابل|exchange|rate|convert)/.test(q)) return false
+  // «سعر الذهب/الفائدة» أخبار/اقتصاد لا أسعار صرف — إلا بطلب تحويل صريح
+  if (/(ذهب|نفط|فائده|تضخم)/.test(q) && !/(مقابل|تحويل|صرف)/.test(q)) return false
+  return true
 }
 
 /** أسعار صرف حقيقية عبر Frankfurter (بلا مفتاح): 1 أساس = أسعار العملات الأخرى. */
@@ -366,8 +524,12 @@ export async function currencyLookup(query) {
   const q = normAr(query)
   const found = []
   for (const [word, code] of CURRENCY_WORDS) {
-    const idx = q.indexOf(normAr(word))
+    const idx = currencyWordMatchAt(q, word)
     if (idx >= 0 && !found.some((f) => f.code === code)) found.push({ code, idx })
+  }
+  if (!found.length) {
+    const codeMatch = /\b(USD|EUR|GBP|EGP|ILS|SAR|AED|JOD|KWD|JPY|CNY)\b/i.exec(String(query || ''))
+    if (codeMatch) found.push({ code: codeMatch[1].toUpperCase(), idx: codeMatch.index })
   }
   found.sort((a, b) => a.idx - b.idx)
   const base = found[0]?.code || 'USD'
@@ -387,6 +549,77 @@ export async function currencyLookup(query) {
     notes,
     data: { base, date, rates: rows.map((r) => ({ code: r.code, rate: r.rate })) },
     sources: [{ title: `Frankfurter — أسعار الصرف ${date}`, url: 'https://www.frankfurter.dev', host: 'frankfurter.dev' }],
+  }
+}
+
+/** هل السؤال يحتاج خبرًا حديثًا (أحدث إصدار، أسباب حركة سعر اليوم، آخر الأخبار…)؟ */
+export function wantsNewsInfo(text) {
+  const q = normAr(text)
+  if (q.length < 4) return false
+  return (
+    /(اخبار|احدث|اخر اصدار|اخر تحديث|اخر الاخبار|سبب ارتفاع|سبب انخفاض|ارتفاع سعر|انخفاض سعر)/.test(q) ||
+    (/(اليوم|هذا الاسبوع|هذا الشهر|حاليا)/.test(q) && /(سعر|ذهب|نفط|اقتصاد|سهم|عمله|دولار|فاز|نتيجه|مباراه|انتخابات|اصدار)/.test(q)) ||
+    /\b(latest|breaking|news|today'?s)\b/i.test(String(text || ''))
+  )
+}
+
+function decodeXmlText(text) {
+  return String(text || '')
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function parseGoogleNewsRss(xml, limit = 8) {
+  const items = []
+  const blocks = String(xml || '').match(/<item>[\s\S]*?<\/item>/gi) || []
+  for (const block of blocks) {
+    const title = decodeXmlText((/<title>([\s\S]*?)<\/title>/i.exec(block) || [])[1] || '')
+    const link = decodeXmlText((/<link>([\s\S]*?)<\/link>/i.exec(block) || [])[1] || '')
+    if (!title || !link || /اخبار جوجل|google news/i.test(title)) continue
+    const pub = decodeXmlText((/<pubDate>([\s\S]*?)<\/pubDate>/i.exec(block) || [])[1] || '')
+    const src = decodeXmlText((/<source[^>]*>([\s\S]*?)<\/source>/i.exec(block) || [])[1] || 'Google News')
+    items.push({ title: title.slice(0, 220), link, pubDate: pub, source: src })
+    if (items.length >= limit) break
+  }
+  return items
+}
+
+/**
+ * أخبار حديثة: أولاً عبر وكيل خادم التطبيق /api/news (Google News RSS يُحجب CORS
+ * عن المتصفح)، ثم محاولة مباشرة (تنجح خارج المتصفح/عند توفر CORS).
+ */
+export async function newsLookup(query, { signal } = {}) {
+  const q = String(query || '').trim()
+  if (!q) return null
+  const term = cleanQuery(q) || q
+  let items = []
+  const apiBase = globalThis.__AIOS_API_BASE__ ?? (typeof location !== 'undefined' ? location.origin : 'http://127.0.0.1:8787')
+  try {
+    const data = await http.getJSON(`${apiBase}/api/news?q=${encodeURIComponent(term.slice(0, 220))}&hl=ar`, { signal, timeoutMs: 20000 })
+    items = Array.isArray(data?.items) ? data.items : []
+  } catch { /* جرّب المباشر */ }
+  if (!items.length) {
+    try {
+      const url = `https://news.google.com/rss/search?q=${encodeURIComponent(term)}&hl=ar&gl=EG&ceid=EG:ar`
+      const res = await http.fetch(url, { signal, timeoutMs: 20000 })
+      if (res.status >= 200 && res.status < 300) items = parseGoogleNewsRss(res.body)
+    } catch { /* لا أخبار */ }
+  }
+  if (!items.length) return null
+  const lines = items.map((it) => `- ${it.title}${it.source ? ` — ${it.source}` : ''}${it.pubDate ? ` (${it.pubDate})` : ''}`)
+  return {
+    kind: 'news',
+    title: `أخبار حديثة — ${term}`.slice(0, 120),
+    notes: lines.join('\n'),
+    sources: items.map((it) => {
+      let host = 'news.google.com'
+      try { host = new URL(it.link).hostname } catch { /* keep */ }
+      return { title: it.title, url: it.link, host }
+    }),
   }
 }
 
@@ -414,6 +647,12 @@ export async function webResearch(query, { signal } = {}) {
     try {
       const weather = await weatherLookup(q)
       if (weather) return weather
+    } catch { /* أكمل بالبحث العام */ }
+  }
+  if (wantsNewsInfo(q)) {
+    try {
+      const news = await newsLookup(q, { signal })
+      if (news) return news
     } catch { /* أكمل بالبحث العام */ }
   }
   const clean = cleanQuery(q) || q

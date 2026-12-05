@@ -7,6 +7,7 @@ import { completeChat, listAllowedModels, streamCompleteChat } from './llm.js'
 import { handleProviderApi } from './vercel-provider-handler.js'
 import { completeWithUserKey, listUserKeyModels, ProviderError } from './provider-llm.js'
 import { supabaseConfig, verifySupabaseSession } from './supabase-auth.js'
+import { fetchNewsItems } from './news.js'
 
 // Local development: pick up .env.server.local / .env.server / .env.local
 // when present. Values already set by the hosting platform always win.
@@ -229,6 +230,33 @@ app.post('/api/llm/chat/stream', authenticateRequest, rateLimit, async (req, res
     } catch { /* response already gone */ }
     try { res.end() } catch { /* ignore */ }
     return undefined
+  }
+})
+
+// أخبار حديثة عبر وكيل خادم (Google News RSS محجوب CORS عن المتصفح).
+// عام بلا أسرار، لكن bounded: استعلام قصير + حد معدل لكل IP + تخزين مؤقت قصير.
+const newsBuckets = new Map()
+app.get('/api/news', async (req, res) => {
+  const q = String(req.query?.q || '').trim()
+  const hl = String(req.query?.hl || 'ar') === 'en' ? 'en' : 'ar'
+  if (q.length < 2 || q.length > 220) {
+    return res.status(400).json({ error: { code: 'BAD_QUERY', message: 'استعلام البحث قصير جدًا أو طويل جدًا.' }, items: [] })
+  }
+  const key = req.ip || 'local'
+  const now = Date.now()
+  const bucket = newsBuckets.get(key) || []
+  const recent = bucket.filter((t) => now - t < 60000)
+  if (recent.length >= 30) {
+    return res.status(429).json({ error: { code: 'RATE_LIMITED', message: 'طلبات أخبار كثيرة — حاول بعد قليل.' }, items: [] })
+  }
+  recent.push(now)
+  newsBuckets.set(key, recent)
+  try {
+    const items = await fetchNewsItems(q, hl)
+    res.setHeader('Cache-Control', 'public, max-age=300')
+    return res.json({ items })
+  } catch {
+    return res.status(502).json({ error: { code: 'NEWS_UPSTREAM_ERROR', message: 'تعذّر جلب الأخبار حاليًا.' }, items: [] })
   }
 })
 
