@@ -1739,9 +1739,9 @@ ${research.notes}`
   }
 
   return (
-    <div className="h-full flex flex-col min-h-0">
+    <div className="h-full flex flex-col min-h-0 gap-2 p-2 sm:p-3">
       {/* شريط الأدوات العلوي */}
-      <div className="shrink-0 flex items-center gap-1.5 px-2 md:px-3 py-1.5 border-b border-white/[0.06] bg-[#080C16]/70">
+      <div className="shrink-0 flex items-center gap-1.5 px-2 md:px-3 py-1.5 rounded-2xl border border-white/[0.07] bg-[#080C16]/80 shadow-lg shadow-black/30">
         <button onClick={goHome} aria-label="العودة إلى مشاريعي" title="مشاريعي" className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-300 hover:bg-white/[0.06] shrink-0">
           <Icon name="ArrowRight" size={13} />
         </button>
@@ -1804,13 +1804,30 @@ ${research.notes}`
         </button>
       </div>
 
-      <div ref={splitRef} className="flex-1 min-h-0 flex flex-col lg:flex-row">
+      <div ref={splitRef} className="flex flex-1 min-h-0 flex-col gap-2 lg:flex-row">
         {/* المحادثة */}
         <div
-          className={`${mobileView === 'chat' ? 'flex' : 'hidden'} lg:flex flex-col min-w-0 min-h-0 border-l border-white/[0.06] flex-1 lg:flex-none`}
+          className={`${mobileView === 'chat' ? 'flex' : 'hidden'} lg:flex flex-col min-w-0 min-h-0 rounded-2xl border border-white/[0.07] bg-[#070B13]/70 overflow-hidden flex-1 lg:flex-none`}
           style={wide ? { width: `${splitPct}%` } : undefined}
         >
+          <div className="flex shrink-0 items-center gap-2 px-3 pt-3 pb-1">
+            <button type="button" onClick={() => navigate('/settings')} aria-label="الحساب والإعدادات" title="الحساب والإعدادات" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-slate-300 transition hover:border-emerald-300/30 hover:text-emerald-200">
+              <Icon name="UserCheck" size={14} />
+            </button>
+            <span className="max-w-[190px] truncate rounded-full bg-emerald-400 px-3 py-1.5 text-[11px] font-extrabold text-[#052e22]" title={projectTitle}>{projectTitle || 'مشروع جديد'}</span>
+            {busy && (
+              <span className="ms-auto inline-flex shrink-0 items-center gap-1.5 text-[10px] font-semibold text-emerald-300">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-300" /> جارٍ البناء
+              </span>
+            )}
+          </div>
           <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto scroll-thin px-3 md:px-4 py-3 space-y-3">
+            {(planBusy || busy) && (
+              <div className="mb-2 flex items-center gap-2 rounded-xl border border-emerald-300/20 bg-emerald-400/[0.06] px-3 py-2">
+                <Icon name="Loader2" size={13} className="animate-spin text-emerald-300 shrink-0" />
+                <span className="text-[11px] font-semibold text-emerald-100">{planBusy ? 'يفكر…' : 'جارٍ البناء…'}</span>
+              </div>
+            )}
             {messages.length === 0 && (
               <div className="anim-fade-up">
                 <p className="text-[13px] font-bold text-white mb-1">ماذا نبني اليوم؟</p>
@@ -1978,6 +1995,11 @@ ${research.notes}`
 
             <PlanPanel planBusy={planBusy} plan={plan} onApprove={approvePlan} onRedo={redoPlan} onReject={rejectPlan} />
 
+            <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-300/25 bg-emerald-400/[0.08] px-2 py-1 text-[10px] font-bold text-emerald-200"><Icon name="Sparkles" size={11} /> إنشاء</span>
+              <button type="button" onClick={() => setShowLog((v) => !v)} aria-pressed={showLog} className="inline-flex items-center gap-1 rounded-lg border border-white/[0.08] bg-white/[0.03] px-2 py-1 text-[10px] font-semibold text-slate-300 transition hover:text-white"><Icon name="ListTree" size={11} /> السجل</button>
+              <button type="button" onClick={() => navigate('/settings')} className="inline-flex items-center gap-1 rounded-lg border border-white/[0.08] bg-white/[0.03] px-2 py-1 text-[10px] font-semibold text-slate-300 transition hover:text-white"><Icon name="Cloud" size={11} /> {settings.provider === 'local' ? 'محلي' : settings.provider === 'cloudkey' ? 'بمفتاحي' : 'سحابي'}</button>
+            </div>
             <div className="flex items-end gap-1.5">
               <div className="field rounded-2xl px-2 py-1.5 flex-1 min-w-0">
                 <textarea
@@ -1995,7 +2017,7 @@ ${research.notes}`
                     }
                   }}
                   rows={1}
-                  placeholder="صف التطبيق أو اطلب تعديلاً…"
+                  placeholder="اطلب من الذكاء الاصطناعي بناء أو تعديل شيء…"
                   className="w-full bg-transparent outline-none resize-none text-[16px] sm:text-[12.5px] text-slate-100 placeholder:text-slate-500 py-1 max-h-[110px] scroll-thin"
                   onInput={(e) => { e.target.style.height = 'auto'; e.target.style.height = `${Math.min(e.target.scrollHeight, 110)}px` }}
                 />
@@ -2005,7 +2027,7 @@ ${research.notes}`
                   <Icon name="Square" size={14} />
                 </button>
               ) : (
-                <button onClick={() => send()} disabled={!draft.trim()} aria-label="إرسال الطلب" className="btn-primary p-2 rounded-xl text-white disabled:opacity-40">
+                <button onClick={() => send()} disabled={!draft.trim()} aria-label="إرسال الطلب" className="shrink-0 rounded-xl bg-emerald-400 p-2 font-bold text-[#052e22] shadow-lg shadow-emerald-500/25 transition hover:bg-emerald-300 disabled:opacity-40">
                   <Icon name="Send" size={15} />
                 </button>
               )}
@@ -2040,7 +2062,7 @@ ${research.notes}`
         </div>
 
         {/* المعاينة والمحرر */}
-        <div className={`${mobileView === 'preview' ? 'flex' : 'hidden'} lg:flex flex-col flex-1 min-w-0 min-h-0 bg-[#050810]`}>
+        <div className={`${mobileView === 'preview' ? 'flex' : 'hidden'} lg:flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden rounded-2xl border border-white/[0.07] bg-[#050810]/80`}>
           <div className="shrink-0 flex items-center gap-1 px-2 md:px-3 py-1.5 border-b border-white/[0.06] overflow-x-auto scroll-thin">
             <button onClick={() => setMobileView('chat')} className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:bg-white/[0.06] shrink-0">
               <Icon name="MessageSquare" size={14} />
@@ -2052,12 +2074,19 @@ ${research.notes}`
                   onClick={() => setTab(id)}
                   aria-label={label}
                   aria-pressed={tab === id}
-                  className={`flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-semibold transition-all ${tab === id ? 'grad-primary text-white' : 'text-slate-400 hover:text-slate-200'}`}
+                  className={`flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-semibold transition-all ${tab === id ? 'bg-emerald-400/15 text-emerald-100 border border-emerald-300/25' : 'text-slate-400 hover:text-slate-200 border border-transparent'}`}
                 >
                   <Icon name={icon} size={10} /> <span className="hidden sm:inline">{label}</span>
                 </button>
               ))}
             </div>
+
+            {busy && (
+              <span className="inline-flex shrink-0 items-center gap-1.5 text-[10px] font-semibold text-amber-300">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-300" /> جارٍ البناء…
+              </span>
+            )}
+            <span dir="ltr" className="hidden shrink-0 font-mono text-[9px] text-slate-600 md:inline">files · {files.length}</span>
 
             {tab === 'preview' && (
               <>
@@ -2068,7 +2097,7 @@ ${research.notes}`
                       onClick={() => setDevice(d.id)}
                       aria-label={`عرض المعاينة بحجم ${d.label}`}
                       aria-pressed={device === d.id}
-                      className={`p-1 rounded-md transition-all ${device === d.id ? 'grad-primary text-white' : 'text-slate-400 hover:text-slate-200'}`}
+                      className={`p-1 rounded-md transition-all ${device === d.id ? 'bg-emerald-400/15 text-emerald-200' : 'text-slate-400 hover:text-slate-200'}`}
                       title={d.label}
                     >
                       <Icon name={d.icon} size={10} />
@@ -2276,7 +2305,7 @@ ${research.notes}`
                 {boundaryWarnings.map((warning) => <span key={warning} className="block mt-0.5">{warning}</span>)}
               </p>
               {busy && (
-                <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-black/45 backdrop-blur-[1.5px]">
+                <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[#343a44]/80 backdrop-blur-[2px]">
                   <Icon name="Loader2" size={26} className="animate-spin text-emerald-300" />
                   <span className="text-[12px] font-bold text-slate-100">جارٍ البناء…</span>
                   <span className="text-[10px] text-slate-400">تظهر الملفات في المعاينة لحظة اكتمالها</span>
