@@ -251,7 +251,13 @@ export default function Chat({ capabilityId, setCapabilityId }) {
       }
     }
     const activeCap = activeCaps[0] || null
-    if (settings.provider !== 'local' && !confirmCloudTransfer(atts, false, activeCaps.some((c) => c.mode === 'image'))) return
+    /* توليد الصور بنموذج ComfyUI المحلي على جهاز المستخدم مستقل عن مزود المحادثة:
+     * إن كان متاحًا لا حاجة لموافقة إرسال سحابي أصلًا. */
+    let comfyReadyEarly = false
+    if (activeCaps.some((c) => c.mode === 'image')) {
+      try { comfyReadyEarly = await comfyPing() } catch { comfyReadyEarly = false }
+    }
+    if (settings.provider !== 'local' && !comfyReadyEarly && !confirmCloudTransfer(atts, false, activeCaps.some((c) => c.mode === 'image'))) return
     const imageAtts = atts.filter((a) => a.kind === 'image')
     const textAtts = atts.filter((a) => a.kind === 'text')
 
@@ -371,20 +377,18 @@ export default function Chat({ capabilityId, setCapabilityId }) {
         const translationNote = translated.translated
           ? `تُرجم الوصف إلى الإنجليزية محلياً عبر ${settings.localModel}.`
           : translated.warning
-        const comfyAvailable = settings.provider === 'local' ? await comfyPing(abortRef.current.signal) : false
+        const comfyAvailable = comfyReadyEarly || await comfyPing(abortRef.current.signal)
         throwIfStopped()
-        if (settings.provider === 'local' && comfyAvailable) {
+        if (comfyAvailable) {
           try {
             url = await comfyGenerate(imagePrompt, { signal: abortRef.current.signal })
-            note = 'تم التوليد عبر ComfyUI المحلي (Flux Schnell).'
+            note = 'تم التوليد عبر نموذج الصور المحلي على جهازك (ComfyUI) — يعمل مع أي مزود محادثة مختار.'
           } catch (err) {
             if (cancelRef.current || abortRef.current?.signal?.aborted) throw err
             note = `تعذّر إكمال التوليد المحلي عبر ComfyUI (${err?.message || 'خطأ غير معروف'}). لم يُرسَل الوصف لأي خدمة خارجية.`
           }
-        } else if (settings.provider === 'local') {
-          note = 'ComfyUI غير متصل حاليًا، لذا لم أستطع توليد الصورة. شغّل ComfyUI على جهازك (راجع «مركز الاتصال والتشخيص» لخطوات التشغيل) ثم أعد الطلب. لم يُرسَل الوصف لأي خدمة خارجية.'
         } else {
-          note = 'توليد الصور في هذه الإصدارة محلي فقط عبر ComfyUI؛ المسار السحابي لا يولّد صورًا ولا يحوّل الطلب لخدمة خارجية. بدّل المزوّد إلى «محلي» مع تشغيل ComfyUI، أو اكتب وصف الصورة وسأحوّله لك إلى برومبت جاهز.'
+          note = `نموذج الصور المحلي (ComfyUI) غير متصل حاليًا على ${settings.comfyHost || 'http://localhost:8188'}، لذا لم أستطع توليد الصورة. شغّل ComfyUI على جهازك (تطبيق سطح المكتب أو python main.py) وتأكد أن نموذجًا مثبتًا في مجلد models، ثم أعد الطلب — سيعمل مع مزود المحادثة الحالي دون تغييره.`
         }
         if (translationNote) note = `${note} ${translationNote}`
         throwIfStopped()

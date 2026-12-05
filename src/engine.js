@@ -478,16 +478,59 @@ export async function comfyPing(signal) {
  * توليد صورة عبر ComfyUI المحلي. يرمي خطأً عند أي تعذّر ليتحوّل المتصل إلى
  * مزوّد الصور الاحتياطي.
  */
+function comfyOptions(info, node, input) {
+  const arr = info?.[node]?.input?.required?.[input]
+  return Array.isArray(arr) ? arr : []
+}
+
+/* يختار وركفلوي يناسب النماذج المثبتة فعليًا على جهاز المستخدم:
+ * Flux (UNET) إن وُجد، وإلا أول Checkpoint متوفر (SDXL/SD1.5/أي نموذج محلي). */
+function buildComfyWorkflow(prompt, seed, info) {
+  const unets = comfyOptions(info, 'UNETLoader', 'unet_name')
+  const fluxUnet = unets.find((u) => /flux/i.test(u)) || (unets.includes(COMFY_UNET) ? COMFY_UNET : null)
+  const pick = (arr, rx) => arr.find((x) => rx.test(x)) || arr[0] || ''
+  if (fluxUnet && info?.DualCLIPLoader) {
+    const workflow = comfyWorkflow(prompt, seed)
+    workflow['1'].inputs.unet_name = fluxUnet
+    workflow['2'].inputs.clip_name1 = pick(comfyOptions(info, 'DualCLIPLoader', 'clip_name1'), /t5xxl/i) || workflow['2'].inputs.clip_name1
+    workflow['2'].inputs.clip_name2 = pick(comfyOptions(info, 'DualCLIPLoader', 'clip_name2'), /clip_l/i) || workflow['2'].inputs.clip_name2
+    const vae = pick(comfyOptions(info, 'VAELoader', 'vae_name'), /ae\.safetensors/i)
+    if (vae) workflow['3'].inputs.vae_name = vae
+    if (!/schnell/i.test(fluxUnet)) workflow['6'].inputs.steps = 20
+    return workflow
+  }
+  const ckpts = comfyOptions(info, 'CheckpointLoaderSimple', 'ckpt_name')
+  if (ckpts.length) {
+    return {
+      1: { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: ckpts[0] } },
+      2: { class_type: 'CLIPTextEncode', inputs: { text: prompt, clip: ['1', 1] } },
+      3: { class_type: 'CLIPTextEncode', inputs: { text: 'blurry, low quality, distorted', clip: ['1', 1] } },
+      4: { class_type: 'EmptyLatentImage', inputs: { width: 1024, height: 1024, batch_size: 1 } },
+      5: { class_type: 'KSampler', inputs: { seed, steps: 25, cfg: 7, sampler_name: 'euler', scheduler: 'normal', denoise: 1, model: ['1', 0], positive: ['2', 0], negative: ['3', 0], latent_image: ['4', 0] } },
+      6: { class_type: 'VAEDecode', inputs: { samples: ['5', 0], vae: ['1', 2] } },
+      7: { class_type: 'SaveImage', inputs: { filename_prefix: 'ai_os', images: ['6', 0] } },
+    }
+  }
+  return comfyWorkflow(prompt, seed)
+}
+
 export async function comfyGenerate(prompt, { signal } = {}) {
   const base = getEndpoints().comfyEffective
   const clientId = `aios-${Date.now()}`
-  const { res, base: activeBase } = await send(
-    base,
+  let info = null
+  let activeBase = base
+  try {
+    const infoRes = await send(base, '/object_info', { signal }, 8000, 'ComfyUI')
+    activeBase = infoRes.base
+    if (infoRes.res.ok) info = await infoRes.res.json()
+  } catch { /* fall back to the default Flux workflow below */ }
+  const { res } = await send(
+    activeBase,
     '/prompt',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt: comfyWorkflow(prompt, Math.floor(Math.random() * 1e9)), client_id: clientId }),
+      body: JSON.stringify({ prompt: buildComfyWorkflow(prompt, Math.floor(Math.random() * 1e9), info), client_id: clientId }),
       signal,
     },
     20000,
