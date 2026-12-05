@@ -45,28 +45,6 @@ const SYSTEM = `أنت مهندس واجهات أمامية محترف داخل 
 17) رتّب تهيئة التطبيق بدقة: حمّل الحالة المحفوظة من التخزين أولًا، ثم اربط الأحداث، ثم اعرض — ولا تعِد تعيين الحالة الافتراضية بعد التحميل أبدًا. احفظ بيانات التطبيق تحت مفتاح تخزين واحد واضح وبصيغة JSON ثابتة، واستعدها بنفس المفتاح، وحدّث الواجهة بعد كل تعديل للحالة.
 18) قبل إخراج كل ملف تأكد ذهنيًا: كل معرّف مستخدم موجود، كل دالة معرّفة قبل استدعائها عند التهيئة أو مربوطة بعد التحميل، وكل نموذج له زر حفظ فعلي النوع submit داخل النموذج مع معالج submit واحد يقرأ القيم بالمعرّفات نفسها.`
 
-const IDEAS = [
-  { icon: 'ListChecks', title: 'تطبيق مهام', text: 'ابنِ تطبيق إدارة مهام عربي كامل: إضافة، تعديل، إتمام، حذف، تصفية، وحفظ في المتصفح.' },
-  { icon: 'Receipt', title: 'نظام فواتير', text: 'ابنِ تطبيق فواتير: إضافة بنود، حساب الإجمالي والضريبة، وطباعة الفاتورة.' },
-  { icon: 'BarChart3', title: 'لوحة تحليلات', text: 'ابنِ لوحة تحليلات بمخططات حقيقية من بيانات تجريبية قابلة للتعديل، مع فلاتر.' },
-  { icon: 'Layout', title: 'صفحة هبوط', text: 'ابنِ صفحة هبوط لشركة استشارات تقنية مع أقسام وأسعار ونموذج تواصل يعمل.' },
-  { icon: 'Calculator', title: 'آلة حاسبة علمية', text: 'ابنِ آلة حاسبة علمية تعمل بلوحة المفاتيح وتاريخ عمليات.' },
-  { icon: 'GraduationCap', title: 'تطبيق اختبارات', text: 'ابنِ تطبيق اختبار تفاعلي: أسئلة اختيار، صح/خطأ، نتيجة، وإعادة المحاولة.' },
-  { icon: 'FitnessCenter', title: 'متتبع عادات', text: 'ابنِ متتبع عادات يومي مع شبكة أسابيع وإحصاءات استمرارية.' },
-  { icon: 'Store', title: 'متجر صغير', text: 'ابنِ متجراً: منتجات، سلة، إتمام الطلب، وحفظ في المتصفح.' },
-]
-
-const TEMPLATES = [
-  { label: 'لوحة تحكم', icon: 'Layout', text: 'ابنِ لوحة تحكم عربية RTL: شريط جانبي، بطاقات مؤشرات، مخطط أعمدة، وجدول أحدث الطلبات بمنطق فلترة حقيقي.' },
-  { label: 'متجر', icon: 'Store', text: 'ابنِ متجر إلكتروني مصغّر: شبكة منتجات، بحث، سلة، وحساب إجمالي مع حفظ السلة في المتصفح.' },
-  { label: 'حاسبة', icon: 'Calculator', text: 'ابنِ آلة حاسبة علمية: دعم لوحة المفاتيح، تاريخ العمليات، ونسخ النتيجة.' },
-  { label: 'مؤقت بومودورو', icon: 'Clock', text: 'ابنِ مؤقت بومودورو: جلسات عمل/راحة، إشعار صوتي، إحصاء جلسات اليوم، وحفظ الحالة.' },
-  { label: 'اختبار', icon: 'ListChecks', text: 'ابنِ تطبيق اختبار: أسئلة اختيار متعدد وصح/خطأ، تصحيح فوري، درجة نهائية، وإعادة المحاولة.' },
-  { label: 'دفتر ملاحظات', icon: 'FileText', text: 'ابنِ دفتر ملاحظات: إضافة/حذف/بحث، وسوم، وتصدير الملاحظات كملف نصي.' },
-  { label: 'معرض صور', icon: 'Image', text: 'ابنِ معرض صور بسيط: إضافة صور برابط، عرض شبكي، ونافذة عرض كاملة مع تنقّل.' },
-  { label: 'محفظة أعمال', icon: 'Frame', text: 'ابنِ صفحة محفظة أعمال: نبذة، مشاريع، مهارات، ونموذج تواصل يتحقق من المدخلات.' },
-]
-
 const STYLES = ['داكن أنيق', 'فاتح نظيف', 'نيون', 'كلاسيكي هادئ', 'زجاجي متدرج']
 const STACKS = [
   { id: 'vanilla', label: 'HTML + CSS + JS', hint: 'بلا مكتبات — الأخف والأسرع' },
@@ -79,12 +57,6 @@ const GAME_MODES = [
   { id: 'phaser', label: 'Phaser 3 · 2D', hint: 'ألعاب ثنائية الأبعاد قابلة للّعب' },
   { id: 'three', label: 'Three.js · 3D', hint: 'مشاهد وألعاب ثلاثية الأبعاد' },
   { id: 'canvas', label: 'Canvas · خفيف', hint: 'بلا اعتماديات خارجية' },
-]
-
-const GAME_STARTERS = [
-  { label: 'لعبة منصات 2D', mode: 'phaser', prompt: 'أنشئ لعبة منصات احترافية ثنائية الأبعاد باستخدام Phaser 3: شخصية أصلية تتحرك وتقفز، مستويات قابلة للعب، منصات وتصادمات صحيحة، عناصر جمع، أعداء، نقاط وصحة، قائمة بداية وإيقاف مؤقت وإعادة تشغيل، وتحكم بلوحة المفاتيح واللمس. اجعلها متجاوبة ولا تستخدم بيانات أو صوراً وهمية من API.' },
-  { label: 'لعبة فضاء 2D', mode: 'phaser', prompt: 'أنشئ لعبة فضاء احترافية قابلة للعب باستخدام Phaser 3: حركة سفينة سلسة، إطلاق وتصادمات، موجات أعداء متدرجة، نقاط وصحة، مؤثرات مرئية مولدة برمجياً، شاشة بداية ونهاية وإعادة تشغيل، ودعم الهاتف واللمس ولوحة المفاتيح.' },
-  { label: 'لعبة 3D', mode: 'three', prompt: 'أنشئ لعبة استكشاف ثلاثية الأبعاد باستخدام Three.js: مشهد 3D حقيقي بكاميرا وإضاءة وظلال وأهداف تفاعلية وحركة، واجهة HUD، تعليمات وتحكم لوحة مفاتيح ولمس، ومستويات أداء مناسبة للهاتف. استخدم أشكالاً وخامات مولدة برمجياً ولا تدّعِ وجود أصول غير موجودة.' },
 ]
 
 const IMPROVEMENTS = [
@@ -1768,57 +1740,6 @@ ${research.notes}`
             </div>
           )}
           <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto scroll-thin px-3 md:px-4 py-3 space-y-3">
-            {messages.length === 0 && (
-              <div className="anim-fade-up">
-                <p className="text-[13px] font-bold text-white mb-1">ماذا نبني اليوم؟</p>
-                <p className="text-[11px] text-slate-400 leading-relaxed mb-3">
-                  صف التطبيق بالعربية — أو استورد ملفات مشروعك لمعاينتها وتعديلها هنا.
-                </p>
-                <div className="flex flex-wrap gap-1.5 mb-3">
-                  <button onClick={() => projectMultiFilesRef.current?.click()} className="chip chip-accent hover:bg-indigo-500/20">
-                    <Icon name="FileCode2" size={10} /> استيراد ملفات
-                  </button>
-                  <button onClick={() => projectFilesRef.current?.click()} className="chip hover:bg-white/[0.08]">
-                    <Icon name="FolderOpen" size={10} /> استيراد مجلد
-                  </button>
-                </div>
-                <p className="text-[9px] text-slate-500 leading-relaxed mb-3">المعاينة تشغّل HTML/CSS/JavaScript داخل iframe؛ لا تشغّل npm أو Vite ولا تحوّل React/JSX. أصول الصور والصوت تُدار من مكتبة الأصول.</p>
-                <div className="space-y-1.5 mb-3">
-                  {IDEAS.slice(0, 5).map((idea, i) => (
-                    <button
-                      key={idea.title}
-                      onClick={() => send(idea.text)}
-                      className="w-full text-right p-2.5 rounded-xl glass-soft glass-hover anim-fade-up"
-                      style={{ animationDelay: `${i * 60}ms` }}
-                    >
-                      <span className="flex items-center gap-2">
-                        <Icon name={idea.icon} size={13} className="text-violet-300 shrink-0" />
-                        <span className="text-[11.5px] font-bold text-slate-100">{idea.title}</span>
-                        <Icon name="ChevronLeft" size={11} className="ms-auto text-slate-600" />
-                      </span>
-                      <span className="block text-[10px] text-slate-400 mt-1 leading-relaxed">{idea.text}</span>
-                    </button>
-                  ))}
-                </div>
-                <p className="section-label mb-1.5">قوالب جاهزة</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {TEMPLATES.map((t) => (
-                    <button key={t.label} onClick={() => send(t.text)} className="chip chip-accent hover:bg-indigo-500/20">
-                      <Icon name={t.icon} size={9} /> {t.label}
-                    </button>
-                  ))}
-                </div>
-                <p className="section-label mt-3 mb-1.5">ألعاب قابلة للّعب</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {GAME_STARTERS.map((starter) => (
-                    <button key={starter.label} onClick={() => { setGameMode(starter.mode); setTimeout(() => send(starter.prompt), 0) }} className="chip hover:chip-accent">
-                      <Icon name={starter.mode === 'three' ? 'Boxes' : 'Puzzle'} size={9} /> {starter.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
             {messages.map((m) =>
               m.role === 'user' ? (
                 <div key={m.id} className="flex justify-start">

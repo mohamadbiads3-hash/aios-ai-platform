@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import Icon from '../../components/Icon'
 
 const TEMPLATES = [
@@ -13,6 +13,31 @@ const TEMPLATES = [
     label: 'قالب لوحة تحكم',
     prompt: 'أنشئ لوحة تحكم إدارية حديثة: شريط جانبي للتنقل، بطاقات مؤشرات رئيسية، جدول بيانات ببحث فوري وفلترة وترتيب، ورسم بياني SVG من بيانات حقيقية يدخلها المستخدم، مع حفظ كل شيء في localStorage.',
   },
+]
+
+const QUICK_IDEAS = [
+  { icon: 'ListChecks', title: 'تطبيق مهام', text: 'ابنِ تطبيق إدارة مهام عربي كامل: إضافة، تعديل، إتمام، حذف، تصفية، وحفظ في المتصفح.' },
+  { icon: 'Receipt', title: 'نظام فواتير', text: 'ابنِ تطبيق فواتير: إضافة بنود، حساب الإجمالي والضريبة، وطباعة الفاتورة.' },
+  { icon: 'BarChart3', title: 'لوحة تحليلات', text: 'ابنِ لوحة تحليلات بمخططات حقيقية من بيانات تجريبية قابلة للتعديل، مع فلاتر.' },
+  { icon: 'Layout', title: 'صفحة هبوط', text: 'ابنِ صفحة هبوط لشركة استشارات تقنية مع أقسام وأسعار ونموذج تواصل يعمل.' },
+  { icon: 'Calculator', title: 'آلة حاسبة علمية', text: 'ابنِ آلة حاسبة علمية تعمل بلوحة المفاتيح وتاريخ عمليات.' },
+]
+
+const QUICK_TEMPLATES = [
+  { label: 'لوحة تحكم', icon: 'Layout', text: 'ابنِ لوحة تحكم عربية RTL: شريط جانبي، بطاقات مؤشرات، مخطط أعمدة، وجدول أحدث الطلبات بمنطق فلترة حقيقي.' },
+  { label: 'متجر', icon: 'Store', text: 'ابنِ متجر إلكتروني مصغّر: شبكة منتجات، بحث، سلة، وحساب إجمالي مع حفظ السلة في المتصفح.' },
+  { label: 'حاسبة', icon: 'Calculator', text: 'ابنِ آلة حاسبة علمية: دعم لوحة المفاتيح، تاريخ العمليات، ونسخ النتيجة.' },
+  { label: 'مؤقت بومودورو', icon: 'Clock', text: 'ابنِ مؤقت بومودورو: جلسات عمل/راحة، إشعار صوتي، إحصاء جلسات اليوم، وحفظ الحالة.' },
+  { label: 'اختبار', icon: 'ListChecks', text: 'ابنِ تطبيق اختبار: أسئلة اختيار متعدد وصح/خطأ، تصحيح فوري، درجة نهائية، وإعادة المحاولة.' },
+  { label: 'دفتر ملاحظات', icon: 'FileText', text: 'ابنِ دفتر ملاحظات: إضافة/حذف/بحث، وسوم، وتصدير الملاحظات كملف نصي.' },
+  { label: 'معرض صور', icon: 'Image', text: 'ابنِ معرض صور بسيط: إضافة صور برابط، عرض شبكي، ونافذة عرض كاملة مع تنقّل.' },
+  { label: 'محفظة أعمال', icon: 'Frame', text: 'ابنِ صفحة محفظة أعمال: نبذة، مشاريع، مهارات، ونموذج تواصل يتحقق من المدخلات.' },
+]
+
+const QUICK_GAMES = [
+  { label: 'لعبة منصات 2D', icon: 'Puzzle', text: 'أنشئ لعبة منصات احترافية ثنائية الأبعاد باستخدام Phaser 3: شخصية أصلية تتحرك وتقفز، مستويات قابلة للعب، منصات وتصادمات صحيحة، عناصر جمع، أعداء، نقاط وصحة، قائمة بداية وإيقاف مؤقت وإعادة تشغيل، وتحكم بلوحة المفاتيح واللمس. اجعلها متجاوبة ولا تستخدم بيانات أو صوراً وهمية من API.' },
+  { label: 'لعبة فضاء 2D', icon: 'Puzzle', text: 'أنشئ لعبة فضاء احترافية قابلة للعب باستخدام Phaser 3: حركة سفينة سلسة، إطلاق وتصادمات، موجات أعداء متدرجة، نقاط وصحة، مؤثرات مرئية مولدة برمجياً، شاشة بداية ونهاية وإعادة تشغيل، ودعم الهاتف واللمس ولوحة المفاتيح.' },
+  { label: 'لعبة 3D', icon: 'Boxes', text: 'أنشئ لعبة استكشاف ثلاثية الأبعاد باستخدام Three.js: مشهد 3D حقيقي بكاميرا وإضاءة وظلال وأهداف تفاعلية وحركة، واجهة HUD، تعليمات وتحكم لوحة مفاتيح ولمس، ومستويات أداء مناسبة للهاتف. استخدم أشكالاً وخامات مولدة برمجياً ولا تدّعِ وجود أصول غير موجودة.' },
 ]
 
 function timeAgo(iso) {
@@ -41,6 +66,7 @@ export default function HomeView({ projects, loaded, onOpen, onNew, onDelete, on
   const [target, setTarget] = useState('web')
   const [template, setTemplate] = useState('scratch')
   const [menuId, setMenuId] = useState(null)
+  const promptRef = useRef(null)
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -53,6 +79,13 @@ export default function HomeView({ projects, loaded, onOpen, onNew, onDelete, on
     const text = promptText.trim()
     if (!templatePrompt && !text) { onNew(); return }
     onStart({ promptText: text, target, templatePrompt })
+  }
+
+  const pickPrompt = (text) => {
+    setTemplate('scratch')
+    setPromptText(text)
+    promptRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    window.setTimeout(() => promptRef.current?.focus({ preventScroll: true }), 350)
   }
 
   const handleMenuRename = (project) => {
@@ -111,6 +144,7 @@ export default function HomeView({ projects, loaded, onOpen, onNew, onDelete, on
 
           <div className="mx-auto mt-8 w-full max-w-2xl rounded-2xl border border-white/[0.09] bg-[#0B0F16]/90 p-3 text-right shadow-2xl shadow-black/50">
             <textarea
+              ref={promptRef}
               value={promptText}
               onChange={(e) => setPromptText(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); start() } }}
@@ -159,6 +193,56 @@ export default function HomeView({ projects, loaded, onOpen, onNew, onDelete, on
                 ابدأ البناء <Icon name="ArrowLeft" size={14} strokeWidth={2.4} />
               </button>
             </div>
+          </div>
+        </section>
+
+        {/* أفكار وقوالب جاهزة — مكانها هنا في الصفحة الأولى حيث تُكتب الفكرة */}
+        <section className="pb-10" aria-labelledby="ideas-title">
+          <h2 id="ideas-title" className="text-[15px] font-extrabold text-slate-100">أفكار تبدأ بها</h2>
+          <p className="mt-1 text-[11px] text-slate-500">اختر فكرة فتُكتب في بطاقة الإنشاء أعلاه — عدّلها بحرية ثم اضغط «ابدأ البناء».</p>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {QUICK_IDEAS.map((idea) => (
+              <button
+                key={idea.title}
+                type="button"
+                onClick={() => pickPrompt(idea.text)}
+                className="rounded-2xl border border-white/[0.08] bg-white/[0.02] p-3 text-right transition hover:border-emerald-300/30 hover:bg-white/[0.035]"
+              >
+                <span className="flex items-center gap-2">
+                  <Icon name={idea.icon} size={14} className="shrink-0 text-emerald-300" />
+                  <span className="text-[12px] font-bold text-slate-100">{idea.title}</span>
+                </span>
+                <span className="mt-1 block text-[10.5px] leading-relaxed text-slate-400">{idea.text}</span>
+              </button>
+            ))}
+          </div>
+
+          <p className="mb-1.5 mt-5 text-[11px] font-bold text-slate-400">قوالب جاهزة</p>
+          <div className="flex flex-wrap gap-1.5">
+            {QUICK_TEMPLATES.map((t) => (
+              <button
+                key={t.label}
+                type="button"
+                onClick={() => pickPrompt(t.text)}
+                className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[10.5px] font-semibold text-slate-300 transition hover:border-emerald-300/30 hover:text-emerald-200"
+              >
+                <Icon name={t.icon} size={11} /> {t.label}
+              </button>
+            ))}
+          </div>
+
+          <p className="mb-1.5 mt-4 text-[11px] font-bold text-slate-400">ألعاب قابلة للّعب</p>
+          <div className="flex flex-wrap gap-1.5">
+            {QUICK_GAMES.map((g) => (
+              <button
+                key={g.label}
+                type="button"
+                onClick={() => pickPrompt(g.text)}
+                className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[10.5px] font-semibold text-slate-300 transition hover:border-emerald-300/30 hover:text-emerald-200"
+              >
+                <Icon name={g.icon} size={11} /> {g.label}
+              </button>
+            ))}
           </div>
         </section>
 
