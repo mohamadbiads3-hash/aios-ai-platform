@@ -3,7 +3,7 @@ import Icon from '../components/Icon'
 import Markdown from '../components/Markdown'
 import ThinkingPanel from '../components/ThinkingPanel'
 import { useApp } from '../hooks/useAppState'
-import { findCapability, routeCapabilities, needsFreshInfo, capabilitySystem, ALL_CAPABILITIES } from '../capabilities'
+import { findCapability, routeCapabilities, needsFreshInfo, capabilitySystem } from '../capabilities'
 import {
   ollamaChat, ollamaUnload, comfyGenerate, comfyPing, translateImagePrompt, cloudChat, cloudVision, fileToBase64, webLookup, keyedCloudChat,
 } from '../engine'
@@ -44,9 +44,7 @@ const MAX_ATTACHMENTS = 10
 const MAX_TEXT_CHARS = 20000
 const LEGENDARY_ROUTE_ID = '__legendary_all__'
 
-const SUPER_CAPS = ALL_CAPABILITIES.filter((c) => c.super)
-
-export default function Chat({ capabilityId, setCapabilityId, onOpenCapabilities }) {
+export default function Chat({ capabilityId, setCapabilityId }) {
   const {
     settings, ollama, conversations, activeId, createConversation, updateConversation,
     pushToast, localReady, lessons, addLesson, recordActivity,
@@ -55,11 +53,6 @@ export default function Chat({ capabilityId, setCapabilityId, onOpenCapabilities
   const conv = conversations.find((c) => c.id === activeId) || null
   const explicitCap = findCapability(capabilityId)
   const legendaryMode = capabilityId === LEGENDARY_ROUTE_ID
-  const toggleLegendary = () => {
-    const enabled = !legendaryMode
-    setCapabilityId(enabled ? LEGENDARY_ROUTE_ID : null)
-    pushToast(enabled ? 'الحزمة الأسطورية مفعّلة — سيختار التوجيه المحلي القدرات المناسبة من المكتبة كلها' : 'تم إيقاف الحزمة الأسطورية', enabled ? 'ok' : 'info')
-  }
 
   const [messages, setMessages] = useState(conv?.messages || [])
   const [draft, setDraft] = useState('')
@@ -712,52 +705,6 @@ export default function Chat({ capabilityId, setCapabilityId, onOpenCapabilities
                   <Icon name="Brain" size={10} /> {lessons.length ? `${lessons.length} درس محفوظ` : 'يتعلّم من أخطائه'}
                 </span>
               </div>
-
-              {!!SUPER_CAPS.length && (
-                <div className="mb-3">
-                  <div className="flex items-center justify-between mb-1.5">
-                    <span className="text-[10.5px] font-bold text-amber-200/90 flex items-center gap-1">
-                      <Icon name="Flame" size={12} /> الحزم الخارقة + الحزمة الأسطورية
-                    </span>
-                    <button onClick={onOpenCapabilities} className="text-[9.5px] text-slate-500 hover:text-slate-300">كل القدرات</button>
-                  </div>
-                  <div className="flex gap-1.5 overflow-x-auto scroll-thin pb-1">
-                    <button
-                      type="button"
-                      aria-pressed={legendaryMode}
-                      onClick={toggleLegendary}
-                      className={`shrink-0 w-[230px] text-right p-2.5 rounded-xl border transition-all ${legendaryMode ? 'border-fuchsia-300/45 bg-fuchsia-400/[0.12]' : 'border-fuchsia-300/20 bg-fuchsia-400/[0.035] hover:bg-fuchsia-400/[0.08]'}`}
-                    >
-                      <div className="flex items-center gap-1.5 mb-1">
-                        <Icon name="Sparkles" size={12} className="text-fuchsia-300 shrink-0" />
-                        <span className="text-[11px] font-bold text-slate-100 truncate">الحزمة الأسطورية</span>
-                        <span className="ms-auto text-[9px] rounded bg-fuchsia-400/10 px-1.5 py-0.5 text-fuchsia-200">{ALL_CAPABILITIES.length}</span>
-                      </div>
-                      <p className="text-[9.5px] text-slate-400 leading-relaxed line-clamp-2">كل المكتبة متاحة؛ يختار التوجيه المحلي القدرات اللازمة فقط، حتى 5 قدرات متخصصة في الطلب.</p>
-                    </button>
-                    {SUPER_CAPS.map((c) => (
-                      <button
-                        key={c.id}
-                        onClick={() => {
-                          setCapabilityId(c.id)
-                          pushToast(`الحزمة مفعّلة: ${c.title} — اكتب طلبك الآن`, 'ok')
-                        }}
-                        className={`shrink-0 w-[172px] text-right p-2.5 rounded-xl border transition-all ${
-                          capabilityId === c.id
-                            ? 'border-amber-300/40 bg-amber-400/[0.12]'
-                            : 'border-white/[0.07] bg-white/[0.025] hover:bg-white/[0.055] hover:border-amber-300/25'
-                        }`}
-                      >
-                        <div className="flex items-center gap-1.5 mb-1">
-                          <Icon name={c.icon} size={12} className="text-amber-300 shrink-0" />
-                          <span className="text-[11px] font-bold text-slate-100 truncate">{c.title}</span>
-                        </div>
-                        <p className="text-[9.5px] text-slate-400 leading-relaxed line-clamp-2">{c.desc}</p>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {SUGGESTIONS.map((s, i) => (

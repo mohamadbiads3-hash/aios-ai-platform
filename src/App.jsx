@@ -110,7 +110,7 @@ function Shell() {
   const renderKeptPage = (path) => {
     switch (path) {
       case '/chat':
-        return <Chat capabilityId={capabilityId} setCapabilityId={setCapabilityId} onOpenCapabilities={() => setDrawerOpen(true)} />
+        return <Chat capabilityId={capabilityId} setCapabilityId={setCapabilityId} />
       case '/builder': return <Builder />
       case '/settings': return <SettingsPage onOpenAdvanced={() => setSettingsOpen(true)} />
       case '/pc': return <PcControl />
