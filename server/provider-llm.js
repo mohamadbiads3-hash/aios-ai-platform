@@ -16,6 +16,13 @@ const PROVIDERS = {
     modelsUrl: 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000',
     family: 'gemini',
   },
+  pollinations: {
+    name: 'Pollinations',
+    modelsUrl: 'https://text.pollinations.ai/openai/models',
+    chatUrl: 'https://text.pollinations.ai/openai',
+    family: 'openai',
+    keyless: true,
+  },
 }
 
 const MAX_KEY_LENGTH = 4096
@@ -48,6 +55,7 @@ function credentials(providerId, apiKey) {
   if (!key && providerId === 'gemini') {
     key = String(process.env.GEMINI_API_KEY || '').trim()
   }
+  if (!key && provider.keyless) key = 'anonymous'
   if (!key || key.length > MAX_KEY_LENGTH) throw new ProviderError('أدخل مفتاحاً صالحاً للمزوّد.', 'KEY_REQUIRED', 400)
   return { provider, key }
 }
@@ -86,7 +94,9 @@ export async function listUserKeyModels({ provider: providerId, apiKey, origin =
   const { provider, key } = credentials(providerId, apiKey)
   const headers = provider.family === 'gemini'
     ? { 'x-goog-api-key': key, Accept: 'application/json' }
-    : { Authorization: `Bearer ${key}`, Accept: 'application/json' }
+    : provider.keyless
+      ? { Accept: 'application/json' }
+      : { Authorization: `Bearer ${key}`, Accept: 'application/json' }
   if (providerId === 'openrouter' && origin) {
     headers['HTTP-Referer'] = origin
     headers['X-Title'] = 'AI Operating System'
@@ -208,7 +218,7 @@ export async function* streamWithUserKey({ provider: providerId, apiKey, model, 
       return
     }
 
-    const headers = { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', Accept: 'text/event-stream' }
+    const headers = { ...(provider.keyless ? {} : { Authorization: `Bearer ${key}` }), 'Content-Type': 'application/json', Accept: 'text/event-stream' }
     if (providerId === 'openrouter' && origin) {
       headers['HTTP-Referer'] = origin
       headers['X-Title'] = 'AI Operating System'
@@ -272,7 +282,7 @@ export async function completeWithUserKey({ provider: providerId, apiKey, model,
     return { text }
   }
 
-  const headers = { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', Accept: 'application/json' }
+  const headers = { ...(provider.keyless ? {} : { Authorization: `Bearer ${key}` }), 'Content-Type': 'application/json', Accept: 'application/json' }
   if (providerId === 'openrouter' && origin) {
     headers['HTTP-Referer'] = origin
     headers['X-Title'] = 'AI Operating System'
