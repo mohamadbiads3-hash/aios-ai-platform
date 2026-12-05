@@ -16,7 +16,7 @@ const QUESTION_TYPES = [
   { id: 'open', label: 'أسئلة مفتوحة (مقالية)' },
 ]
 const DIFFICULTIES = ['سهل', 'متوسط', 'صعب', 'متدرج']
-const COUNTS = [5, 10, 15, 20, 30]
+const COUNTS = [5, 10, 15, 20, 30, 50, 75, 100]
 
 function uid() {
   try { return crypto.randomUUID() } catch { return `edu_${Date.now()}_${Math.random().toString(16).slice(2, 8)}` }
@@ -69,6 +69,332 @@ function normalizeQuestions(data, fallbackType) {
   }).filter(Boolean)
 }
 
+/* ── مولّد أسئلة رياضيات/هندسة برمجي دقيق (حتى 100 سؤال مختلف) ── */
+function fmtNum(n) {
+  if (!Number.isFinite(n)) return '—'
+  return String(Math.round(Number(n) * 100) / 100)
+}
+function shuffleArr(a) {
+  const x = [...a]
+  for (let i = x.length - 1; i > 0; i -= 1) { const j = Math.floor(Math.random() * (i + 1)); [x[i], x[j]] = [x[j], x[i]] }
+  return x
+}
+function pickArr(a) { return a[Math.floor(Math.random() * a.length)] }
+function ri(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min }
+function wrongValue(v) {
+  const cands = [v + 1, v - 1, v + 2, v - 2, Math.round(v * 1.1), Math.round(v * 0.9), Math.round(v * 1.25), Math.round(v * 0.75), v + 10, v - 10].filter((x) => x !== v && x >= 0)
+  return cands.length ? pickArr(cands) : v + 1
+}
+function numericOptions(correct) {
+  const set = new Set([correct])
+  const cand = shuffleArr([correct + 1, correct - 1, correct + 2, correct - 2, Math.round(correct * 1.1), Math.round(correct * 0.9), Math.round(correct * 1.25), Math.round(correct * 0.75), correct + 10, correct - 10])
+  for (const c of cand) { if (c >= 0 && !set.has(c)) set.add(c); if (set.size >= 4) break }
+  let g = 3
+  while (set.size < 4) { set.add(correct + g); g += 3 }
+  return shuffleArr([...set])
+}
+
+function finalizeMath(t, pref) {
+  const unit = t.unit || ''
+  if (t.rawOptions) {
+    if (pref === 'tf') {
+      const wrongs = t.rawOptions.filter((x) => x !== t.correctText)
+      const stated = Math.random() < 0.5 ? t.correctText : pickArr(wrongs)
+      return { type: 'tf', question: t.statement ? t.statement(stated) : `${t.question} الإجابة: ${stated}`, options: ['صح', 'خطأ'], answerIndex: stated === t.correctText ? 0 : 1, explanation: `${t.explanation} الصواب: ${t.correctText}.`, shape: t.shape || null }
+    }
+    if (pref === 'open') return { type: 'open', question: t.question, options: [], answer: t.correctText, explanation: t.explanation, shape: t.shape || null }
+    const opts = shuffleArr(t.rawOptions)
+    return { type: 'mcq', question: t.question, options: opts, answerIndex: opts.indexOf(t.correctText), explanation: t.explanation, shape: t.shape || null }
+  }
+  if (pref === 'tf') {
+    const stated = Math.random() < 0.5 ? t.correct : wrongValue(t.correct)
+    const question = t.statement ? t.statement(stated) : `${t.question.replace(/؟\s*$/, '')} — الناتج ${fmtNum(stated)}${unit ? ` ${unit}` : ''} (صح أم خطأ؟)`
+    return { type: 'tf', question, options: ['صح', 'خطأ'], answerIndex: stated === t.correct ? 0 : 1, explanation: `${t.explanation} الصواب: ${fmtNum(t.correct)}${unit ? ` ${unit}` : ''}.`, shape: t.shape || null }
+  }
+  if (pref === 'open') {
+    return { type: 'open', question: t.question, options: [], answer: `${fmtNum(t.correct)}${unit ? ` ${unit}` : ''}`, explanation: t.explanation, shape: t.shape || null }
+  }
+  const opts = numericOptions(t.correct)
+  return { type: 'mcq', question: t.question, options: opts.map((v) => `${fmtNum(v)}${unit ? ` ${unit}` : ''}`), answerIndex: opts.indexOf(t.correct), explanation: t.explanation, shape: t.shape || null }
+}
+
+const MATH_TEMPLATES = [
+  { tags: ['tri', 'geometry'], make: (d) => {
+    const base = pickArr([[3, 4, 5], [5, 12, 13], [6, 8, 10], [8, 15, 17], [7, 24, 25], [9, 12, 15], [12, 16, 20]])
+    const k = d === 'سهل' ? 1 : ri(1, d === 'صعب' ? 5 : 3)
+    const sides = shuffleArr(base.map((x) => x * k))
+    const correct = sides[0] + sides[1] + sides[2]
+    const list = sides.join('، ')
+    return { question: `ما محيط مثلث أطوال أضلاعه ${list} سم؟`, statement: (v) => `محيط مثلث أطوال أضلاعه ${list} سم يساوي ${fmtNum(v)} سم.`, correct, unit: 'سم', explanation: `المحيط = مجموع أطوال الأضلاع = ${sides.join(' + ')} = ${correct} سم.`, shape: { kind: 'triangle', sides } }
+  } },
+  { tags: ['tri', 'geometry'], make: (d) => {
+    const [a0, b0, h0] = pickArr([[3, 4, 5], [6, 8, 10], [5, 12, 13], [8, 15, 17], [9, 12, 15], [7, 24, 25]])
+    const k = d === 'سهل' ? 1 : ri(1, d === 'صعب' ? 4 : 2)
+    const a = a0 * k; const b = b0 * k; const h = h0 * k
+    const correct = (a * b) / 2
+    return { question: `ما مساحة مثلث قائم الزاوية طولا قائمتيه ${a} سم و${b} سم؟`, statement: (v) => `مساحة مثلث قائم الزاوية طولا قائمتيه ${a} و${b} سم تساوي ${fmtNum(v)} سم².`, correct, unit: 'سم²', explanation: `المساحة = (القائمة × القائمة الأخرى) ÷ 2 = (${a} × ${b}) ÷ 2 = ${fmtNum(correct)} سم².`, shape: { kind: 'triangle', sides: [a, h, b] } }
+  } },
+  { tags: ['tri', 'geometry'], make: (d) => {
+    const [a0, b0, c0, area0] = pickArr([[3, 4, 5, 6], [5, 5, 6, 12], [5, 5, 8, 12], [6, 8, 10, 24], [13, 14, 15, 84], [9, 10, 17, 36], [7, 15, 20, 42], [10, 13, 13, 60], [11, 13, 20, 66]])
+    const k = d === 'سهل' ? 1 : ri(1, d === 'صعب' ? 3 : 2)
+    const sides = shuffleArr([a0 * k, b0 * k, c0 * k])
+    const per = sides[0] + sides[1] + sides[2]
+    const area = area0 * k * k
+    const list = sides.join('، ')
+    if (Math.random() < 0.55) {
+      return { question: `ما مساحة مثلث أطوال أضلاعه ${list} سم؟`, statement: (v) => `مساحة مثلث أطوال أضلاعه ${list} سم تساوي ${fmtNum(v)} سم².`, correct: area, unit: 'سم²', explanation: `بقانون هيرون: نصف المحيط = ${fmtNum(per / 2)}، والمساحة = √(نصف المحيط × (نصف المحيط − كل ضلع)) = ${area} سم².`, shape: { kind: 'triangle', sides } }
+    }
+    return { question: `ما محيط مثلث أطوال أضلاعه ${list} سم؟`, statement: (v) => `محيط مثلث أطوال أضلاعه ${list} سم يساوي ${fmtNum(v)} سم.`, correct: per, unit: 'سم', explanation: `المحيط = ${sides.join(' + ')} = ${per} سم.`, shape: { kind: 'triangle', sides } }
+  } },
+  { tags: ['tri', 'geometry'], make: (d) => {
+    const s = d === 'سهل' ? ri(3, 12) : d === 'صعب' ? ri(15, 60) : ri(6, 30)
+    const askArea = Math.random() < 0.5
+    const correct = askArea ? Math.round(((Math.sqrt(3) / 4) * s * s) * 100) / 100 : 3 * s
+    return {
+      question: askArea ? `ما مساحة مثلث متساوي الأضلاع طول ضلعه ${s} سم؟` : `ما محيط مثلث متساوي الأضلاع طول ضلعه ${s} سم؟`,
+      statement: (v) => `${askArea ? 'مساحة' : 'محيط'} مثلث متساوي الأضلاع طول ضلعه ${s} سم يساوي ${fmtNum(v)} ${askArea ? 'سم²' : 'سم'}.`,
+      correct, unit: askArea ? 'سم²' : 'سم',
+      explanation: askArea ? `المساحة = (√3 ÷ 4) × ${s}² = ${fmtNum(correct)} سم².` : `المحيط = 3 × ${s} = ${correct} سم.`,
+      shape: { kind: 'triangle', sides: [s, s, s] },
+    }
+  } },
+  { tags: ['tri', 'geometry'], make: (d) => {
+    const [a0, b0, h0] = pickArr([[5, 6, 4], [5, 8, 3], [13, 10, 12], [10, 12, 8], [15, 18, 12], [13, 24, 5]])
+    const k = d === 'سهل' ? 1 : ri(1, d === 'صعب' ? 4 : 2)
+    const a = a0 * k; const b = b0 * k; const h = h0 * k
+    const askArea = Math.random() < 0.55
+    const correct = askArea ? (b * h) / 2 : 2 * a + b
+    return {
+      question: askArea ? `مثلث متساوي الساقين ساقاه ${a} سم وقاعدته ${b} سم وارتفاعه ${h} سم. ما مساحته؟` : `ما محيط مثلث متساوي الساقين ساقاه ${a} سم وقاعدته ${b} سم؟`,
+      statement: (v) => `${askArea ? 'مساحة' : 'محيط'} مثلث متساوي الساقين ساقاه ${a} سم وقاعدته ${b} سم يساوي ${fmtNum(v)} ${askArea ? 'سم²' : 'سم'}.`,
+      correct, unit: askArea ? 'سم²' : 'سم',
+      explanation: askArea ? `المساحة = (القاعدة × الارتفاع) ÷ 2 = (${b} × ${h}) ÷ 2 = ${fmtNum(correct)} سم².` : `المحيط = ${a} + ${a} + ${b} = ${correct} سم.`,
+      shape: { kind: 'triangle', sides: [a, b, a] },
+    }
+  } },
+  { tags: ['rect', 'geometry'], make: (d) => {
+    const l = ri(d === 'سهل' ? 4 : 8, d === 'صعب' ? 80 : 30)
+    const w = ri(3, Math.max(4, l - 1))
+    const askArea = Math.random() < 0.5
+    const correct = askArea ? l * w : 2 * (l + w)
+    return {
+      question: `ما ${askArea ? 'مساحة' : 'محيط'} مستطيل طوله ${l} سم وعرضه ${w} سم؟`,
+      statement: (v) => `${askArea ? 'مساحة' : 'محيط'} مستطيل طوله ${l} سم وعرضه ${w} سم يساوي ${fmtNum(v)} ${askArea ? 'سم²' : 'سم'}.`,
+      correct, unit: askArea ? 'سم²' : 'سم',
+      explanation: askArea ? `المساحة = الطول × العرض = ${l} × ${w} = ${correct} سم².` : `المحيط = 2 × (الطول + العرض) = 2 × (${l} + ${w}) = ${correct} سم.`,
+      shape: { kind: 'rectangle', length: l, width: w },
+    }
+  } },
+  { tags: ['rect', 'geometry'], make: (d) => {
+    const s = ri(d === 'سهل' ? 3 : 6, d === 'صعب' ? 40 : 20)
+    const askArea = Math.random() < 0.5
+    const correct = askArea ? s * s : 4 * s
+    return {
+      question: `ما ${askArea ? 'مساحة' : 'محيط'} مربع طول ضلعه ${s} سم؟`,
+      statement: (v) => `${askArea ? 'مساحة' : 'محيط'} مربع طول ضلعه ${s} سم يساوي ${fmtNum(v)} ${askArea ? 'سم²' : 'سم'}.`,
+      correct, unit: askArea ? 'سم²' : 'سم',
+      explanation: askArea ? `المساحة = الضلع × الضلع = ${s} × ${s} = ${correct} سم².` : `المحيط = 4 × ${s} = ${correct} سم.`,
+      shape: { kind: 'square', side: s },
+    }
+  } },
+  { tags: ['circle', 'geometry'], make: (d) => {
+    const r = ri(2, d === 'سهل' ? 10 : d === 'صعب' ? 30 : 20)
+    const askArea = Math.random() < 0.5
+    const correct = Math.round((askArea ? 3.14 * r * r : 2 * 3.14 * r) * 100) / 100
+    return {
+      question: `ما ${askArea ? 'مساحة' : 'محيط'} دائرة نصف قطرها ${r} سم؟ (استعمل π = 3.14)`,
+      statement: (v) => `${askArea ? 'مساحة' : 'محيط'} دائرة نصف قطرها ${r} سم يساوي ${fmtNum(v)} ${askArea ? 'سم²' : 'سم'} (π = 3.14).`,
+      correct, unit: askArea ? 'سم²' : 'سم',
+      explanation: askArea ? `المساحة = π × نق² = 3.14 × ${r}² = ${fmtNum(correct)} سم².` : `المحيط = 2 × π × نق = 2 × 3.14 × ${r} = ${fmtNum(correct)} سم.`,
+      shape: { kind: 'circle', radius: r },
+    }
+  } },
+  { tags: ['tri', 'geometry'], make: () => {
+    const a = ri(20, 110)
+    const b = ri(20, Math.max(25, 170 - a))
+    const correct = 180 - a - b
+    return {
+      question: `في مثلث، قياس زاويتين هو ${a}° و${b}°. ما قياس الزاوية الثالثة؟`,
+      statement: (v) => `إذا كانت زاويتان في مثلث قياسهما ${a}° و${b}°، فالزاوية الثالثة تساوي ${fmtNum(v)}°.`,
+      correct, unit: '°',
+      explanation: `مجموع زوايا المثلث = 180°، إذن الثالثة = 180 − ${a} − ${b} = ${correct}°.`,
+      shape: { kind: 'triangle', sides: [5, 5, 6], labelMode: 'points' },
+    }
+  } },
+  { tags: ['arith'], make: (d) => {
+    const lvl = d === 'سهل' ? 0 : d === 'صعب' ? 2 : 1
+    const op = pickArr(lvl === 0 ? ['+', '-'] : lvl === 2 ? ['×', '÷', '+', '-'] : ['+', '-', '×', '÷'])
+    let a; let b; let correct
+    if (op === '+') { a = ri(7, lvl === 2 ? 500 : lvl === 1 ? 200 : 99); b = ri(3, lvl === 2 ? 400 : lvl === 1 ? 150 : 80); correct = a + b }
+    else if (op === '-') { a = ri(20, lvl === 2 ? 900 : lvl === 1 ? 300 : 120); b = ri(3, a - 1); correct = a - b }
+    else if (op === '×') { a = ri(lvl === 0 ? 2 : lvl === 1 ? 3 : 11, lvl === 0 ? 9 : lvl === 1 ? 12 : 29); b = ri(2, lvl === 0 ? 9 : lvl === 1 ? 9 : 15); correct = a * b }
+    else { b = ri(2, lvl === 0 ? 9 : 12); correct = ri(2, lvl === 0 ? 9 : 15); a = b * correct }
+    const expr = `${a} ${op} ${b}`
+    return { question: `احسب: ${expr} = ؟`, statement: (v) => `ناتج ${expr} يساوي ${fmtNum(v)}.`, correct, unit: '', explanation: `${expr} = ${correct}.` }
+  } },
+  { tags: ['fraction'], make: (d) => {
+    const den = pickArr([2, 3, 4, 5, 6, 8, 10])
+    const num = ri(1, den - 1)
+    const mult = ri(2, d === 'صعب' ? 30 : 12)
+    const total = den * mult
+    const correct = num * mult
+    return { question: `ما قيمة ${num}/${den} من ${total}؟`, statement: (v) => `قيمة ${num}/${den} من ${total} تساوي ${fmtNum(v)}.`, correct, unit: '', explanation: `${total} ÷ ${den} = ${mult}، ثم ${mult} × ${num} = ${correct}.` }
+  } },
+  { tags: ['fraction'], make: (d) => {
+    const [b, c] = pickArr([[1, 2], [1, 3], [2, 3], [1, 4], [3, 4], [1, 5], [2, 5], [3, 5], [1, 6], [5, 6], [1, 8], [3, 8], [1, 10], [3, 10], [4, 5], [5, 8]])
+    const k = ri(2, d === 'صعب' ? 9 : 5)
+    const num = b * k; const den = c * k
+    const correctText = `${b}/${c}`
+    const rawOptions = [...new Set([correctText, `${b + 1}/${c}`, `${b}/${c + 1}`, `${b + 2}/${c}`, `${b}/${c + 2}`])].filter((x) => x !== correctText).slice(0, 3)
+    return { question: `بسّط الكسر ${num}/${den} إلى أبسط صورة:`, statement: (v) => `أبسط صورة للكسر ${num}/${den} هي ${v}.`, correct: 0, correctText, rawOptions: [correctText, ...rawOptions], unit: '', explanation: `نقسم البسط والمقام على ${k}: ${num}÷${k}=${b} و${den}÷${k}=${c}، فالناتج ${correctText}.` }
+  } },
+  { tags: ['percent'], make: () => {
+    const [p, n] = pickArr([[10, 200], [15, 80], [20, 150], [25, 200], [30, 300], [40, 250], [50, 120], [60, 200], [75, 80], [5, 300], [35, 200], [45, 200], [80, 150], [90, 200]])
+    const correct = (p * n) / 100
+    return { question: `ما قيمة ${p}% من ${n}؟`, statement: (v) => `قيمة ${p}% من ${n} تساوي ${fmtNum(v)}.`, correct, unit: '', explanation: `${n} × ${p} ÷ 100 = ${correct}.` }
+  } },
+  { tags: ['algebra'], make: (d) => {
+    const x = ri(2, d === 'صعب' ? 30 : d === 'سهل' ? 12 : 20)
+    const a = ri(2, 12); const b = ri(1, 20); const c = a * x + b
+    return { question: `أوجد قيمة س التي تحقق: ${a}س + ${b} = ${c}`, statement: (v) => `حل المعادلة ${a}س + ${b} = ${c} هو س = ${fmtNum(v)}.`, correct: x, unit: '', explanation: `س = (${c} − ${b}) ÷ ${a} = ${x}.` }
+  } },
+  { tags: ['power'], make: (d) => {
+    if (Math.random() < 0.5) {
+      const base = ri(2, d === 'سهل' ? 6 : 9)
+      const exp = ri(2, d === 'سهل' ? 3 : 4)
+      const correct = base ** exp
+      return { question: `ما قيمة ${base} أس ${exp}؟`, statement: (v) => `قيمة ${base} أس ${exp} تساوي ${fmtNum(v)}.`, correct, unit: '', explanation: `${base} أس ${exp} = ${Array(exp).fill(base).join(' × ')} = ${correct}.` }
+    }
+    const n = ri(3, d === 'سهل' ? 12 : 20)
+    return { question: `ما الجذر التربيعي لـ${n * n}؟`, statement: (v) => `الجذر التربيعي لـ${n * n} يساوي ${fmtNum(v)}.`, correct: n, unit: '', explanation: `${n} × ${n} = ${n * n}، إذن الجذر التربيعي = ${n}.` }
+  } },
+]
+
+function generateMathQuestions(count, difficulty, pref, topicText) {
+  const t = String(topicText || '')
+  let pool = MATH_TEMPLATES
+  if (/مثلث/.test(t)) pool = MATH_TEMPLATES.filter((x) => x.tags.includes('tri'))
+  else if (/مستطيل|مربع/.test(t)) pool = MATH_TEMPLATES.filter((x) => x.tags.includes('rect'))
+  else if (/دائر|محيط|مساح|هندس/.test(t)) pool = MATH_TEMPLATES.filter((x) => x.tags.includes('geometry'))
+  if (!pool.length) pool = MATH_TEMPLATES
+  const seen = new Set()
+  const out = []
+  let attempts = 0
+  while (out.length < count && attempts < count * 40 + 40) {
+    attempts += 1
+    let raw = null
+    try { raw = pickArr(pool).make(difficulty) } catch { raw = null }
+    if (!raw) continue
+    const effectivePref = pref === 'cloze' ? 'mcq' : pref === 'mixed' ? (Math.random() < 0.75 ? 'mcq' : 'tf') : pref
+    const q = finalizeMath(raw, effectivePref)
+    if (seen.has(q.question)) continue
+    seen.add(q.question)
+    out.push({ id: `mq${out.length}`, ...q })
+  }
+  return out
+}
+
+function isMathTopic(text) {
+  return /رياضيات|هندس|مثلث|مربع|مستطيل|دائر|محيط|مساح|كسور|نسبة مئوية|معادل|جذر|زوايا|حساب|جمع|طرح|ضرب|قسمه|قسمة/.test(String(text || ''))
+}
+
+function triangleLayout(sides) {
+  const [ab, bc, ca] = sides
+  const x = (ab * ab + ca * ca - bc * bc) / (2 * ab)
+  const y = Math.sqrt(Math.max(0, ca * ca - x * x))
+  const raw = [[0, 0], [ab, 0], [x, y]]
+  const maxX = Math.max(...raw.map((p) => p[0]), 0.001)
+  const maxY = Math.max(...raw.map((p) => p[1]), 0.001)
+  const scale = Math.min(220 / maxX, 128 / maxY)
+  return raw.map(([px, py]) => [36 + px * scale, 166 - py * scale])
+}
+function rectLayout(shape) {
+  const l = shape.length || shape.side || 4
+  const w = shape.width || shape.side || 3
+  const scale = Math.min(220 / l, 126 / w)
+  const width = l * scale
+  const height = w * scale
+  return { x: (300 - width) / 2, y: (190 - height) / 2, width, height, l, w }
+}
+function circleLayout(shape) {
+  const r = shape.radius || 5
+  const R = Math.min(70, Math.max(26, r * 7))
+  return { cx: 150, cy: 95, R, r }
+}
+
+function ShapeFigure({ shape, theme = 'dark' }) {
+  if (!shape) return null
+  const sideFill = theme === 'print' ? '#065f46' : '#a7f3d0'
+  const pointFill = theme === 'print' ? '#111827' : '#f1f5f9'
+  if (shape.kind === 'triangle') {
+    const pts = triangleLayout(shape.sides || [3, 4, 5])
+    const letters = ['أ', 'ب', 'ج']
+    const mids = [
+      [(pts[0][0] + pts[1][0]) / 2, pts[0][1] + 18],
+      [(pts[1][0] + pts[2][0]) / 2 + 18, (pts[1][1] + pts[2][1]) / 2],
+      [(pts[0][0] + pts[2][0]) / 2 - 18, (pts[0][1] + pts[2][1]) / 2],
+    ]
+    return (
+      <svg viewBox="0 0 300 190" className="mx-auto h-auto w-full max-w-[320px]" role="img" aria-label="شكل مثلث" direction="ltr">
+        <polygon points={pts.map((p) => p.join(',')).join(' ')} fill="rgba(52,211,153,0.12)" stroke="#34d399" strokeWidth="2.5" />
+        {shape.labelMode !== 'points' && (shape.sides || []).map((s, i) => (
+          <text key={i} x={mids[i][0]} y={mids[i][1]} textAnchor="middle" fill={sideFill} fontSize="13" fontWeight="700">{s} سم</text>
+        ))}
+        {pts.map((p, i) => (
+          <text key={i} x={p[0] + [-8, 8, 0][i]} y={p[1] + [16, 16, -8][i]} textAnchor="middle" fill={pointFill} fontSize="14" fontWeight="800">{letters[i]}</text>
+        ))}
+      </svg>
+    )
+  }
+  if (shape.kind === 'rectangle' || shape.kind === 'square') {
+    const r = rectLayout(shape)
+    return (
+      <svg viewBox="0 0 300 190" className="mx-auto h-auto w-full max-w-[320px]" role="img" aria-label="شكل رباعي" direction="ltr">
+        <rect x={r.x} y={r.y} width={r.width} height={r.height} fill="rgba(52,211,153,0.12)" stroke="#34d399" strokeWidth="2.5" />
+        <text x={r.x + r.width / 2} y={r.y - 8} textAnchor="middle" fill={sideFill} fontSize="13" fontWeight="700">{r.l} سم</text>
+        <text x={r.x - 8} y={r.y + r.height / 2} textAnchor="middle" fill={sideFill} fontSize="13" fontWeight="700" transform={`rotate(-90 ${r.x - 8} ${r.y + r.height / 2})`}>{r.w} سم</text>
+      </svg>
+    )
+  }
+  if (shape.kind === 'circle') {
+    const c = circleLayout(shape)
+    return (
+      <svg viewBox="0 0 300 190" className="mx-auto h-auto w-full max-w-[320px]" role="img" aria-label="شكل دائرة" direction="ltr">
+        <circle cx={c.cx} cy={c.cy} r={c.R} fill="rgba(52,211,153,0.12)" stroke="#34d399" strokeWidth="2.5" />
+        <line x1={c.cx} y1={c.cy} x2={c.cx + c.R} y2={c.cy} stroke="#34d399" strokeWidth="2" />
+        <circle cx={c.cx} cy={c.cy} r="3" fill={pointFill} />
+        <text x={c.cx + c.R / 2} y={c.cy - 8} textAnchor="middle" fill={sideFill} fontSize="13" fontWeight="700">نق = {c.r} سم</text>
+      </svg>
+    )
+  }
+  return null
+}
+
+function shapeSvgString(shape) {
+  if (!shape) return ''
+  if (shape.kind === 'triangle') {
+    const pts = triangleLayout(shape.sides || [3, 4, 5])
+    const letters = ['أ', 'ب', 'ج']
+    const mids = [
+      [(pts[0][0] + pts[1][0]) / 2, pts[0][1] + 18],
+      [(pts[1][0] + pts[2][0]) / 2 + 18, (pts[1][1] + pts[2][1]) / 2],
+      [(pts[0][0] + pts[2][0]) / 2 - 18, (pts[0][1] + pts[2][1]) / 2],
+    ]
+    const sideLabels = shape.labelMode === 'points' ? '' : (shape.sides || []).map((s, i) => `<text x="${mids[i][0]}" y="${mids[i][1]}" text-anchor="middle" fill="#065f46" font-size="13" font-weight="bold">${s} سم</text>`).join('')
+    const pointLabels = pts.map((p, i) => `<text x="${p[0] + [-8, 8, 0][i]}" y="${p[1] + [16, 16, -8][i]}" text-anchor="middle" fill="#111827" font-size="14" font-weight="bold">${letters[i]}</text>`).join('')
+    return `<svg class="shape" viewBox="0 0 300 190" direction="ltr"><polygon points="${pts.map((p) => p.join(',')).join(' ')}" fill="rgba(5,150,105,0.10)" stroke="#059669" stroke-width="2.5"/>${sideLabels}${pointLabels}</svg>`
+  }
+  if (shape.kind === 'rectangle' || shape.kind === 'square') {
+    const r = rectLayout(shape)
+    return `<svg class="shape" viewBox="0 0 300 190" direction="ltr"><rect x="${r.x}" y="${r.y}" width="${r.width}" height="${r.height}" fill="rgba(5,150,105,0.10)" stroke="#059669" stroke-width="2.5"/><text x="${r.x + r.width / 2}" y="${r.y - 8}" text-anchor="middle" fill="#065f46" font-size="13" font-weight="bold">${r.l} سم</text><text x="${r.x - 8}" y="${r.y + r.height / 2}" text-anchor="middle" fill="#065f46" font-size="13" font-weight="bold" transform="rotate(-90 ${r.x - 8} ${r.y + r.height / 2})">${r.w} سم</text></svg>`
+  }
+  if (shape.kind === 'circle') {
+    const c = circleLayout(shape)
+    return `<svg class="shape" viewBox="0 0 300 190" direction="ltr"><circle cx="${c.cx}" cy="${c.cy}" r="${c.R}" fill="rgba(5,150,105,0.10)" stroke="#059669" stroke-width="2.5"/><line x1="${c.cx}" y1="${c.cy}" x2="${c.cx + c.R}" y2="${c.cy}" stroke="#059669" stroke-width="2"/><text x="${c.cx + c.R / 2}" y="${c.cy - 8}" text-anchor="middle" fill="#065f46" font-size="13" font-weight="bold">نق = ${c.r} سم</text></svg>`
+  }
+  return ''
+}
+
 function buildExamHtml(title, questions) {
   const qHtml = questions.map((q, i) => {
     let body = ''
@@ -77,7 +403,7 @@ function buildExamHtml(title, questions) {
     } else {
       body = `<div class="opts">${q.options.map((o, oi) => `<div><span class="box"></span> ${esc(LETTERS[oi] || oi + 1)}- ${esc(o)}</div>`).join('')}</div>`
     }
-    return `<section class="q"><h3>س${i + 1}: ${esc(q.question)}</h3>${body}</section>`
+    return `<section class="q"><h3>س${i + 1}: ${esc(q.question)}</h3>${q.shape ? shapeSvgString(q.shape) : ''}${body}</section>`
   }).join('')
   const keyHtml = questions.map((q, i) => {
     const correct = q.type === 'open' ? q.answer : `${LETTERS[q.answerIndex] || ''}- ${q.options[q.answerIndex] || q.answer}`
@@ -94,6 +420,7 @@ header h1 { margin:0 0 8px; font-size:22px; }
 .field { border-bottom:1px solid #111; min-width:130px; display:inline-block; }
 .q { margin:0 0 18px; page-break-inside:avoid; }
 .q h3 { font-size:15px; margin:0 0 8px; }
+.shape { width:260px; max-width:80%; display:block; margin:6px auto 10px; }
 .opts { display:grid; grid-template-columns:1fr 1fr; gap:6px 22px; font-size:14px; }
 .box { display:inline-block; width:12px; height:12px; border:1.5px solid #111; vertical-align:-2px; }
 .lines div { border-bottom:1px solid #999; height:30px; }
@@ -159,6 +486,7 @@ export default function Education() {
   const [topic, setTopic] = useState('')
   const [sourceText, setSourceText] = useState('')
   const [qType, setQType] = useState('mixed')
+  const [eduMode, setEduMode] = useState('auto')
   const [qCount, setQCount] = useState(10)
   const [difficulty, setDifficulty] = useState('متوسط')
   const [examTitle, setExamTitle] = useState('')
@@ -235,9 +563,9 @@ export default function Education() {
 
   const stopBusy = () => { try { abortRef.current?.abort() } catch { /* ignore */ } }
 
-  const runGenerate = async (label, fn) => {
+  const runGenerate = async (label, fn, opts = {}) => {
     if (busy) return
-    if (missingModelToast()) return
+    if (!opts.skipModelCheck && missingModelToast()) return
     setBusy(true)
     setBusyLabel(label)
     setErrorText('')
@@ -259,28 +587,53 @@ export default function Education() {
     setQIndex(0); setAnswers({}); setRevealed({}); setOpenSelf({}); setOpenDraft({}); setFinished(false); setElapsed(0)
   }
 
-  const generateExam = () => runGenerate('يُنشئ الاختبار والأسئلة…', async () => {
+  const generateExam = () => {
+    const skipModel = eduMode === 'math' || (eduMode === 'auto' && isMathTopic(`${topic} ${sourceText}`))
+    return runGenerate('يُنشئ الاختبار والأسئلة…', async () => {
     const topicText = topic.trim()
     const source = sourceText.trim()
     if (!topicText && !source) { pushToast('اكتب موضوع الاختبار أو الصق نص الدرس أولاً', 'warn'); return }
+    const useMath = eduMode === 'math' || (eduMode === 'auto' && isMathTopic(`${topicText} ${source}`))
+    if (useMath) {
+      const generated = generateMathQuestions(qCount, difficulty, qType, topicText || source)
+      if (!generated.length) throw new Error('تعذّر توليد أسئلة رياضيات — جرّب عددًا أقل أو مستوى آخر')
+      setQuestions(generated)
+      setExamTitle(topicText ? `اختبار رياضيات: ${topicText}`.slice(0, 90) : 'اختبار رياضيات وهندسة')
+      resetPlayer()
+      pushToast(`أُنشئ ${generated.length} سؤال رياضيات/هندسة بأشكال وحسابات دقيقة`, 'ok')
+      return
+    }
     const typeLabel = QUESTION_TYPES.find((t) => t.id === qType)?.label || qType
-    const system = 'أنت مدرس خبير يضع اختبارات تفاعلية دقيقة بالعربية. أعد JSON فقط بلا أي نص خارجي بهذا الشكل حصرًا:\n{"title":"عنوان الاختبار","questions":[{"type":"mcq","question":"...","options":["خيار١","خيار٢","خيار٣","خيار٤"],"answerIndex":0,"explanation":"تعليل قصير"},{"type":"tf","question":"...","options":["صح","خطأ"],"answerIndex":0,"explanation":"تعليل"},{"type":"cloze","question":"... أكمل: الفراغ ...","options":["أ","ب","ج","د"],"answerIndex":1,"explanation":"تعليل"},{"type":"open","question":"...","answer":"الإجابة النموذجية","explanation":"معيار تصحيح مختصر"}]}\nقواعد: عدد الأسئلة المطلوب بالضبط، إجابات صحيحة واحدة ومؤكدة، تعليل لكل سؤال، لا أسئلة مكررة، رتّب من الأسهل إلى الأصعب عند اختيار "متدرج".'
-    const user = [
+    const system = 'أنت مدرس خبير يضع اختبارات تفاعلية دقيقة بالعربية. أعد JSON فقط بلا أي نص خارجي بهذا الشكل حصرًا:\n{"title":"عنوان الاختبار","questions":[{"type":"mcq","question":"...","options":["خيار١","خيار٢","خيار٣","خيار٤"],"answerIndex":0,"explanation":"تعليل قصير"},{"type":"tf","question":"...","options":["صح","خطأ"],"answerIndex":0,"explanation":"تعليل"},{"type":"cloze","question":"... أكمل: الفراغ ...","options":["أ","ب","ج","د"],"answerIndex":1,"explanation":"تعليل"},{"type":"open","question":"...","answer":"الإجابة النموذجية","explanation":"معيار تصحيح مختصر"}]}\nقواعد: إجابات صحيحة واحدة ومؤكدة، تعليل لكل سؤال، لا أسئلة مكررة، رتّب من الأسهل إلى الأصعب عند اختيار "متدرج". العدد المطلوب لكل دفعة مكتوب في الطلب.'
+    const baseUser = [
       `الموضوع: ${topicText || '(من النص المرفق)'}`,
       `نوع الأسئلة: ${typeLabel}`,
-      `عدد الأسئلة: ${qCount}`,
       `المستوى: ${difficulty}`,
       source ? `نص الدرس/المصدر — ابنِ الأسئلة منه حصرًا:\n${source.slice(0, 12000)}` : 'ابنِ أسئلة عامة صحيحة حول الموضوع.',
     ].join('\n\n')
-    const text = await callAI(system, user)
-    const data = parseJsonObject(text)
-    const normalized = normalizeQuestions(data, qType)
-    if (!normalized.length) throw new Error(`لم يستطع النموذج إنتاج أسئلة صالحة. ردّ النموذج بدأ بـ: ${String(text || '').slice(0, 180) || 'فارغ'}`)
-    setQuestions(normalized)
-    setExamTitle(String(data?.title || topicText || 'اختبار').slice(0, 90))
+    const batchSize = 15
+    const all = []
+    let firstTitle = ''
+    let lastRaw = ''
+    for (let start = 0; start < qCount; start += batchSize) {
+      const n = Math.min(batchSize, qCount - start)
+      const text = await callAI(system, `${baseUser}\n\nهذه الدفعة: أنشئ ${n} سؤالاً فقط مختلفة كليًا عن أي أسئلة سابقة حول الموضوع.`)
+      lastRaw = String(text || '')
+      const data = parseJsonObject(text)
+      const normalized = normalizeQuestions(data, qType)
+      if (!normalized.length && !all.length) throw new Error(`لم يستطع النموذج إنتاج أسئلة صالحة. ردّ النموذج بدأ بـ: ${lastRaw.slice(0, 180) || 'فارغ'}`)
+      if (!firstTitle) firstTitle = String(data?.title || '')
+      all.push(...normalized)
+      if (abortRef.current?.signal?.aborted) break
+    }
+    const finalQuestions = all.slice(0, qCount)
+    if (!finalQuestions.length) throw new Error('لم تُنتج أسئلة صالحة بعد كل الدفعات')
+    setQuestions(finalQuestions)
+    setExamTitle((firstTitle || topicText || 'اختبار').slice(0, 90))
     resetPlayer()
-    pushToast(`أُنشئ الاختبار: ${normalized.length} أسئلة`, 'ok')
-  })
+    pushToast(`أُنشئ الاختبار: ${finalQuestions.length} أسئلة${finalQuestions.length < qCount ? ` (طلبت ${qCount})` : ''}`, 'ok')
+    }, { skipModelCheck: skipModel })
+  }
 
   const generateCards = () => runGenerate('يُنشئ بطاقات الحفظ…', async () => {
     const topicText = topic.trim()
@@ -678,6 +1031,14 @@ export default function Education() {
                       {DIFFICULTIES.map((d) => <option key={d} value={d}>{d}</option>)}
                     </select>
                   </div>
+                  <div className="col-span-2">
+                    <label htmlFor="edu-mode" className={labelCls}>طريقة إنشاء الأسئلة</label>
+                    <select id="edu-mode" value={eduMode} onChange={(e) => setEduMode(e.target.value)} className={fieldCls}>
+                      <option value="auto">تلقائي — رياضيات وهندسة برمجيًا بدقة، وغيرها بالذكاء الاصطناعي</option>
+                      <option value="math">رياضيات وهندسة — توليد برمجي فوري بأشكال وحسابات (حتى 100 سؤال)</option>
+                      <option value="ai">ذكاء اصطناعي فقط</option>
+                    </select>
+                  </div>
                 </div>
                 <button type="button" onClick={generateExam} disabled={busy} className={`${primaryBtn} w-full justify-center`}>
                   <Icon name="Sparkles" size={14} /> {busy ? 'جارٍ الإنشاء…' : 'أنشئ الاختبار'}
@@ -718,6 +1079,11 @@ export default function Education() {
                   </div>
 
                   <p className="mt-4 text-[14px] font-bold leading-relaxed text-slate-100">{current.question}</p>
+                  {current.shape && (
+                    <div className="mx-auto mt-3 w-full max-w-[340px] rounded-xl border border-white/[0.08] bg-white/[0.02] p-2">
+                      <ShapeFigure shape={current.shape} />
+                    </div>
+                  )}
 
                   {current.type === 'open' ? (
                     <div className="mt-3 space-y-2">
@@ -1282,6 +1648,7 @@ export default function Education() {
           {questions.map((q, i) => (
             <section key={q.id} style={{ marginBottom: 18, pageBreakInside: 'avoid' }}>
               <h3 style={{ fontSize: 15, margin: '0 0 8px' }}>س{i + 1}: {q.question}</h3>
+              {q.shape && <div style={{ width: 260, maxWidth: '80%', margin: '4px auto 10px' }}><ShapeFigure shape={q.shape} theme="print" /></div>}
               {q.type === 'open' ? (
                 <div>{[0, 1, 2].map((n) => <div key={n} style={{ borderBottom: '1px solid #999', height: 30 }} />)}</div>
               ) : (
