@@ -33,6 +33,16 @@ test('keyword routing (Arabic) picks the intended capability first', () => {
   assert.deepEqual(routeCapabilities('hi'), [])
 })
 
+test('routing covers everyday build/image/search intents (incl. dialect phrasing)', () => {
+  assert.equal(routeCapabilities('انشا لعبة اكس او')[0]?.id, 'web-app')
+  assert.equal(routeCapabilities('أنشئ لعبة تفاعلية للأطفال')[0]?.id, 'web-app')
+  assert.equal(routeCapabilities('create a game of tic tac toe')[0]?.id, 'web-app')
+  assert.equal(routeCapabilities('ارسم لي صورة عن مدينة عربية وقت الغروب')[0]?.id, 'image-gen')
+  assert.equal(routeCapabilities('ابحث عن أخبار اليوم')[0]?.id, 'web-search')
+  assert.ok(routeCapabilities('لخص لي هذا الرابط https://example.com/post').some((c) => c.id === 'web-search'))
+  assert.ok(routeCapabilities('احسب ناتج 15 في 3')[0]?.id === 'math-solver' || routeCapabilities('احسب ناتج هذا المجموع').some((c) => c.id === 'math-solver'))
+})
+
 test('fresh-info detection flags weather/news and not plain math', () => {
   assert.equal(needsFreshInfo('ما طقس القاهرة اليوم؟'), true)
   assert.equal(needsFreshInfo('كم نتيجة مباراة الأمس؟'), true)

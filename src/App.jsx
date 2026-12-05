@@ -41,6 +41,12 @@ function PageLoading() {
   )
 }
 
+/* Keep-alive pages: mounted once visited and hidden (not unmounted) when
+ * inactive, so long-running generation in the Builder/Chat (and any other
+ * section) keeps running while the user moves around the app instead of
+ * being aborted on navigation. */
+const KEPT_PATHS = ['/dashboard', '/chat', '/builder', '/pc', '/settings', '/models', '/lab', '/foundry', '/library', '/guide', '/examples', '/admin', '/status']
+
 const MOBILE_NAV = [
   { to: '/dashboard', label: 'القيادة', icon: 'LayoutDashboard' },
   { to: '/chat', label: 'المحادثة', icon: 'MessageSquare' },
@@ -88,11 +94,38 @@ function Shell() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [focusMode, setFocusMode] = useState(false)
   const [capabilityId, setCapabilityId] = useState(null)
+  const [visitedPages, setVisitedPages] = useState(() => new Set([location.pathname]))
 
   const capability = findCapability(capabilityId)
   const hideNav = location.pathname === '/chat' || location.pathname === '/builder'
 
   useEffect(() => { setSidebarOpen(false) }, [location.pathname])
+
+  useEffect(() => {
+    if (!KEPT_PATHS.includes(location.pathname)) return
+    setVisitedPages((prev) => (prev.has(location.pathname) ? prev : new Set(prev).add(location.pathname)))
+  }, [location.pathname])
+  const isKeptPath = KEPT_PATHS.includes(location.pathname)
+
+  const renderKeptPage = (path) => {
+    switch (path) {
+      case '/chat':
+        return <Chat capabilityId={capabilityId} setCapabilityId={setCapabilityId} onOpenCapabilities={() => setDrawerOpen(true)} />
+      case '/builder': return <Builder />
+      case '/settings': return <SettingsPage onOpenAdvanced={() => setSettingsOpen(true)} />
+      case '/pc': return <PcControl />
+      case '/models': return <ModelHub />
+      case '/lab': return <ModelLab />
+      case '/foundry': return <ModelFoundry />
+      case '/library': return <Library />
+      case '/guide': return <PlatformGuide />
+      case '/examples': return <ProductivityCenter />
+      case '/admin': return <AdminPanel />
+      case '/status': return <Diagnostics />
+      case '/dashboard':
+      default: return <Dashboard />
+    }
+  }
 
   /* لوحة الأوامر والاختصارات العامة */
   useEffect(() => {
@@ -183,37 +216,22 @@ function Shell() {
           <main className="flex-1 min-h-0 overflow-hidden relative">
             <AppErrorBoundary resetKey={location.pathname}>
             <Suspense fallback={<PageLoading />}>
+            {KEPT_PATHS.filter((path) => visitedPages.has(path)).map((path) => (
+              <div key={path} hidden={location.pathname !== path} aria-hidden={location.pathname !== path} className="h-full overflow-hidden">
+                {renderKeptPage(path)}
+              </div>
+            ))}
+            {!isKeptPath && (
             <Routes>
               <Route path="/" element={<Navigate to="/dashboard" replace />} />
-              <Route path="/dashboard" element={<Dashboard />} />
-              <Route
-                path="/chat"
-                element={
-                  <Chat
-                    capabilityId={capabilityId}
-                    setCapabilityId={setCapabilityId}
-                    onOpenCapabilities={() => setDrawerOpen(true)}
-                  />
-                }
-              />
-              <Route path="/builder" element={<Builder />} />
-              <Route path="/pc" element={<PcControl />} />
-              <Route path="/settings" element={<SettingsPage onOpenAdvanced={() => setSettingsOpen(true)} />} />
-              <Route path="/models" element={<ModelHub />} />
-              <Route path="/lab" element={<ModelLab />} />
-              <Route path="/foundry" element={<ModelFoundry />} />
-              <Route path="/library" element={<Library />} />
-              <Route path="/guide" element={<PlatformGuide />} />
-              <Route path="/examples" element={<ProductivityCenter />} />
               <Route path="/help" element={<ProductivityCenter />} />
               <Route path="/privacy" element={<ProductivityCenter />} />
               <Route path="/activity" element={<ProductivityCenter />} />
               <Route path="/workflows" element={<ProductivityCenter />} />
               <Route path="/setup" element={<ProductivityCenter />} />
-              <Route path="/admin" element={<AdminPanel />} />
-              <Route path="/status" element={<Diagnostics />} />
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>
+            )}
             </Suspense>
             </AppErrorBoundary>
           </main>

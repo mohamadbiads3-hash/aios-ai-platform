@@ -245,6 +245,7 @@ export default function Builder() {
   const publishedUrlRef = useRef('')
   const builderTargetRef = useRef('web')
   const [pendingStart, setPendingStart] = useState(null)
+  const lastBuildRequestRef = useRef({ text: '', at: 0 })
   const lastLiveParseRef = useRef(0)
   const previewStorageRef = useRef(null)
   if (!previewStorageRef.current) {
@@ -482,6 +483,33 @@ export default function Builder() {
     if (promptText) setPendingStart(promptText)
     return id
   }
+
+  /* يطلب قسم المحادثة فتح طلب بناء هنا (زر «ابنِه في الاستوديو» في شريط القدرات) */
+  useEffect(() => {
+    const startFromText = (raw) => {
+      const text = String(raw || '').trim()
+      if (!text) return
+      const now = Date.now()
+      if (lastBuildRequestRef.current.text === text && now - lastBuildRequestRef.current.at < 10000) return
+      lastBuildRequestRef.current = { text, at: now }
+      if (busyRef.current || planBusy) {
+        pushToast('انتظر انتهاء البناء الحالي أولاً ثم أعد الطلب', 'warn')
+        return
+      }
+      createNewProject({ promptText: text, target: 'web', title: text })
+    }
+    const handler = (e) => startFromText(e.detail?.text)
+    window.addEventListener('aios:build-request', handler)
+    try {
+      const queued = sessionStorage.getItem('aios_pending_build')
+      if (queued) {
+        sessionStorage.removeItem('aios_pending_build')
+        startFromText(queued)
+      }
+    } catch { /* storage unavailable: event path still works when mounted */ }
+    return () => window.removeEventListener('aios:build-request', handler)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [planBusy])
 
   const deleteProject = async (id) => {
     try { await db.delete('projects', id) } catch { /* refresh below surfaces reality */ }
