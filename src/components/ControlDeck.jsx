@@ -10,6 +10,7 @@ const COMBOS = [
   { keys: 'ctrl+a', label: 'تحديد الكل' },
   { keys: 'ctrl+z', label: 'تراجع' },
   { keys: 'alt+tab', label: 'تبديل نافذة' },
+  { keys: 'win', label: 'قائمة ابدأ' },
   { keys: 'win+d', label: 'سطح المكتب' },
   { keys: 'ctrl+shift+esc', label: 'مدير المهام' },
   { keys: 'enter', label: 'Enter' },
@@ -29,6 +30,7 @@ const OPS_HELP = `العمليات المتاحة (استخدم واحدة أو 
 - {"op":"window.focus","title":"اسم النافذة"}
 - {"op":"window.close","title":"اسم النافذة"}
 - {"op":"app.launch","name":"notepad"}
+- {"op":"app.launch","name":"ms-settings:"} (الإعدادات في Windows)
 - {"op":"sys.volume","level":40}
 - {"op":"sys.power","action":"lock|sleep|restart|shutdown"}
 - {"op":"clip.get"}
@@ -44,6 +46,42 @@ const OPS_HELP = `العمليات المتاحة (استخدم واحدة أو 
 - {"op":"a11y.invoke","app":"notepad","pid":1234,"hwnd":123456,"target":"0.0","action":"invoke|toggle|select|expand|collapse|setValue","expectedName":"اسم العنصر","automationId":"معرّف العنصر","controlType":"ControlType.Button","value":"نص صريح عند setValue"}`
 
 const MAX_PLAN_OPS = 12
+
+/*
+ * فتح التطبيقات بالفأرة والرؤية (تدفق حتمي لا يعتمد على تخمين النموذج للإحداثيات):
+ * نقر زر ابدأ الحقيقي حسب إصدار Windows ← كتابة اسم التطبيق في بحث ابدأ ←
+ * العثور على نتيجة البحث في شجرة عناصر النافذة ونقرها بالفأرة في مركزها الفعلي،
+ * مع لقطة تحقق في كل مرحلة. الاحتياط الأخير تشغيل مباشر بمعرف التطبيق.
+ */
+const VISUAL_APPS = [
+  { label: 'الإعدادات', aliases: ['الإعدادات', 'الاعدادات', 'إعدادات', 'settings', 'setting'], search: 'Settings', fallback: 'ms-settings:', verifyWords: ['settings', 'الإعدادات', 'الاعدادات'] },
+  { label: 'المفكرة', aliases: ['المفكرة', 'المفكره', 'notepad'], search: 'Notepad', fallback: 'notepad.exe', verifyWords: ['notepad', 'المفكرة'] },
+  { label: 'الحاسبة', aliases: ['الحاسبة', 'الحاسبه', 'calculator', 'calc'], search: 'Calculator', fallback: 'calc.exe', verifyWords: ['calculator', 'الحاسبة'] },
+  { label: 'الرسام', aliases: ['الرسام', 'paint', 'mspaint'], search: 'Paint', fallback: 'mspaint.exe', verifyWords: ['paint', 'الرسام'] },
+  { label: 'مستكشف الملفات', aliases: ['مستكشف الملفات', 'explorer', 'file explorer'], search: 'File Explorer', fallback: 'explorer.exe', verifyWords: ['explorer', 'المستكشف', 'file explorer'] },
+  { label: 'المتصفح كروم', aliases: ['chrome', 'كروم', 'المتصفح', 'متصفح'], search: 'Chrome', fallback: 'chrome.exe', verifyWords: ['chrome'] },
+  { label: 'PowerShell', aliases: ['powershell', 'باورشل'], search: 'PowerShell', fallback: 'powershell.exe', verifyWords: ['powershell'] },
+  { label: 'لوحة التحكم', aliases: ['لوحة التحكم', 'control panel'], search: 'Control Panel', fallback: 'control.exe', verifyWords: ['control panel', 'لوحة التحكم'] },
+  { label: 'الطرفية', aliases: ['الطرفية', 'الترمينال', 'terminal', 'cmd'], search: 'Terminal', fallback: 'powershell.exe', verifyWords: ['terminal', 'powershell', 'windows terminal'] },
+]
+
+function matchVisualOpenApp(q) {
+  const text = String(q || '')
+  if (!/(افتح|افتحي|شغّل|شغل|ابدأ)/.test(text)) return null
+  const lower = text.toLowerCase()
+  let best = null
+  for (const app of VISUAL_APPS) {
+    for (const a of app.aliases) {
+      if (lower.includes(a.toLowerCase()) && (!best || a.length > best._len)) best = { ...app, _len: a.length }
+    }
+  }
+  if (best) { delete best._len; return best }
+  const hasMouseCue = /(فأر|ماوس|mouse|شاشة|رؤية|رؤيه|بصري|vision|انقر)/i.test(text)
+  if (!hasMouseCue) return null
+  const extracted = text.replace(/(افتح|افتحي|شغّل|شغل|ابدأ|باستخدام|بالفأرة|بالماوس|ورؤيتها|ورؤية|الرؤية|الشاشة|على الشاشة|لي|من فضلك|رجاءً)/g, ' ').replace(/\s+/g, ' ').trim()
+  if (extracted.length < 2 || extracted.length > 40) return null
+  return { label: extracted, search: extracted, fallback: null, verifyWords: [extracted.toLowerCase()] }
+}
 const DECK_TABS = [
   { id: 'tasks', label: 'المحادثة', icon: 'Sparkles' },
   { id: 'screen', label: 'الشاشة', icon: 'Monitor' },
@@ -292,6 +330,22 @@ export default function ControlDeck({ online, info, onConnect, conversationOnly 
     else setMessages((prev) => [...prev, userMessage])
     setTaskText('')
     setPlanBusy(true)
+    /* طلبات «افتح تطبيقًا بالفأرة والرؤية» تُنفّذ بتدفق بصري حتمي بدل تخطيط النموذج الأعمى */
+    const visualApp = online ? matchVisualOpenApp(q) : null
+    if (visualApp) {
+      try {
+        const report = await visualOpenAppFlow(visualApp)
+        setMessages((prev) => [...prev, { id: `m_${Date.now()}_a`, role: 'assistant', text: report }])
+        recordActivity({ title: `فتح ${visualApp.label} بالفأرة والرؤية`, area: 'الكمبيوتر', status: 'success', detail: 'تدفق بصري مباشر' })
+      } catch (err) {
+        const text = `تعذّر فتح «${visualApp.label}» بالفأرة والرؤية: ${err?.message || 'خطأ غير معروف'}`
+        setMessages((prev) => [...prev, { id: `m_${Date.now()}_a`, role: 'assistant', text }])
+        recordActivity({ title: `فشل فتح ${visualApp.label} بصريًا`, area: 'الكمبيوتر', status: 'error', detail: String(err?.message || '').slice(0, 60) })
+      } finally {
+        setPlanBusy(false)
+      }
+      return
+    }
     const readAccessibilityForPlan = allowAccessibilityRead
     const observed = []
     setAllowAccessibilityRead(false)
@@ -325,6 +379,7 @@ ${operationsHelp}
 - لا تُدرج عمليات استكشافية أو خطوات إضافية غير لازمة. إذا كانت معلومة أساسية ناقصة أو الهدف ملتبساً، اسأل سؤالاً في reply واجعل ops مصفوفة فارغة.
 - اجمع القدرات المناسبة في خطة واحدة عند الحاجة، مثل تشغيل تطبيق ثم كتابة نص ثم حفظه في ملف.
 - لا تخمّن إحداثيات الفأرة أو أسماء النوافذ أو مسارات الملفات؛ إذا لزم هدف غير معروف فاطلب توضيحاً في reply واجعل ops مصفوفة فارغة.
+- لفتح تطبيق معروف استخدم app.launch بمعرّفه الصحيح (ms-settings: للإعدادات، notepad.exe للمفكرة، calc.exe للحاسبة) بدل تخمين إحداثيات النقر.
 - إذا طلب المستخدم المجلد الحالي فاستخدم المسار الخاص "@cwd"؛ سيُحلّ محلياً ولن يُرسل مسار الجهاز إلى النموذج.
 - لا تستخدم shell.exec إلا إذا طلب المستخدم أمراً طرفياً أو كان ضرورياً بوضوح؛ اكتب الأمر كاملاً ليتمكن المستخدم من مراجعته.
 - لا تحذف ملفات أو تقتل عمليات، ولا تكتب ملفاً أو تغيّر الحافظة إلا إذا طلب المستخدم ذلك صراحة.
@@ -408,6 +463,86 @@ ${context}${desktopObservation}`
     if (op.op === 'clip.get') return `محتوى الحافظة:\n${String(result.text || '').slice(0, 1000)}`
     if (op.op === 'shot.capture') return result.dataUrl ? (conversationOnly ? 'التُقطت لقطة الشاشة محليًا وستظهر في المحادثة.' : 'التُقطت الشاشة؛ افتح تبويب «الشاشة» لمعاينتها.') : 'اكتمل طلب لقطة الشاشة.'
     return result.note || 'تمت الخطوة.'
+  }
+
+  const waitMs = (ms) => new Promise((r) => setTimeout(r, ms))
+
+  /* تدفق بصري حتمي: ابدأ ← بحث ← نقر النتيجة بالفأرة (من شجرة العناصر) ← تحقق بلقطة وقائمة نوافذ */
+  const visualOpenAppFlow = async (app) => {
+    const lines = [`أفتح «${app.label}» بالفأرة مع لقطات تحقق:`]
+    const snap = async (tag) => {
+      try {
+        const r = await pcDo({ op: 'shot.capture' })
+        if (r?.dataUrl) { setShot(r.dataUrl); lines.push(`📸 ${tag}`) }
+      } catch { /* اللقطة للتحقق البصري فقط */ }
+    }
+    const scr = await pcDo({ op: 'screen.info' })
+    const w = Number(scr?.screen?.width) || 1920
+    const h = Number(scr?.screen?.height) || 1080
+    lines.push(`أبعاد الشاشة: ${w}×${h}`)
+    await snap('لقطة قبل البدء')
+    let isWin11 = true
+    try {
+      const r = await pcExec("(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion').CurrentBuildNumber", undefined, { shell: info?.platform === 'win32' ? 'powershell.exe' : undefined })
+      const build = Number(String(r.output || '').trim())
+      if (Number.isFinite(build) && build > 0) isWin11 = build >= 22000
+    } catch { /* افترض الحديث */ }
+    const startX = isWin11 ? Math.round(w / 2) : 26
+    const startY = Math.max(10, h - 24)
+    note(`فتح ${app.label}: نقر زر ابدأ (${startX}, ${startY})`, true)
+    await pcDo({ op: 'mouse.click', x: startX, y: startY, button: 'left', count: 1 })
+    await waitMs(1100)
+    await snap('قائمة ابدأ مفتوحة')
+    await pcDo({ op: 'key.type', text: app.search })
+    lines.push(`كُتب في بحث ابدأ: ${app.search}`)
+    await waitMs(1500)
+    await snap('نتائج البحث')
+    let clickedByA11y = false
+    try {
+      const treeRes = await pcDo({ op: 'a11y.tree', depth: 4, maxNodes: 140 })
+      const flat = []
+      const walk = (n) => { if (!n) return; if (Array.isArray(n.actions) && n.actions.length) flat.push(n); (n.children || []).forEach(walk) }
+      walk(treeRes?.tree)
+      const normArText = (s) => String(s || '').toLowerCase().replace(/ال(?=\S)/g, '').replace(/[إأآ]/g, 'ا').replace(/ة/g, 'ه')
+      const needle = normArText(app.search)
+      const labelNeedle = normArText(app.label)
+      const usable = flat.filter((n) => n.enabled && n.bounds?.width > 0).map((n) => ({ ...n, _normName: normArText(n.name) }))
+      const node = usable.find((n) => n._normName.includes(needle) || (labelNeedle && n._normName.includes(labelNeedle)))
+        || usable.find((n) => needle.split(/\s+/).some((p) => p.length > 3 && n._normName.includes(p)))
+      if (node) {
+        const cx = Math.round(node.bounds.x + node.bounds.width / 2)
+        const cy = Math.round(node.bounds.y + node.bounds.height / 2)
+        await pcDo({ op: 'mouse.click', x: cx, y: cy, button: 'left', count: 1 })
+        lines.push(`نُقرت نتيجة «${node.name || node.controlType}» بالفأرة عند (${cx}, ${cy})`)
+        clickedByA11y = true
+      }
+    } catch { /* أكمل بلوحة المفاتيح */ }
+    if (!clickedByA11y) {
+      await pcDo({ op: 'key.press', keys: 'enter' })
+      lines.push('ضُغط Enter لفتح أول نتيجة')
+    }
+    await waitMs(2200)
+    await snap('بعد الفتح')
+    const normArText = (s) => String(s || '').toLowerCase().replace(/ال(?=\S)/g, '').replace(/[إأآ]/g, 'ا').replace(/ة/g, 'ه')
+    const checkOpen = async () => {
+      try {
+        const r = await pcDo({ op: 'window.list' })
+        const titles = (r.windows || []).map((x) => String(x.title || ''))
+        const hit = titles.find((t) => (app.verifyWords || []).some((word) => normArText(t).includes(normArText(word))))
+        return hit || null
+      } catch { return null }
+    }
+    let openedTitle = await checkOpen()
+    if (!openedTitle) { await waitMs(1800); openedTitle = await checkOpen() }
+    if (!openedTitle && app.fallback) {
+      lines.push(`لم أجد نافذة «${app.label}» بعد — أجرّب التشغيل المباشر الاحتياطي (${app.fallback})`)
+      await pcDo({ op: 'app.launch', name: app.fallback })
+      await waitMs(2200)
+      openedTitle = await checkOpen()
+      await snap('بعد التشغيل الاحتياطي')
+    }
+    lines.push(openedTitle ? `✅ فُتح «${app.label}» — النافذة الظاهرة: ${openedTitle}` : `⚠️ لم أتحقق من فتح «${app.label}» في قائمة النوافذ — راجع اللقطة أعلاه في المحادثة`)
+    return lines.join('\n')
   }
 
   const executePlan = async () => {
@@ -753,7 +888,7 @@ ${context}${desktopObservation}`
                     </div>
                   ))
                 )}
-                {conversationOnly && shot && (
+                {shot && (
                   <div className="mx-auto w-full max-w-3xl overflow-hidden rounded-2xl border border-emerald-300/15 bg-emerald-300/[0.025]">
                     <p className="border-b border-white/[0.06] px-3 py-2 text-[10px] text-emerald-100/80">آخر لقطة تحقق محلية — لم تُرسل إلى النموذج</p>
                     <img src={shot} alt="لقطة تحقق محلية بعد آخر خطوة" className="block max-h-[300px] w-full bg-black/40 object-contain" />
