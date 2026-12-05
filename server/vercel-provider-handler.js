@@ -1,4 +1,4 @@
-import { completeWithUserKey, listUserKeyModels, ProviderError } from './provider-llm.js'
+import { completeWithUserKey, listUserKeyModels, streamWithUserKey, ProviderError } from './provider-llm.js'
 import { verifySupabaseSession } from './supabase-auth.js'
 
 const MAX_BODY_BYTES = 96 * 1024
@@ -95,6 +95,37 @@ function reportError(res, error) {
   return sendJson(res, 502, { error: { code: 'PROVIDER_UPSTREAM_ERROR', message: 'تعذّر إكمال طلب المزوّد؛ لم تُسجّل بيانات المفتاح.' } })
 }
 
+const SSE_HEADERS = {
+  'Content-Type': 'text/event-stream; charset=utf-8',
+  'Cache-Control': 'no-cache, no-transform',
+  Connection: 'keep-alive',
+}
+
+async function writeProviderStream(res, params) {
+  let started = false
+  try {
+    for await (const text of streamWithUserKey(params)) {
+      if (!started) {
+        res.writeHead(200, SSE_HEADERS)
+        started = true
+      }
+      res.write(`data: ${JSON.stringify({ text })}\n\n`)
+    }
+    if (!started) res.writeHead(200, SSE_HEADERS)
+    res.write('data: [DONE]\n\n')
+    return res.end()
+  } catch (error) {
+    if (!started) return reportError(res, error)
+    try {
+      const code = error?.code || 'PROVIDER_STREAM_ERROR'
+      const message = error?.message || 'فشل بث المزوّد'
+      res.write(`data: ${JSON.stringify({ error: { code, message } })}\n\n`)
+    } catch { /* response already gone */ }
+    try { res.end() } catch { /* ignore */ }
+    return undefined
+  }
+}
+
 export async function handleProviderApi(req, res, action) {
   setBaseHeaders(res)
   const origin = String(header(req, 'origin') || '')
@@ -126,6 +157,16 @@ export async function handleProviderApi(req, res, action) {
       return sendJson(res, 429, { error: { code: 'RATE_LIMITED', message: 'تجاوزت الحد القصير لطلبات المزوّد لهذا الحساب.' } })
     }
 
+    if (action === 'stream') {
+      return writeProviderStream(res, {
+        provider: body.provider,
+        apiKey: body.apiKey,
+        model: body.model,
+        system: body.system,
+        messages: body.messages,
+        origin,
+      })
+    }
     if (action === 'models') {
       const models = await listUserKeyModels({ provider: body.provider, apiKey: body.apiKey, origin })
       return sendJson(res, 200, { models })

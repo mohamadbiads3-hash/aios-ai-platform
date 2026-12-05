@@ -129,6 +129,107 @@ function cleanMessages(system, input) {
   return messages
 }
 
+async function providerErrorFromResponse(response) {
+  const raw = await response.text().catch(() => '')
+  if (raw.length > MAX_RESPONSE_LENGTH) return new ProviderError('رد المزوّد أكبر من الحد المسموح.', 'PROVIDER_RESPONSE_TOO_LARGE', 502)
+  const status = response.status === 401 || response.status === 403 ? 401
+    : response.status === 429 ? 429
+      : response.status >= 500 ? 502 : 400
+  const message = status === 401 ? 'رفض المزوّد المفتاح أو الصلاحيات.'
+    : status === 429 ? 'فرض المزوّد حداً مؤقتاً للطلبات.'
+      : 'رفض المزوّد الطلب؛ تحقق من المفتاح والنموذج.'
+  return new ProviderError(message, 'PROVIDER_REJECTED', status)
+}
+
+async function* readSseTexts(body, extract) {
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let total = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    total += value.length
+    if (total > MAX_RESPONSE_LENGTH * 5) throw new ProviderError('رد المزوّد أكبر من الحد المسموح.', 'PROVIDER_RESPONSE_TOO_LARGE', 502)
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split('\n')
+    buffer = lines.pop() || ''
+    for (const rawLine of lines) {
+      const line = rawLine.trim()
+      if (!line.startsWith('data:')) continue
+      const data = line.slice(5).trim()
+      if (data === '[DONE]') return
+      let parsed
+      try { parsed = JSON.parse(data) } catch { continue }
+      const text = extract(parsed)
+      if (text) yield text
+    }
+  }
+}
+
+/**
+ * Streaming variant of completeWithUserKey: yields text deltas as the
+ * provider emits them (OpenAI-compatible SSE or Gemini alt=sse).
+ */
+export async function* streamWithUserKey({ provider: providerId, apiKey, model, system, messages, origin = '' }) {
+  const { provider, key } = credentials(providerId, apiKey)
+  if (typeof model !== 'string' || !model.trim() || model.length > 250) throw new ProviderError('اختر نموذجاً صالحاً.', 'MODEL_REQUIRED', 400)
+  const clean = cleanMessages(system, messages)
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 10 * 60 * 1000)
+  try {
+    if (provider.family === 'gemini') {
+      const contents = clean
+        .filter((message) => message.role !== 'system')
+        .map((message) => ({ role: message.role === 'assistant' ? 'model' : 'user', parts: [{ text: message.content }] }))
+      const systemText = clean.find((message) => message.role === 'system')?.content
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key, Accept: 'text/event-stream' },
+          body: JSON.stringify({
+            ...(systemText ? { systemInstruction: { parts: [{ text: systemText }] } } : {}),
+            contents,
+            generationConfig: { maxOutputTokens: maxOutputTokens() },
+          }),
+          signal: controller.signal,
+          cache: 'no-store',
+        },
+      )
+      if (!response.ok || !response.body) throw await providerErrorFromResponse(response)
+      yield* readSseTexts(response.body, (data) => (data?.candidates?.[0]?.content?.parts || []).map((part) => part?.text || '').join(''))
+      return
+    }
+
+    const headers = { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', Accept: 'text/event-stream' }
+    if (providerId === 'openrouter' && origin) {
+      headers['HTTP-Referer'] = origin
+      headers['X-Title'] = 'AI Operating System'
+    }
+    const response = await fetch(provider.chatUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ model, messages: clean, stream: true, max_tokens: maxOutputTokens() }),
+      signal: controller.signal,
+      cache: 'no-store',
+    })
+    if (!response.ok || !response.body) throw await providerErrorFromResponse(response)
+    yield* readSseTexts(response.body, (data) => {
+      const content = data?.choices?.[0]?.delta?.content ?? data?.choices?.[0]?.message?.content
+      if (typeof content === 'string') return content
+      if (Array.isArray(content)) return content.map((part) => part?.text || '').join('')
+      return extractOpenAIText(data)
+    })
+  } catch (error) {
+    if (error instanceof ProviderError) throw error
+    if (error?.name === 'AbortError') throw new ProviderError('انتهت مهلة الاتصال بالمزوّد.', 'PROVIDER_TIMEOUT', 504)
+    throw new ProviderError('تعذّر الاتصال بالمزوّد من الخادم.', 'PROVIDER_UNREACHABLE', 502)
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 function extractOpenAIText(data) {
   const content = data?.choices?.[0]?.message?.content
   if (typeof content === 'string') return content

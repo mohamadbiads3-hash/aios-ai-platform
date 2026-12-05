@@ -3,7 +3,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { existsSync } from 'node:fs'
 import { authenticateRequest } from './auth.js'
-import { completeChat, listAllowedModels } from './llm.js'
+import { completeChat, listAllowedModels, streamCompleteChat } from './llm.js'
+import { handleProviderApi } from './vercel-provider-handler.js'
 import { completeWithUserKey, listUserKeyModels, ProviderError } from './provider-llm.js'
 import { supabaseConfig, verifySupabaseSession } from './supabase-auth.js'
 
@@ -192,6 +193,42 @@ app.post('/api/llm/provider/chat', requireProviderSession, providerRateLimit, as
     return res.json(result)
   } catch (error) {
     return sendProviderError(res, error)
+  }
+})
+
+// Streaming provider chat: same auth/origin/rate rules as the Vercel
+// handler (shared implementation), emitting SSE `data: {"text": ...}`.
+app.post('/api/llm/provider/chat/stream', (req, res) => handleProviderApi(req, res, 'stream'))
+
+app.post('/api/llm/chat/stream', authenticateRequest, rateLimit, async (req, res) => {
+  let started = false
+  const streamHeaders = {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+  }
+  try {
+    await streamCompleteChat({
+      model: req.body?.model,
+      messages: req.body?.messages,
+      onChunk: (text) => {
+        if (!started) {
+          res.writeHead(200, streamHeaders)
+          started = true
+        }
+        res.write(`data: ${JSON.stringify({ text })}\n\n`)
+      },
+    })
+    if (!started) res.writeHead(200, streamHeaders)
+    res.write('data: [DONE]\n\n')
+    return res.end()
+  } catch (error) {
+    if (!started) return sendSafeError(res, error)
+    try {
+      res.write(`data: ${JSON.stringify({ error: { code: error?.code || 'MANUS_STREAM_ERROR', message: error?.message || 'فشل بث النموذج' } })}\n\n`)
+    } catch { /* response already gone */ }
+    try { res.end() } catch { /* ignore */ }
+    return undefined
   }
 })
 

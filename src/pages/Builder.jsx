@@ -652,6 +652,14 @@ ${research.notes}`
       streamRef.current += piece
       setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, content: (m.content || '') + piece } : m)))
     }
+    const appendTokenLive = (piece) => {
+      appendToken(piece)
+      const now = Date.now()
+      if (now - lastLiveParseRef.current > 700) {
+        lastLiveParseRef.current = now
+        applyParse(streamRef.current)
+      }
+    }
     const appendThinking = (piece) => setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, thinking: (m.thinking || '') + piece } : m)))
 
     try {
@@ -702,10 +710,12 @@ ${research.notes}`
           ? allHistory.filter((m) => m.role === 'user').slice(-4).map((m) => ({ ...m, content: m.content.slice(-1200) }))
           : allHistory.slice(-12)
         update({ stages: [{ label: 'توليد المشروع', status: 'active' }] })
+        let streamed = false
+        const streamToken = (piece) => { streamed = true; appendTokenLive(piece) }
         const text = settings.provider === 'cloudkey'
-          ? await keyedCloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: buildSystem(), messages: history, signal: requestController.signal })
-          : await cloudChat({ model: settings.cloudModel, system: buildSystem(), messages: history, profile: settings.cloudProfile, signal: requestController.signal, onToken: () => {} })
-        appendToken(text)
+          ? await keyedCloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: buildSystem(), messages: history, signal: requestController.signal, onToken: streamToken })
+          : await cloudChat({ model: settings.cloudModel, system: buildSystem(), messages: history, profile: settings.cloudProfile, signal: requestController.signal, onToken: streamToken })
+        if (!streamed) appendToken(text)
         update({ stages: [{ label: 'توليد المشروع', status: 'done' }] })
       }
 

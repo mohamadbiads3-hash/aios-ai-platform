@@ -13,7 +13,7 @@
  */
 import { liveSearch, webResearch } from './weblive'
 import { listManusModels, manusChat } from './lib/manus-api'
-import { completeWithProvider, fetchProviderModels } from './lib/provider-api'
+import { completeWithProvider, completeWithProviderStream, fetchProviderModels } from './lib/provider-api'
 import { readProviderKey } from './lib/provider-key-store'
 import { BRIDGE_VERSION, BRIDGE_FILENAME } from './bridgeScript'
 
@@ -872,9 +872,10 @@ export async function cloudChat({ system, messages, onToken, profile, model, sig
       model,
       messages: [...(sys ? [{ role: 'system', content: sys }] : []), ...history],
       signal,
+      onToken: onToken || undefined,
     })
     const text = res.text
-    onToken?.(text)
+    if (!onToken) onToken?.(text)
     return text
   } catch (err) {
     throw err
@@ -924,11 +925,12 @@ export function findCloudProvider(id) {
 }
 
 /** محادثة عبر مفتاح المستخدم الشخصي؛ لا يمر المفتاح في إعدادات التطبيق أو خادمه. */
-export async function keyedCloudChat({ provider, model, system, messages, signal }) {
+export async function keyedCloudChat({ provider, model, system, messages, signal, onToken }) {
   const p = findCloudProvider(provider)
   const apiKey = readProviderKey(p.id)
   if (!apiKey) throw new LocalError('أضف مفتاحك الشخصي في إعدادات النماذج أولاً.', 'KEY_REQUIRED')
   if (signal?.aborted) throw new LocalError('أُلغي الطلب', 'ABORTED')
+  if (onToken) return completeWithProviderStream({ providerId: p.id, apiKey, model, system, messages, signal, onToken })
   return completeWithProvider({ providerId: p.id, apiKey, model, system, messages, signal })
 }
 

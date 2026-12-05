@@ -120,7 +120,7 @@ function normalizeMessages(input) {
   return messages
 }
 
-export async function completeChat({ model, messages }) {
+async function selectAllowedModel(model) {
   if (typeof model !== 'string' || !model.trim()) {
     const err = new Error('اختر نموذجاً من قائمة Manus المتاحة.')
     err.code = 'MODEL_REQUIRED'
@@ -133,19 +133,25 @@ export async function completeChat({ model, messages }) {
     err.code = 'MODEL_NOT_ALLOWED'
     throw err
   }
+  return selected
+}
 
-  const cleanMessages = normalizeMessages(messages)
+function buildChatPayload(selected, cleanMessages, stream) {
   const configuredMax = Number.parseInt(process.env.MANUS_MAX_OUTPUT_TOKENS || '1024', 10)
   const maxTokens = Math.max(128, Math.min(Number.isFinite(configuredMax) ? configuredMax : 1024, 8192))
   const isOpenAi = /(?:^|\/)gpt(?:[-/]|$)/i.test(selected.id) || /openai/i.test(selected.provider)
-  const payload = {
+  return {
     model: selected.id,
     messages: cleanMessages,
-    stream: false,
-    ...(isOpenAi
-      ? { max_completion_tokens: maxTokens }
-      : { max_tokens: maxTokens }),
+    stream,
+    ...(isOpenAi ? { max_completion_tokens: maxTokens } : { max_tokens: maxTokens }),
   }
+}
+
+export async function completeChat({ model, messages }) {
+  const selected = await selectAllowedModel(model)
+  const cleanMessages = normalizeMessages(messages)
+  const payload = buildChatPayload(selected, cleanMessages, false)
   const response = await upstream('chat/completions', {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -157,4 +163,97 @@ export async function completeChat({ model, messages }) {
     throw err
   }
   return { text, model: selected.id, usage: response.usage || null }
+}
+
+async function upstreamResponse(path, init = {}) {
+  const { base, key } = requiredRuntime()
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 600_000)
+  try {
+    const response = await fetch(`${base}/v1/${path}`, {
+      ...init,
+      signal: controller.signal,
+      headers: {
+        Authorization: `Bearer ${key}`,
+        Accept: 'text/event-stream',
+        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+        ...init.headers,
+      },
+    })
+    if (!response.ok) {
+      await response.text().catch(() => '')
+      const err = new Error('رفضت خدمة Manus الطلب.')
+      err.status = response.status
+      err.code = [402, 412].includes(response.status) ? 'MANUS_USAGE_EXHAUSTED' : 'MANUS_UPSTREAM_ERROR'
+      throw err
+    }
+    return { response, clearTimer: () => clearTimeout(timeout) }
+  } catch (error) {
+    clearTimeout(timeout)
+    if (error?.name === 'AbortError') {
+      const err = new Error('انتهت مهلة استجابة خدمة Manus.')
+      err.code = 'MANUS_TIMEOUT'
+      throw err
+    }
+    throw error
+  }
+}
+
+/** Streaming variant of completeChat: forwards text deltas via onChunk. */
+export async function streamCompleteChat({ model, messages, onChunk }) {
+  const selected = await selectAllowedModel(model)
+  const cleanMessages = normalizeMessages(messages)
+  const payload = buildChatPayload(selected, cleanMessages, true)
+  const { response, clearTimer } = await upstreamResponse('chat/completions', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  try {
+    if (!response.body) {
+      const err = new Error('لم يُرجع نموذج Manus نصاً قابلاً للاستخدام.')
+      err.code = 'EMPTY_COMPLETION'
+      throw err
+    }
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    let full = ''
+    let total = 0
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      total += value.length
+      if (total > 5_000_000) {
+        const err = new Error('رد خدمة Manus أكبر من الحد المسموح.')
+        err.code = 'UPSTREAM_TOO_LARGE'
+        throw err
+      }
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split('\n')
+      buffer = lines.pop() || ''
+      for (const rawLine of lines) {
+        const line = rawLine.trim()
+        if (!line.startsWith('data:')) continue
+        const data = line.slice(5).trim()
+        if (data === '[DONE]') break
+        let parsed
+        try { parsed = JSON.parse(data) } catch { continue }
+        const choice = parsed?.choices?.[0]
+        const content = choice?.message?.content ?? choice?.delta?.content
+        const text = typeof content === 'string' ? content : Array.isArray(content) ? content.map((part) => part?.text || '').join('') : ''
+        if (text) {
+          full += text
+          onChunk?.(text)
+        }
+      }
+    }
+    if (!full.trim()) {
+      const err = new Error('لم يُرجع نموذج Manus نصاً قابلاً للاستخدام.')
+      err.code = 'EMPTY_COMPLETION'
+      throw err
+    }
+    return { text: full, model: selected.id }
+  } finally {
+    clearTimer()
+  }
 }

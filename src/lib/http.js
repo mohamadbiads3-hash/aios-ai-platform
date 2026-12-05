@@ -82,6 +82,23 @@ export const http = {
   },
 }
 
+/**
+ * Parse one SSE line (`data: ...`) from our streaming LLM endpoints.
+ * Returns { done: true } for [DONE], { done: false, value } for JSON
+ * payloads, and null for comments/blank/other lines.
+ */
+export function sseDataPayload(line) {
+  const text = String(line || '').trim()
+  if (!text.startsWith('data:')) return null
+  const data = text.slice(5).trim()
+  if (data === '[DONE]') return { done: true }
+  try {
+    return { done: false, value: JSON.parse(data) }
+  } catch {
+    return null
+  }
+}
+
 function parseJsonResult(res) {
   if (res.status < 200 || res.status >= 300) {
     const err = new Error(`Upstream returned ${res.status}`)

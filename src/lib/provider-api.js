@@ -1,14 +1,14 @@
 import { supabase, supabaseConfigured } from './supabaseClient'
+import { sseDataPayload } from './http'
 
 const API_BASE = String(import.meta.env.VITE_LLM_API_BASE || '').trim().replace(/\/$/, '')
 
-async function providerRequest(path, payload, signal) {
+async function sessionToken() {
   if (!supabaseConfigured || !supabase) {
     const error = new Error('يلزم إعداد Supabase وتسجيل الدخول قبل استخدام مزود الاستدلال.')
     error.code = 'AUTH_REQUIRED'
     throw error
   }
-
   const { data, error: sessionError } = await supabase.auth.getSession()
   const accessToken = data?.session?.access_token
   if (sessionError || !accessToken) {
@@ -16,6 +16,11 @@ async function providerRequest(path, payload, signal) {
     error.code = 'AUTH_REQUIRED'
     throw error
   }
+  return accessToken
+}
+
+async function providerRequest(path, payload, signal) {
+  const accessToken = await sessionToken()
 
   let response
   try {
@@ -59,4 +64,67 @@ export async function completeWithProvider({ providerId, apiKey, model, system, 
     throw error
   }
   return data.text
+}
+
+/**
+ * Streaming variant: emits each text delta via onToken as the provider
+ * streams it (SSE from /api/llm/provider/chat/stream) and resolves with
+ * the complete accumulated text.
+ */
+export async function completeWithProviderStream({ providerId, apiKey, model, system, messages, signal, onToken }) {
+  const accessToken = await sessionToken()
+  let response
+  try {
+    response = await fetch(`${API_BASE}/api/llm/provider/chat/stream`, {
+      method: 'POST',
+      signal,
+      headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({ provider: providerId, apiKey, model, system, messages }),
+    })
+  } catch {
+    const error = new Error('تعذّر الوصول إلى خادم النماذج؛ تحقق من نشر وظائف API وإعداد النطاق.')
+    error.code = 'PROVIDER_SERVER_UNREACHABLE'
+    throw error
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}))
+    const detail = data?.error || {}
+    const error = new Error(detail.message || `رفض خادم النماذج الطلب (${response.status}).`)
+    error.code = detail.code || `HTTP_${response.status}`
+    error.status = response.status
+    throw error
+  }
+  if (!response.body) {
+    const error = new Error('لم يُرجع خادم النماذج بثًا قابلًا للقراءة.')
+    error.code = 'EMPTY_REPLY'
+    throw error
+  }
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let full = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split('\n')
+    buffer = lines.pop() || ''
+    for (const line of lines) {
+      const payload = sseDataPayload(line)
+      if (!payload) continue
+      if (payload.done) return full
+      if (payload.value?.error) {
+        const detail = payload.value.error
+        const error = new Error(detail.message || 'فشل بث المزوّد.')
+        error.code = detail.code || 'PROVIDER_STREAM_ERROR'
+        throw error
+      }
+      const text = payload.value?.text
+      if (typeof text === 'string' && text) {
+        full += text
+        onToken?.(text)
+      }
+    }
+  }
+  return full
 }

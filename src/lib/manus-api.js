@@ -1,4 +1,5 @@
 import { auth } from './auth'
+import { sseDataPayload } from './http'
 
 const API_BASE = String(import.meta.env.VITE_LLM_API_BASE || '').trim().replace(/\/$/, '')
 
@@ -53,7 +54,68 @@ export async function listManusModels({ signal } = {}) {
   return Array.isArray(data?.models) ? data.models : []
 }
 
-export async function manusChat({ model, messages, signal }) {
+async function manusChatStream({ model, messages, signal, onToken }) {
+  const token = auth.getToken()
+  if (!token) {
+    const error = new Error('لا توجد جلسة هوية لخدمة Manus. يلزم أن يهيّئ مالك الخادم موفر هوية موثوقاً قبل إتاحة هذه النماذج.')
+    error.code = 'AUTH_REQUIRED'
+    throw error
+  }
+  let response
+  try {
+    response = await fetch(`${API_BASE}/api/llm/chat/stream`, {
+      method: 'POST',
+      signal,
+      headers: { Accept: 'text/event-stream', Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, messages }),
+      cache: 'no-store',
+    })
+  } catch {
+    const error = new Error('تعذّر الاتصال بخدمة Manus؛ تحقق من رابط الخادم وإعداد CORS.')
+    error.code = 'NETWORK'
+    throw error
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}))
+    throw apiError(data, response.status)
+  }
+  if (!response.body) {
+    const error = new Error('لم يُرجع خادم Manus بثًا قابلًا للقراءة.')
+    error.code = 'EMPTY_REPLY'
+    throw error
+  }
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let full = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split('\n')
+    buffer = lines.pop() || ''
+    for (const line of lines) {
+      const payload = sseDataPayload(line)
+      if (!payload) continue
+      if (payload.done) return { text: full, model }
+      if (payload.value?.error) {
+        const detail = payload.value.error
+        const error = new Error(detail.message || 'فشل بث Manus.')
+        error.code = detail.code || 'MANUS_STREAM_ERROR'
+        throw error
+      }
+      const text = payload.value?.text
+      if (typeof text === 'string' && text) {
+        full += text
+        onToken?.(text)
+      }
+    }
+  }
+  return { text: full, model }
+}
+
+export async function manusChat({ model, messages, signal, onToken }) {
+  if (onToken) return manusChatStream({ model, messages, signal, onToken })
   const data = await request('/api/llm/chat', {
     method: 'POST',
     signal,
