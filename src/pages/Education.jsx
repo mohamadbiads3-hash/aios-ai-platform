@@ -978,6 +978,9 @@ export default function Education() {
   const [sourceText, setSourceText] = useState('')
   const [qType, setQType] = useState('mixed')
   const [eduMode, setEduMode] = useState('auto')
+  const [duelMode, setDuelMode] = useState(false)
+  const [webSources, setWebSources] = useState(false)
+  const [pomo, setPomo] = useState({ phase: 'work', secLeft: 25 * 60, running: false })
   const [examMinutes, setExamMinutes] = useState(0)
   const [qMarks, setQMarks] = useState(1)
   const [chapters, setChapters] = useState('')
@@ -1041,6 +1044,20 @@ export default function Education() {
     const t = setInterval(() => setElapsed((s) => s + 1), 1000)
     return () => clearInterval(t)
   }, [questions.length, finished, busy])
+
+  useEffect(() => {
+    if (!pomo.running) return undefined
+    const t = setInterval(() => {
+      setPomo((p) => {
+        if (p.secLeft <= 1) {
+          try { if ('Notification' in window && Notification.permission === 'granted') new Notification('انتهت جلسة المذاكرة', { body: p.phase === 'work' ? 'خذ استراحة 5 دقائق' : 'عد للمذاكرة' }) } catch { /* ignore */ }
+          return { phase: p.phase === 'work' ? 'break' : 'work', secLeft: p.phase === 'work' ? 5 * 60 : 25 * 60, running: false }
+        }
+        return { ...p, secLeft: p.secLeft - 1 }
+      })
+    }, 1000)
+    return () => clearInterval(t)
+  }, [pomo.running])
 
   const persistSets = (next) => {
     setSets(next)
@@ -1106,15 +1123,16 @@ export default function Education() {
     savedAttemptRef.current = false
   }
 
-  const generateExam = () => {
+  const generateExam = (diffOverride) => {
     const skipModel = eduMode === 'math' || (eduMode === 'auto' && isMathTopic(`${topic} ${sourceText}`))
     return runGenerate('يُنشئ الاختبار والأسئلة…', async () => {
     const topicText = topic.trim()
     const source = sourceText.trim()
     if (!topicText && !source) { pushToast('اكتب موضوع الاختبار أو الصق نص الدرس أولاً', 'warn'); return }
     const useMath = eduMode === 'math' || (eduMode === 'auto' && isMathTopic(`${topicText} ${source}`))
+    const effDiff = diffOverride || difficulty
     if (useMath) {
-      const generated = generateMathQuestions(qCount, difficulty, qType, topicText || source)
+      const generated = generateMathQuestions(qCount, effDiff, qType, topicText || source)
       if (!generated.length) throw new Error('تعذّر توليد أسئلة رياضيات — جرّب عددًا أقل أو مستوى آخر')
       setQuestions(generated)
       setExamTitle(topicText ? `اختبار رياضيات: ${topicText}`.slice(0, 90) : 'اختبار رياضيات وهندسة')
@@ -1127,11 +1145,16 @@ export default function Education() {
     const baseUser = [
       `الموضوع: ${topicText || '(من النص المرفق)'}`,
       `نوع الأسئلة: ${typeLabel}`,
-      `المستوى: ${difficulty}`,
+      `المستوى: ${effDiff}`,
       source ? `نص الدرس/المصدر — ابنِ الأسئلة منه حصرًا:\n${source.slice(0, 12000)}` : 'ابنِ أسئلة عامة صحيحة حول الموضوع.',
+      webNotes ? `نتائج بحث ويب حقيقية — اعتمدها واذكر مصدرها:\n${webNotes.slice(0, 5000)}` : '',
       chapters.trim() ? `الفصول المطلوبة حصرًا: ${chapters.trim()}` : '',
       eduLang === 'en' ? 'Write all questions, options and explanations in English.' : '',
     ].filter(Boolean).join('\n\n')
+    let webNotes = ''
+    if (webSources && topicText) {
+      try { const wr = await webResearch(topicText); if (wr?.notes) webNotes = wr.notes } catch { /* البحث اختياري */ }
+    }
     const batchSize = 15
     const all = []
     let firstTitle = ''
@@ -1222,6 +1245,10 @@ export default function Education() {
     } else if (studyMode === 'url') {
       user = `اشرح ولخّص محتوى الصفحة التالية في درس منظم: عنوان، فكرة رئيسية في فقرة، نقاط رئيسية، مصطلحات مهمة، و3 أسئلة مراجعة سريعة.\n\n${source.slice(0, 14000)}`
       title = topicText || 'درس من رابط'
+    } else if (studyMode === 'cram') {
+      if (!topicText && !source) { pushToast('اكتب المادة أو الصق الدرس أولاً لخطة ليلة الامتحان', 'warn'); return }
+      user = `ضع خطة مراجعة ليلة الامتحان (ليلة واحدة مركزة) من المادة التالية: أهم النقاط التي لا تُفوَّت مرتبة بالأولوية، أخطاء شائعة يجب تجنبها، أسئلة متوقعة بإجاباتها المختصرة، وجدول زمني بالساعات لليلة.\n\nالموضوع: ${topicText}${source ? `\n\nالمادة:\n${source.slice(0, 14000)}` : ''}`
+      title = topicText ? `مراجعة ليلة الامتحان: ${topicText}` : 'مراجعة ليلة الامتحان'
     } else {
       if (!topicText) { pushToast('اكتب موضوع خطة المذاكرة أولاً', 'warn'); return }
       user = `ضع خطة مذاكرة عملية لمدة ${studyDays} يوم لموضوع: ${topicText}، بمستوى ${level}. لكل يوم: هدف اليوم، مهام محددة بوقت تقريبي، وطريقة تحقق قصيرة (اختبار ذاتي). رتّبها من الأساسيات إلى التطبيقات، وخصص اليوم الأخير للمراجعة الشاملة واختبار محاكاة.`
@@ -1345,6 +1372,19 @@ export default function Education() {
     if (q.type === 'match' || q.type === 'order') return sum + (answers[i] === 1 ? 1 : 0)
     return sum + (answers[i] === q.answerIndex ? 1 : 0)
   }, 0), [questions, answers, openSelf, multiPicks])
+
+  const duelScores = useMemo(() => {
+    const per = [0, 0]
+    questions.forEach((q, i) => {
+      let ok = false
+      if (q.type === 'open') ok = !!openSelf[i]
+      else if (q.type === 'multi') { const p = new Set(multiPicks[i] || []); const tg = q.answerIndexes || []; ok = p.size === tg.length && tg.every((x) => p.has(x)) }
+      else if (q.type === 'match' || q.type === 'order') ok = answers[i] === 1
+      else ok = answers[i] === q.answerIndex
+      if (ok) per[i % 2] += 1
+    })
+    return per
+  }, [questions, answers, openSelf, multiPicks])
 
   const current = questions[qIndex]
   const clock = `${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')}`
@@ -1478,7 +1518,14 @@ export default function Education() {
       return copy
     }))
     setQuestions(variant)
-    setExamTitle((t) => `${String(t || 'اختبار').replace(/ — نموذج [أب]$/, '')} — نموذج ب`)
+    setExamTitle((t) => {
+      const letters = ['أ', 'ب', 'ج', 'د', 'هـ']
+      const cur = String(t || 'اختبار')
+      const m = cur.match(/ — نموذج ([أبجد])$/)
+      const base = cur.replace(/ — نموذج [أبجد]$/, '')
+      const next = m ? letters[(letters.indexOf(m[1]) + 1) % letters.length] : 'ب'
+      return `${base} — نموذج ${next}`
+    })
     resetPlayer()
     pushToast('أُنشئ نموذج ب مختلف الترتيب والخيارات', 'ok')
   }
@@ -1534,6 +1581,19 @@ export default function Education() {
     resetPlayer()
     pushToast(`جهز اختبار تحديد المستوى: ${qs.length} أسئلة`, 'ok')
   })
+
+  const dailyChallenge = () => {
+    const dayTopics = ['المحيط والمساحة', 'الكسور والنسب', 'العمليات الحسابية', 'الزوايا والمثلثات', 'المعادلات والجذور']
+    const d = new Date()
+    const topicPick = dayTopics[(d.getDate() + d.getMonth()) % dayTopics.length]
+    const qs = generateMathQuestions(5, difficulty, 'mcq', topicPick)
+    if (!qs.length) { pushToast('تعذّر توليد تحدي اليوم', 'warn'); return }
+    setQuestions(qs.map((q, i) => ({ ...q, id: `daily${i}` })))
+    setExamTitle(`تحدي اليوم — ${topicPick}`)
+    resetPlayer()
+    setTab('exam')
+    pushToast('بدأ تحدي اليوم: 5 أسئلة رياضيات', 'ok')
+  }
 
   const viewCards = dueOnly ? cards.filter((c) => { const s = srs[c.id]; return !s || !s.due || s.due <= Date.now() }) : cards
   const dueCount = cards.filter((c) => { const s = srs[c.id]; return !s || !s.due || s.due <= Date.now() }).length
@@ -1890,6 +1950,8 @@ export default function Education() {
       <style>{`
         .edu-sheet { display: none; }
         @keyframes edu-dash { to { stroke-dashoffset: -24; } }
+        @keyframes edu-confetti-fall { 0% { transform: translateY(0) rotate(0deg); opacity: 1; } 100% { transform: translateY(420px) rotate(340deg); opacity: 0; } }
+        .edu-confetti { position: absolute; top: -12px; width: 8px; height: 14px; border-radius: 2px; opacity: 0; animation-name: edu-confetti-fall; animation-timing-function: linear; animation-iteration-count: infinite; pointer-events: none; }
         .edu-shape-anim { stroke-dasharray: 7 5; animation: edu-dash 1.4s linear infinite; }
         @media (prefers-reduced-motion: reduce) { .edu-shape-anim { animation: none; } }
         @media print {
@@ -1938,6 +2000,9 @@ export default function Education() {
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-rose-300" /> {busyLabel} — إيقاف
             </button>
           )}
+          <button type="button" onClick={dailyChallenge} disabled={busy} className={`${busy ? '' : 'ms-auto '}inline-flex items-center gap-1.5 rounded-full border border-amber-300/35 bg-amber-400/10 px-3 py-2 text-[11px] font-extrabold text-amber-100 transition hover:bg-amber-400/20 disabled:opacity-40`}>
+            <Icon name="Zap" size={12} /> تحدي اليوم (5 أسئلة)
+          </button>
         </div>
 
         {errorText && (
@@ -1991,6 +2056,10 @@ export default function Education() {
                       <option value="math">رياضيات وهندسة — توليد برمجي فوري بأشكال وحسابات (حتى 100 سؤال)</option>
                       <option value="ai">ذكاء اصطناعي فقط</option>
                     </select>
+                  </div>
+                  <div className="col-span-2 flex flex-wrap gap-1.5">
+                    <button type="button" onClick={() => setDuelMode((v) => !v)} aria-pressed={duelMode} className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[10.5px] font-bold transition ${duelMode ? 'bg-emerald-400 text-[#052e22]' : 'border border-white/10 text-slate-300 hover:bg-white/[0.06]'}`}><Icon name="Users" size={11} /> لاعبان على نفس الجهاز</button>
+                    <button type="button" onClick={() => setWebSources((v) => !v)} aria-pressed={webSources} className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[10.5px] font-bold transition ${webSources ? 'bg-emerald-400 text-[#052e22]' : 'border border-white/10 text-slate-300 hover:bg-white/[0.06]'}`}><Icon name="Globe" size={11} /> مصادر ويب عند التوليد</button>
                   </div>
                   <div>
                     <label htmlFor="edu-minutes" className={labelCls}>مؤقّت الامتحان</label>
@@ -2060,14 +2129,15 @@ export default function Education() {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[12px] font-extrabold text-white">{examTitle || 'اختبار'}</span>
                     <span className="rounded-full bg-white/[0.05] px-2 py-0.5 text-[10px] font-bold text-slate-300">سؤال {qIndex + 1} من {questions.length}</span>
-                    <span className="rounded-full bg-emerald-400/10 px-2 py-0.5 text-[10px] font-bold text-emerald-200">النقاط: {dn(points)} / {dn(totalMarks)}</span>
+                    <span className="rounded-full bg-emerald-400/10 px-2 py-0.5 text-[10px] font-bold text-emerald-200">{duelMode ? `اللاعب 1: ${dn(duelScores[0])} · اللاعب 2: ${dn(duelScores[1])}` : `النقاط: ${dn(points)} / ${dn(totalMarks)}`}</span>
+                    {duelMode && <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] font-bold text-slate-200">دور اللاعب {dn((qIndex % 2) + 1)}</span>}
                     <span className="rounded-full bg-white/[0.05] px-2 py-0.5 font-mono text-[10px] text-slate-300" dir="ltr">{clock}</span>
                     {remainSec != null && (
                       <span className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-bold ${remainSec < 60 ? 'bg-rose-500/20 text-rose-200' : 'bg-amber-400/10 text-amber-200'}`} dir="ltr" aria-label="الوقت المتبقي">⏱ {remainClock}</span>
                     )}
                     <span className="ms-auto flex flex-wrap gap-1">
                       <button type="button" onClick={() => speakText(current.question)} className={ghostBtn}><Icon name="Volume2" size={11} /> استمع</button>
-                      <button type="button" onClick={makeVariantB} className={ghostBtn}><Icon name="Repeat" size={11} /> نموذج ب</button>
+                      <button type="button" onClick={makeVariantB} className={ghostBtn}><Icon name="Repeat" size={11} /> نموذج مختلف</button>
                       <button type="button" onClick={addToBank} className={ghostBtn}><Icon name="Database" size={11} /> أضف للبنك</button>
                       <button type="button" onClick={() => saveCurrentSet('exam')} className={ghostBtn}><Icon name="Save" size={11} /> حفظ</button>
                       <button type="button" onClick={() => { setPrintMode('exam'); window.setTimeout(() => window.print(), 80) }} className={ghostBtn}><Icon name="Printer" size={11} /> طباعة</button>
@@ -2264,7 +2334,10 @@ export default function Education() {
               )}
 
               {!!questions.length && finished && (
-                <div className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4">
+                <div className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4">
+                  {questions.length > 0 && (score / questions.length) >= 0.8 && Array.from({ length: 18 }).map((_, i) => (
+                    <span key={i} aria-hidden="true" className="edu-confetti" style={{ left: `${(i * 53) % 100}%`, background: ['#34d399', '#38bdf8', '#fbbf24', '#fb7185'][i % 4], animationDelay: `${(i % 7) * 0.18}s`, animationDuration: `${2.4 + (i % 5) * 0.4}s` }} />
+                  ))}
                   <div className="flex flex-wrap items-center gap-3">
                     <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-400 text-[#052e22]">
                       <Icon name="Trophy" size={26} strokeWidth={2.2} />
@@ -2272,6 +2345,21 @@ export default function Education() {
                     <div>
                       <p className="text-[16px] font-black text-white">نتيجتك: {dn(points)} / {dn(totalMarks)}</p>
                       <p className="text-[11.5px] text-slate-400">{dn(Math.round((score / questions.length) * 100))}% — الوقت: <span dir="ltr" className="font-mono">{clock}</span></p>
+                      {duelMode && <p className="text-[11.5px] font-bold text-slate-200">اللاعب 1: {dn(duelScores[0] * qMarks)} — اللاعب 2: {dn(duelScores[1] * qMarks)} {duelScores[0] === duelScores[1] ? '· تعادل!' : duelScores[0] > duelScores[1] ? '· فاز اللاعب 1' : '· فاز اللاعب 2'}</p>}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const order = ['سهل', 'متوسط', 'صعب', 'متدرج']
+                          const pct = questions.length ? score / questions.length : 0
+                          const idx = Math.max(0, order.indexOf(difficulty))
+                          const next = pct >= 0.8 ? order[Math.min(order.length - 1, idx + 1)] : pct < 0.4 ? order[Math.max(0, idx - 1)] : difficulty
+                          setDifficulty(next)
+                          generateExam(next)
+                        }}
+                        className="mt-1 inline-flex items-center gap-1 rounded-lg border border-emerald-300/30 bg-emerald-400/10 px-2.5 py-1 text-[10.5px] font-bold text-emerald-100"
+                      >
+                        <Icon name="TrendingUp" size={11} /> {(score / Math.max(1, questions.length)) >= 0.8 ? 'أكمل بمستوى أصعب' : (score / Math.max(1, questions.length)) < 0.4 ? 'أعد بمستوى أسهل يناسبك' : 'تابع بنفس المستوى'}
+                      </button>
                       {(() => {
                         const same = attempts.filter((a) => a.title === (examTitle || topic || 'اختبار'))
                         if (!same.length) return null
@@ -2401,6 +2489,7 @@ export default function Education() {
                     <option value="summarize">تلخيص درس (الصق النص)</option>
                     <option value="explain">شرح مبسط لموضوع</option>
                     <option value="plan">خطة مذاكرة بالأيام</option>
+                    <option value="cram">مراجعة ليلة الامتحان</option>
                     <option value="compare">مقارنة بين موضوعين</option>
                     <option value="glossary">مسرد مصطلحات</option>
                     <option value="questions">أسئلة فهم من النص</option>
@@ -2421,6 +2510,9 @@ export default function Education() {
                   <input id="edu-ocr" type="file" accept="image/*" aria-label="استيراد نص من صورة" onChange={(e) => { ocrFromImage(e.target.files?.[0]); e.target.value = '' }} className={`${fieldCls} cursor-pointer`} />
                   <p className="mt-1 text-[10px] text-slate-500">يحتاج نموذج رؤية محليًا (Ollama) — يُملأ النص المستخرج في الخانة أعلاه.</p>
                 </div>
+                {studyMode === 'url' && (
+                  <p className="text-[10px] leading-relaxed text-slate-500">روابط الصفحات وفيديوهات يوتيوب تُقرأ نصيًا عبر خدمة القراءة (Jina) — إن لم يتوفر نص مكتوب للفيديو قد يقتصر الملخص على الوصف المتاح في الصفحة.</p>
+                )}
                 {['explain', 'plan', 'termplan'].includes(studyMode) && (
                   <div>
                     <label htmlFor="edu-study-level" className={labelCls}>المستوى</label>
@@ -2437,6 +2529,18 @@ export default function Education() {
                     </select>
                   </div>
                 )}
+                <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-3">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-extrabold text-slate-200">مؤقّت تركيز (Pomodoro)</span>
+                    <span className={`rounded-full px-2 py-0.5 font-mono text-[12px] font-black ${pomo.phase === 'work' ? 'bg-emerald-400/15 text-emerald-200' : 'bg-sky-400/15 text-sky-200'}`} dir="ltr">{`${String(Math.floor(pomo.secLeft / 60)).padStart(2, '0')}:${String(pomo.secLeft % 60).padStart(2, '0')}`}</span>
+                    <span className="text-[10px] text-slate-500">{pomo.phase === 'work' ? 'جلسة تركيز' : 'استراحة'}</span>
+                  </div>
+                  <div className="mt-2 flex gap-1.5">
+                    <button type="button" onClick={() => setPomo((p) => ({ ...p, running: !p.running }))} className={ghostBtn}><Icon name={pomo.running ? 'Square' : 'Play'} size={11} /> {pomo.running ? 'إيقاف مؤقت' : 'ابدأ'}</button>
+                    <button type="button" onClick={() => setPomo({ phase: 'work', secLeft: 25 * 60, running: false })} className={ghostBtn}>إعادة 25د</button>
+                    <button type="button" onClick={() => setPomo({ phase: 'break', secLeft: 5 * 60, running: false })} className={ghostBtn}>استراحة 5د</button>
+                  </div>
+                </div>
                 <button type="button" onClick={generateStudy} disabled={busy} className={`${primaryBtn} w-full justify-center`}><Icon name="BookOpen" size={14} /> {busy ? 'جارٍ التجهيز…' : 'جهّز المادة'}</button>
               </div>
             </section>
@@ -2914,6 +3018,20 @@ export default function Education() {
                 </span>
               ))}
             </div>
+            {(() => {
+              const counts = new Map()
+              attempts.forEach((a) => (a.wrong || []).forEach((w) => counts.set(w, (counts.get(w) || 0) + 1)))
+              const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8)
+              if (!top.length) return null
+              return (
+                <div className="mt-3 rounded-xl border border-rose-400/20 bg-rose-500/[0.05] p-3">
+                  <p className="text-[11px] font-extrabold text-rose-100">دفتر الأخطاء — الأكثر تكرارًا</p>
+                  <ul className="mt-1.5 space-y-1 text-[11px] leading-relaxed text-slate-300">
+                    {top.map(([w, c]) => <li key={w} className="flex items-start gap-1.5"><span className="mt-0.5 shrink-0 rounded-full bg-rose-500/20 px-1.5 py-px text-[9px] font-black text-rose-200">×{dn(c)}</span><span className="min-w-0">{dn(w)}</span></li>)}
+                  </ul>
+                </div>
+              )
+            })()}
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <label htmlFor="edu-goal" className="text-[11px] font-bold text-slate-300">هدف اليوم (أسئلة)</label>
               <input

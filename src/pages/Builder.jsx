@@ -183,6 +183,7 @@ export default function Builder() {
   const [replaceText, setReplaceText] = useState('')
   const [notes, setNotes] = useState('')
   const [snapshots, setSnapshots] = useState([])
+  const [redoStack, setRedoStack] = useState([])
   const [style, setStyle] = useState(STYLES[0])
   const [stack, setStack] = useState('vanilla')
   const [gameMode, setGameMode] = useState('auto')
@@ -1376,6 +1377,62 @@ ${research.notes}`
     }
   }
 
+  const undoLast = () => {
+    const snap = snapshots[0]
+    if (!snap) { pushToast('لا توجد نسخة محفوظة للتراجع — احفظ نسخة أولًا من تبويب النسخ', 'warn'); return }
+    setRedoStack((prev) => [filesRef.current.map((f) => ({ name: f.name, content: f.content })), ...prev].slice(0, 10))
+    restoreSnapshot(snap)
+  }
+
+  const redoLast = () => {
+    const [first, ...rest] = redoStack
+    if (!first) { pushToast('لا شيء لإعادته', 'warn'); return }
+    setRedoStack(rest)
+    setSnapshots((prev) => [{ id: `s_${Date.now()}`, at: new Date().toISOString(), label: 'قبل الإعادة', files: filesRef.current.map((f) => ({ name: f.name, content: f.content })) }, ...prev].slice(0, 10))
+    setFiles(first.map((f) => ({ name: f.name, content: f.content })))
+    setActiveFile(first[0]?.name || '')
+    setPreviewKey((k) => k + 1)
+    pushToast('أُعيدت الحالة', 'ok')
+  }
+
+  const exportToGithub = async () => {
+    if (!files.length) { pushToast('لا ملفات بعد للتصدير', 'warn'); return }
+    const token = window.prompt('GitHub Personal Access Token (يُستخدم الآن فقط ولا يُحفظ في التطبيق)')
+    if (!token) return
+    const repoName = window.prompt('اسم المستودع الجديد', (projectTitleRef.current || 'aios-project').toLowerCase().replace(/[^a-z0-9-_]+/g, '-').slice(0, 60))
+    if (!repoName) return
+    const headers = { Authorization: `Bearer ${token.trim()}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' }
+    try {
+      pushLog(`يُنشئ مستودع GitHub: ${repoName}…`, 'start')
+      const meRes = await fetch('https://api.github.com/user', { headers })
+      if (!meRes.ok) throw new Error(`رفض GitHub التوكن (${meRes.status}) — تحقق من الصلاحيات`)
+      const me = await meRes.json()
+      const createRes = await fetch('https://api.github.com/user/repos', { method: 'POST', headers, body: JSON.stringify({ name: repoName, private: false, description: 'Exported from AIOS Builder' }) })
+      const repo = await createRes.json().catch(() => ({}))
+      if (!createRes.ok) throw new Error(repo.message || `فشل إنشاء المستودع (${createRes.status})`)
+      const textExt = /\.(png|jpe?g|gif|webp|avif|ico|mp3|wav|ogg|mp4|webm|mov|woff2?|ttf|otf)$/i
+      const textFiles = files.filter((f) => !textExt.test(f.name))
+      for (const f of textFiles) {
+        const content = btoa(unescape(encodeURIComponent(f.content)))
+        const putRes = await fetch(`https://api.github.com/repos/${me.login}/${repoName}/contents/${encodeURIComponent(f.name)}`, { method: 'PUT', headers, body: JSON.stringify({ message: `Add ${f.name}`, content }) })
+        if (!putRes.ok) { const e = await putRes.json().catch(() => ({})); throw new Error(`فشل رفع ${f.name}: ${e.message || putRes.status}`) }
+      }
+      const url = repo.html_url || `https://github.com/${me.login}/${repoName}`
+      pushLog(`نُشر المشروع على GitHub: ${url}`, 'done')
+      try { await navigator.clipboard?.writeText(url) } catch { /* clipboard optional */ }
+      pushToast('نُشر المشروع على GitHub ونسخ رابط المستودع', 'ok')
+    } catch (err) {
+      pushToast(err?.message || 'فشل التصدير إلى GitHub', 'error')
+    }
+  }
+
+  const downloadApkWorkflow = async () => {
+    const yml = `name: Build Android APK\non:\n  push:\n    paths: ['android/**']\n  workflow_dispatch:\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-java@v4\n        with: { distribution: temurin, java-version: '17' }\n      - uses: android-actions/setup-android@v3\n      - name: Build debug APK\n        working-directory: android\n        run: ./gradlew assembleDebug\n      - uses: actions/upload-artifact@v4\n        with:\n          name: app-debug-apk\n          path: android/app/build/outputs/apk/debug/*.apk\n`
+    const { saveTextFile: saveWorkflow } = await import('../fileExport')
+    await saveWorkflow(yml, 'build-apk.yml', 'text/yaml;charset=utf-8')
+    pushToast('نُزّل ملف workflow بناء APK — ضعه في .github/workflows بمستودع مشروعك', 'ok')
+  }
+
   const publishProject = async () => {
     if (!html) { pushToast('لا يوجد كود جاهز للنشر', 'warn'); return }
     try {
@@ -1975,6 +2032,12 @@ ${research.notes}`
             <button onClick={publishProject} aria-label="نشر المعاينة سحابيًا" title="نشر المعاينة (رابط عام)" className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-300 hover:bg-emerald-400/[0.08] shrink-0">
               <Icon name="Globe" size={13} />
             </button>
+            <button onClick={undoLast} disabled={!snapshots.length} className="chip shrink-0 disabled:opacity-40" title="تراجع: استعادة آخر نسخة محفوظة">تراجع</button>
+            <button onClick={redoLast} disabled={!redoStack.length} className="chip shrink-0 disabled:opacity-40" title="إعادة الحالة بعد التراجع">إعادة</button>
+            <button onClick={exportToGithub} className="chip shrink-0" title="تصدير المشروع إلى مستودع GitHub جديد">GitHub</button>
+            {builderTarget === 'android' && (
+              <button onClick={downloadApkWorkflow} className="chip shrink-0" title="تنزيل workflow بناء APK عبر GitHub Actions">APK CI</button>
+            )}
             <button onClick={() => setPreviewKey((k) => k + 1)} aria-label="إعادة تحميل المعاينة" title="إعادة تحميل المعاينة" className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-white/[0.06] shrink-0">
               <Icon name="RefreshCw" size={13} />
             </button>

@@ -287,6 +287,17 @@ export default function SettingsModal({ open, onClose }) {
                   <span className={`block w-3.5 h-3.5 rounded-full bg-white transition-transform ${settings.autoSpeak ? '-translate-x-3.5' : 'translate-x-0'}`} />
                 </span>
               </button>
+              <button
+                onClick={() => setSettings({ dataSaver: !settings.dataSaver })}
+                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-white/[0.07] hover:bg-white/[0.04] transition-colors"
+              >
+                <span className="flex items-center gap-1.5 text-[11px] text-slate-200">
+                  <Icon name="Zap" size={12} className="text-amber-300" /> الوضع الاقتصادي (ردود بلا بث مباشر)
+                </span>
+                <span className={`rounded-full p-0.5 transition-colors ${settings.dataSaver ? 'bg-amber-500/70' : 'bg-slate-700'}`} style={{ width: 34, height: 18 }}>
+                  <span className={`block w-3.5 h-3.5 rounded-full bg-white transition-transform ${settings.dataSaver ? '-translate-x-3.5' : 'translate-x-0'}`} />
+                </span>
+              </button>
             </div>
             <p className="text-[9.5px] text-slate-500 mt-2 leading-relaxed">
               عند تفعيل البحث، يجلب التطبيق معلومات حديثة فعلياً ويضخّها في سياق النموذج المحلي قبل التوليد — مع روابط المصادر في الرد.

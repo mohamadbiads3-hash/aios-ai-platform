@@ -22,6 +22,16 @@ export default function PcControl() {
   const [imgPrompt, setImgPrompt] = useState('')
   const [imgUrl, setImgUrl] = useState('')
   const [comfyBusy, setComfyBusy] = useState('')
+  const [clipHistory, setClipHistory] = useState(() => { try { return JSON.parse(localStorage.getItem('aios_clip_history') || '[]') } catch { return [] } })
+  const [schedTime, setSchedTime] = useState('22:00')
+  const [schedAction, setSchedAction] = useState('lock')
+
+  const pushClipHistory = (text) => {
+    if (!String(text || '').trim()) return
+    const next = [String(text), ...clipHistory.filter((x) => x !== text)].slice(0, 20)
+    setClipHistory(next)
+    try { localStorage.setItem('aios_clip_history', JSON.stringify(next)) } catch { /* quota */ }
+  }
   const comfyHost = settings.comfyHost || 'http://localhost:8188'
 
   const checkConnection = useCallback(async () => {
@@ -218,7 +228,7 @@ export default function PcControl() {
       title: 'أدوات', icon: 'Wrench',
       actions: [
         { label: 'قراءة الحافظة', icon: 'ClipboardList', run: () => doOut({ op: 'clip.get' }) },
-        { label: 'نسخ نص للحافظة…', icon: 'Copy', run: async () => { const text = promptFor('النص المراد نسخه إلى حافظة الكمبيوتر'); if (text == null) throw new Error('أُلغي'); await pcDo({ op: 'clip.set', text }); return 'نُسخ إلى الحافظة' } },
+        { label: 'نسخ نص للحافظة…', icon: 'Copy', run: async () => { const text = promptFor('النص المراد نسخه إلى حافظة الكمبيوتر'); if (text == null) throw new Error('أُلغي'); await pcDo({ op: 'clip.set', text }); pushClipHistory(text); return 'نُسخ إلى الحافظة وحُفظ في السجل' } },
         { label: 'تفريغ الحافظة', icon: 'Trash2', run: async () => { await pcDo({ op: 'clip.set', text: '' }); return 'فُرّغت الحافظة' } },
         { label: 'إشعار منبثق…', icon: 'Megaphone', run: () => { const text = promptFor('نص الإشعار على شاشة الكمبيوتر', 'رسالة من AIOS'); if (!text) throw new Error('أُلغي'); return execOut(`Add-Type -AssemblyName System.Windows.Forms; $n = New-Object System.Windows.Forms.NotifyIcon; $n.Icon = [System.Drawing.SystemIcons]::Information; $n.BalloonTipTitle = 'AIOS'; $n.BalloonTipText = '${text.replace(/'/g, "''")}'; $n.Visible = $true; $n.ShowBalloonTip(6000); Start-Sleep -Seconds 7; $n.Dispose(); "shown"`) } },
         { label: 'فتح موقع/رابط…', icon: 'Globe', run: () => { const url = promptFor('الرابط (https://…)', 'https://example.com'); if (!url) throw new Error('أُلغي'); return doOut({ op: 'app.launch', name: url }) } },
@@ -284,6 +294,95 @@ export default function PcControl() {
             <div className="mt-3 rounded-xl border border-white/[0.08] bg-black/30 p-3">
               <p className="mb-1 text-[10px] font-bold text-slate-400">نتيجة آخر إجراء</p>
               <pre dir="auto" className="max-h-56 overflow-y-auto scroll-thin whitespace-pre-wrap break-words text-[11px] leading-relaxed text-slate-200">{actionLog}</pre>
+            </div>
+          )}
+        </section>
+
+        <section className="mt-4 rounded-2xl border border-white/[0.08] bg-white/[0.02] p-4" aria-label="أدوات كمبيوتر إضافية">
+          <h2 className="flex items-center gap-1.5 text-[14px] font-extrabold text-white"><Icon name="Wrench" size={15} className="text-emerald-300" /> أدوات إضافية</h2>
+
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-bold text-slate-400">أوضاع جاهزة:</span>
+            <button type="button" disabled={!!busyAction} onClick={() => runAction('وضع العمل', async () => { const lines = []; lines.push(await execOut('Set-ItemProperty -Path "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize" -Name AppsUseLightTheme -Value 0; "dark mode"')); lines.push(await doOut({ op: 'sys.volume', level: 35 })); lines.push(await doOut({ op: 'app.launch', name: 'notepad.exe' })); return lines.join('\n') })} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-3 py-1.5 text-[11px] font-extrabold text-[#052e22] disabled:opacity-40"><Icon name="Briefcase" size={11} /> وضع العمل</button>
+            <button type="button" disabled={!!busyAction} onClick={() => runAction('وضع اللعب', async () => { const lines = []; lines.push(await doOut({ op: 'sys.volume', level: 80 })); lines.push(await doOut({ op: 'app.launch', name: 'mspaint.exe' })); return lines.join('\n') })} className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.04] px-3 py-1.5 text-[11px] font-bold text-slate-100 disabled:opacity-40"><Icon name="Puzzle" size={11} /> وضع اللعب</button>
+          </div>
+
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-bold text-slate-400">ترتيب النوافذ:</span>
+            <button type="button" disabled={!!busyAction} onClick={() => runAction('نصف يسار', () => doOut({ op: 'key.press', keys: 'win+left' }))} className="rounded-lg border border-white/[0.09] bg-white/[0.03] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 disabled:opacity-40">نصف يسار</button>
+            <button type="button" disabled={!!busyAction} onClick={() => runAction('نصف يمين', () => doOut({ op: 'key.press', keys: 'win+right' }))} className="rounded-lg border border-white/[0.09] bg-white/[0.03] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 disabled:opacity-40">نصف يمين</button>
+            <button type="button" disabled={!!busyAction} onClick={() => runAction('تكبير النافذة', () => doOut({ op: 'key.press', keys: 'win+up' }))} className="rounded-lg border border-white/[0.09] bg-white/[0.03] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 disabled:opacity-40">تكبير</button>
+            <button type="button" disabled={!!busyAction} onClick={() => runAction('سطح المكتب', () => doOut({ op: 'key.press', keys: 'win+d' }))} className="rounded-lg border border-white/[0.09] bg-white/[0.03] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 disabled:opacity-40">سطح المكتب</button>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-end gap-1.5">
+            <div>
+              <label htmlFor="edu-sched-time" className="mb-1 block text-[10.5px] font-bold text-slate-400">وقت المهمة المجدولة</label>
+              <input id="edu-sched-time" type="time" value={schedTime} onChange={(e) => setSchedTime(e.target.value)} className="field rounded-lg px-2 py-1.5 text-[12px] text-slate-100 outline-none" dir="ltr" />
+            </div>
+            <div>
+              <label htmlFor="edu-sched-action" className="mb-1 block text-[10.5px] font-bold text-slate-400">المهمة</label>
+              <select id="edu-sched-action" value={schedAction} onChange={(e) => setSchedAction(e.target.value)} className="field rounded-lg px-2 py-1.5 text-[12px] text-slate-100 outline-none">
+                <option value="lock">قفل الشاشة</option>
+                <option value="sleep">سكون</option>
+                <option value="notepad">فتح المفكرة</option>
+              </select>
+            </div>
+            <button
+              type="button"
+              disabled={!!busyAction}
+              onClick={() => runAction('جدولة مهمة', async () => {
+                const tr = schedAction === 'lock' ? 'rundll32.exe user32.dll,LockWorkStation' : schedAction === 'sleep' ? 'rundll32.exe powrprof.dll,SetSuspendState 0,1,0' : 'notepad.exe'
+                return execOut(`schtasks /create /tn AIOS-Task /tr '${tr}' /st ${schedTime} /f`)
+              })}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.04] px-3 py-2 text-[11px] font-bold text-slate-100 disabled:opacity-40"
+            >
+              <Icon name="Clock" size={11} /> جدولة المهمة
+            </button>
+            <button
+              type="button"
+              disabled={!!busyAction}
+              onClick={() => runAction('Wake-on-LAN', async () => {
+                const macRaw = promptFor('عنوان MAC للجهاز المراد تشغيله (مثال: 00:11:22:33:44:55)', '00:11:22:33:44:55')
+                if (!macRaw) throw new Error('أُلغي')
+                const mac = macRaw.replace(/[^0-9A-Fa-f]/g, '')
+                if (mac.length !== 12) throw new Error('عنوان MAC غير صالح — يجب أن يكون 12 حرفًا ست عشريًا')
+                return execOut(`$m='${mac}'; $bytes = 0..5 | ForEach-Object { [byte]::Parse($m.Substring($_*2,2), [Globalization.NumberStyles]::HexNumber) }; $packet = [byte[]]([byte[]](0xFF,0xFF,0xFF,0xFF,0xFF,0xFF) + ($bytes * 16)); $udp = New-Object System.Net.Sockets.UdpClient; $udp.EnableBroadcast = $true; $udp.Send($packet, $packet.Length, '255.255.255.255', 9) | Out-Null; 'magic packet sent'`)
+              })}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.04] px-3 py-2 text-[11px] font-bold text-slate-100 disabled:opacity-40"
+            >
+              <Icon name="Zap" size={11} /> تشغيل جهاز بالشبكة (WoL)
+            </button>
+            <button
+              type="button"
+              disabled={!!busyAction}
+              onClick={async () => {
+                const src = promptFor('مجلد المصدر للنسخ الاحتياطي', 'C:\\Users\\000\\Documents')
+                if (!src) return
+                const dest = promptFor('مجلد الوجهة للنسخة الاحتياطية', 'D:\\AIOS-Backup\\Documents')
+                if (!dest) return
+                await runAction('نسخ احتياطي', async () => execOut(`robocopy "${src.replace(/"/g, '')}" "${dest.replace(/"/g, '')}" /E /R:1 /W:1 | Select-Object -Last 12`))
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.04] px-3 py-2 text-[11px] font-bold text-slate-100 disabled:opacity-40"
+            >
+              <Icon name="Save" size={11} /> نسخ احتياطي لمجلد
+            </button>
+          </div>
+          <p className="mt-1.5 text-[10px] text-slate-500">المهام المجدولة تُنشأ في برنامج Windows (schtasks) باسم AIOS-Task وتعمل حتى دون فتح المنصة في ذلك الوقت.</p>
+
+          {!!clipHistory.length && (
+            <div className="mt-3">
+              <div className="flex items-center gap-2">
+                <p className="text-[11px] font-extrabold text-slate-200">سجل الحافظة</p>
+                <button type="button" onClick={() => { setClipHistory([]); try { localStorage.removeItem('aios_clip_history') } catch { /* ignore */ } }} className="ms-auto text-[10px] font-bold text-rose-300 underline underline-offset-2">مسح السجل</button>
+              </div>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {clipHistory.map((text, i) => (
+                  <button key={`${text}-${i}`} type="button" title={text} onClick={() => runAction('استعادة من سجل الحافظة', async () => { await pcDo({ op: 'clip.set', text }); return 'نُسخ إلى الحافظة' })} className="max-w-[220px] truncate rounded-full border border-white/[0.09] bg-white/[0.03] px-2.5 py-1 text-[10.5px] font-semibold text-slate-200 hover:border-emerald-300/30">
+                    {text.slice(0, 40)}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
         </section>

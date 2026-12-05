@@ -10,7 +10,7 @@ import {
 import { storage } from '../lib/storage'
 import { wantsTimeInfo } from '../weblive'
 import { useRecognition, useSpeaking } from '../hooks/useSpeech'
-import { saveGeneratedImage } from '../fileExport'
+import { saveGeneratedImage, saveTextFile, saveBlobFile } from '../fileExport'
 
 function uid() {
   try { return crypto.randomUUID() } catch { return `m_${Date.now()}_${Math.random().toString(16).slice(2)}` }
@@ -62,6 +62,8 @@ export default function Chat({ capabilityId, setCapabilityId }) {
   const [uploading, setUploading] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [feedbackFor, setFeedbackFor] = useState(null)
+  const [voiceMode, setVoiceMode] = useState(false)
+  const [followUps, setFollowUps] = useState([])
   const [feedbackText, setFeedbackText] = useState('')
   const [editingId, setEditingId] = useState(null)
   const [editText, setEditText] = useState('')
@@ -226,7 +228,9 @@ export default function Chat({ capabilityId, setCapabilityId }) {
           ? routeCapabilities((overrideText ?? draft).trim(), legendaryMode ? 5 : 3, legendaryMode)
           : [])
     const capMode = capOverride || explicitCap ? 'manual' : legendaryMode ? 'legendary' : settings.autoRoute !== false ? 'auto' : 'none'
-    const typed = (overrideText ?? draft).trim()
+    let typed = (overrideText ?? draft).trim()
+    const compareMode = /^\/قارن\s+/.test(typed)
+    if (compareMode) typed = typed.replace(/^\/قارن\s+/, '').trim()
     if (!typed || busy) return
     const missingModel = (settings.provider === 'local' && !settings.localModel)
       || (settings.provider === 'cloudkey' && !settings.cloudModel)
@@ -417,11 +421,13 @@ export default function Chat({ capabilityId, setCapabilityId }) {
         patchAssistant(convId, assistantMsg.id, url ? { content: finalText, images: [url], streaming: false } : { content: finalText, streaming: false })
       } else if (settings.provider === 'local') {
         setStage(convId, assistantMsg.id, STAGE_LABEL.think, 'active')
-        const history = nextMessages
+        const allHistory = nextMessages
           .filter((m) => m.id !== assistantMsg.id)
           .filter((m) => m.role === 'user' || (m.role === 'assistant' && m.content))
-          .slice(-18)
-          .map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.content }))
+        const history = allHistory.slice(-18).map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.content }))
+        const olderContext = allHistory.length > 18
+          ? `\n\n[ملخص سياق قديم مضغوط — رسائل سابقة مختصرة]\n${allHistory.slice(0, -18).slice(-12).map((m) => `${m.role === 'user' ? 'المستخدم' : 'المساعد'}: ${String(m.content).slice(0, 220)}`).join('\n')}`
+          : ''
 
         if (history.length && history[history.length - 1].role === 'user') {
           const extra = notes ? `\n\n[معلومات حديثة من الويب — اعتمدها كمصدر موثوق واذكر تاريخها]\n${notes}` : ''
@@ -438,14 +444,14 @@ export default function Chat({ capabilityId, setCapabilityId }) {
           }
         }
 
-        const ollamaMessages = [{ role: 'system', content: buildSystem(activeCaps) }, ...history]
+        const ollamaMessages = [{ role: 'system', content: buildSystem(activeCaps) + olderContext }, ...history]
         finalText = await ollamaChat({
           model: settings.localModel,
           messages: ollamaMessages,
           temperature: settings.temperature,
           numCtx: settings.numCtx,
           signal: abortRef.current.signal,
-          onToken: (piece) => {
+          onToken: settings.dataSaver ? undefined : (piece) => {
             if (cancelRef.current) return
             appendAssistant(convId, assistantMsg.id, piece)
           },
@@ -454,6 +460,18 @@ export default function Chat({ capabilityId, setCapabilityId }) {
             appendThinking(convId, assistantMsg.id, piece)
           },
         })
+        if (compareMode && !cancelRef.current) {
+          const alt = (ollama.models || []).map((mm) => mm?.name || mm).find((name) => name && name !== settings.localModel)
+          if (alt) {
+            try {
+              const altText = await ollamaChat({ model: alt, messages: ollamaMessages, temperature: settings.temperature, numCtx: settings.numCtx, signal: abortRef.current.signal })
+              if (altText && !cancelRef.current) {
+                finalText = `${finalText}\n\n---\n### نموذج بديل للمقارنة: ${alt}\n\n${altText}`
+                appendAssistant(convId, assistantMsg.id, `\n\n---\n### نموذج بديل للمقارنة: ${alt}\n\n${altText}`)
+              }
+            } catch { /* المقارنة اختيارية */ }
+          }
+        }
         setStage(convId, assistantMsg.id, STAGE_LABEL.think, 'done')
         if (cancelRef.current) {
           mutate((prev) => {
@@ -579,6 +597,16 @@ export default function Chat({ capabilityId, setCapabilityId }) {
       }
     } finally {
       setBusy(false)
+      if (activityStatus === 'success' && finalText && !cancelRef.current) {
+        const sugg = []
+        if (/طقس|الجو/.test(finalText)) sugg.push('وما حالة الطقس غدًا؟')
+        if (/سعر|دولار|عملة/.test(finalText)) sugg.push('وما سعر اليورو اليوم؟')
+        if (/```/.test(finalText)) sugg.push('اشرح لي هذا الكود سطرًا سطرًا')
+        sugg.push('لخّص الرد السابق في 3 نقاط', 'أعطِ مثالًا عمليًا إضافيًا', 'تابع: ماذا بعد؟')
+        setFollowUps([...new Set(sugg)].slice(0, 3))
+      } else {
+        setFollowUps([])
+      }
       abortRef.current = null
       /* تحرير النموذج من الذاكرة بعد الرد (توفير رام) */
       if (settings.autoUnloadAfter && settings.provider === 'local' && settings.localModel) {
@@ -612,6 +640,62 @@ export default function Chat({ capabilityId, setCapabilityId }) {
     setMessages(trimmed)
     if (activeId) updateConversation(activeId, { messages: trimmed })
     send(text, undefined, previousAttachments)
+  }
+
+  const regenerateFrom = (m) => {
+    if (busy) return
+    const idx = messages.findIndex((x) => x.id === m.id)
+    if (idx === -1) return
+    let ui = idx
+    while (ui > 0 && messages[ui].role !== 'user') ui -= 1
+    const text = messages[ui]?.content || ''
+    if (!text) return
+    const previousAttachments = messages[ui].attachments || []
+    const trimmed = messages.slice(0, ui)
+    messagesRef.current = trimmed
+    setMessages(trimmed)
+    if (activeId) updateConversation(activeId, { messages: trimmed })
+    send(text, undefined, previousAttachments)
+  }
+
+  const togglePin = (m) => {
+    const next = messages.map((x) => (x.id === m.id ? { ...x, pinned: !x.pinned } : x))
+    messagesRef.current = next
+    setMessages(next)
+    if (activeId) updateConversation(activeId, { messages: next })
+    pushToast(m.pinned ? 'أُلغي تثبيت الرسالة' : 'ثُبّتت الرسالة أعلى المحادثة', 'ok')
+  }
+
+  const shareAsImage = async (m) => {
+    try {
+      const canvas = document.createElement('canvas')
+      const W = 1000
+      const font = '28px Tahoma, Arial'
+      const probe = canvas.getContext('2d')
+      probe.font = font
+      const words = String(m.content || '').replace(/[#`*_>]/g, '').split(/\s+/).filter(Boolean)
+      const lines = []
+      let line = ''
+      for (const w of words) {
+        const test = line ? `${line} ${w}` : w
+        if (probe.measureText(test).width > W - 80 && line) { lines.push(line); line = w } else line = test
+      }
+      if (line) lines.push(line)
+      const shown = lines.slice(0, 28)
+      canvas.width = W
+      canvas.height = 140 + shown.length * 40
+      const ctx = canvas.getContext('2d')
+      ctx.fillStyle = '#0b0f16'
+      ctx.fillRect(0, 0, W, canvas.height)
+      ctx.fillStyle = '#34d399'
+      ctx.font = 'bold 30px Tahoma, Arial'
+      ctx.fillText('AIOS', 40, 52)
+      ctx.fillStyle = '#f1f5f9'
+      ctx.font = font
+      shown.forEach((l, i) => ctx.fillText(l, 40, 110 + i * 40))
+      const blob = await new Promise((r) => canvas.toBlob(r, 'image/png'))
+      if (blob) { await saveBlobFile(blob, 'aios-reply.png'); pushToast('نُزّل مقتطف الرد كصورة', 'ok') }
+    } catch { pushToast('تعذّر إنشاء الصورة', 'warn') }
   }
 
   const startEdit = (m) => {
@@ -660,6 +744,17 @@ export default function Chat({ capabilityId, setCapabilityId }) {
       if (final) setDraft((d) => `${d} ${final}`.trim())
     })
   }
+
+  useEffect(() => {
+    if (!voiceMode || busy) return undefined
+    const last = [...messagesRef.current].reverse().find((m) => m.role === 'assistant' && m.content && !m.streaming)
+    if (last?.content) say(last.content)
+    const t = setTimeout(() => {
+      if (!recognition.listening) recognition.start(({ final }) => { if (final) { const txt = String(final).trim(); if (txt) send(txt) } })
+    }, 900)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [voiceMode, busy])
 
   const runSlash = (s) => {
     setCapabilityId(s.cap)
@@ -755,7 +850,7 @@ export default function Chat({ capabilityId, setCapabilityId }) {
         ) : (
           <div className="max-w-3xl mx-auto px-3 md:px-6 py-4 space-y-4">
             {messages.map((m) => (
-              <div key={m.id} className="anim-fade-up">
+              <div key={m.id} data-msg={m.id} className="anim-fade-up">
                 {m.role === 'user' ? (
                   <div className="flex justify-start">
                     <div className="max-w-[88%] rounded-2xl rounded-tr-md bg-indigo-500/[0.14] border border-indigo-400/20 px-3.5 py-2.5">
@@ -937,6 +1032,44 @@ export default function Chat({ capabilityId, setCapabilityId }) {
                               >
                                 <Icon name="GitBranch" size={12.5} />
                               </button>
+                              <button
+                                onClick={() => togglePin(m)}
+                                className={`p-1.5 rounded-lg transition-colors ${m.pinned ? 'bg-amber-400/15 text-amber-300' : 'text-slate-500 hover:text-slate-200 hover:bg-white/[0.06]'}`}
+                                title={m.pinned ? 'إلغاء التثبيت' : 'تثبيت الرسالة'}
+                                aria-pressed={!!m.pinned}
+                              >
+                                <Icon name="Pin" size={12.5} />
+                              </button>
+                              <button
+                                onClick={() => send(`ترجم النص التالي إلى الإنجليزية مع الحفاظ على التنسيق:\n\n${m.content}`)}
+                                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06] transition-colors"
+                                title="ترجمة هذا الرد"
+                              >
+                                <Icon name="Languages" size={12.5} />
+                              </button>
+                              <button
+                                onClick={() => shareAsImage(m)}
+                                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06] transition-colors"
+                                title="تنزيل المقتطف كصورة"
+                              >
+                                <Icon name="Image" size={12.5} />
+                              </button>
+                              {m.content.length > 800 && (
+                                <button
+                                  onClick={async () => { await saveTextFile(m.content, 'aios-reply.md', 'text/markdown;charset=utf-8'); pushToast('نُزّل الرد كملف', 'ok') }}
+                                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06] transition-colors"
+                                  title="تنزيل الرد كملف"
+                                >
+                                  <Icon name="Download" size={12.5} />
+                                </button>
+                              )}
+                              <button
+                                onClick={() => regenerateFrom(m)}
+                                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06] transition-colors"
+                                title="إعادة التوليد من سؤال هذه الرسالة"
+                              >
+                                <Icon name="RotateCcw" size={12.5} />
+                              </button>
                             </>
                           )}
                           <span className="text-[9px] text-slate-600 ms-1 ltr" dir="ltr">
@@ -979,9 +1112,34 @@ export default function Chat({ capabilityId, setCapabilityId }) {
                 </button>
               </div>
             )}
+            {!busy && followUps.length > 0 && (
+              <div className="flex flex-wrap justify-center gap-1.5 pt-1" aria-label="اقتراحات متابعة">
+                {followUps.map((s) => (
+                  <button key={s} type="button" onClick={() => send(s)} className="rounded-full border border-indigo-300/25 bg-indigo-500/[0.08] px-3 py-1.5 text-[10.5px] font-bold text-indigo-100 transition hover:bg-indigo-500/[0.16]">
+                    {s}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>
+
+      {(() => {
+        const pinned = messages.filter((m) => m.pinned)
+        if (!pinned.length) return null
+        return (
+          <div className="shrink-0 px-3 md:px-5 pt-2">
+            <div className="mx-auto flex max-w-3xl flex-wrap gap-1.5">
+              {pinned.map((m) => (
+                <button key={m.id} type="button" onClick={() => document.querySelector(`[data-msg="${m.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })} className="inline-flex max-w-[240px] items-center gap-1 truncate rounded-full border border-amber-300/25 bg-amber-400/[0.08] px-2.5 py-1 text-[10px] font-bold text-amber-100">
+                  <Icon name="Pin" size={10} /> <span className="truncate">{String(m.content || '').slice(0, 40)}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )
+      })()}
 
       {/* المرسل */}
       <div className="shrink-0 border-t border-white/[0.06] bg-[#070A12]/85 backdrop-blur-xl px-3 md:px-5 pt-2.5 pb-[calc(env(safe-area-inset-bottom,0px)+12px)]">
@@ -1041,6 +1199,24 @@ export default function Chat({ capabilityId, setCapabilityId }) {
               onChange={(e) => handleFiles(e.target.files)}
               aria-label="اختيار صور أو ملفات نصية، الحد الأقصى ثلاثة مرفقات"
             />
+            <button
+              onClick={() => send('لخّص محادثتنا حتى الآن: ما تم إنجازه، القرارات المهمة، وما هو قادم')}
+              disabled={busy || !messages.length}
+              className="p-2 rounded-xl text-slate-400 hover:text-slate-200 hover:bg-white/[0.06] transition-colors shrink-0 disabled:opacity-40"
+              title="لخّص المحادثة حتى الآن"
+              aria-label="تلخيص المحادثة حتى الآن"
+            >
+              <Icon name="Sparkles" size={17} />
+            </button>
+            <button
+              onClick={() => { const next = !voiceMode; setVoiceMode(next); if (next) pushToast('الوضع الصوتي مفعّل — تحدث وسأرد صوتيًا وأتابع الاستماع', 'ok'); else { recognition.stop(); stopSpeak() } }}
+              className={`p-2 rounded-xl transition-colors shrink-0 ${voiceMode ? 'text-emerald-300 bg-emerald-400/15' : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.06]'}`}
+              title={voiceMode ? 'إيقاف الوضع الصوتي المستمر' : 'وضع صوتي مستمر (تحدث وأستمع وأرد صوتيًا)'}
+              aria-label="الوضع الصوتي المستمر"
+              aria-pressed={voiceMode}
+            >
+              <Icon name="Headphones" size={17} />
+            </button>
             <button
               onClick={startMic}
               className={`p-2 rounded-xl transition-colors shrink-0 ${recognition.listening ? 'text-rose-300 bg-rose-500/15' : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.06]'}`}

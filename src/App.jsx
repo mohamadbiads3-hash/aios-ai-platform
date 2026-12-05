@@ -20,6 +20,7 @@ const Chat = lazy(() => import('./pages/Chat'))
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Builder = lazy(() => import('./pages/Builder'))
 const Education = lazy(() => import('./pages/Education'))
+const OwnerConsole = lazy(() => import('./pages/OwnerConsole'))
 const PcControl = lazy(() => import('./pages/PcControl'))
 const ModelHub = lazy(() => import('./pages/ModelHub'))
 const ModelLab = lazy(() => import('./pages/ModelLab'))
@@ -46,7 +47,7 @@ function PageLoading() {
  * inactive, so long-running generation in the Builder/Chat (and any other
  * section) keeps running while the user moves around the app instead of
  * being aborted on navigation. */
-const KEPT_PATHS = ['/dashboard', '/chat', '/builder', '/education', '/pc', '/settings', '/models', '/lab', '/foundry', '/library', '/guide', '/examples', '/admin', '/status']
+const KEPT_PATHS = ['/dashboard', '/chat', '/builder', '/education', '/owner', '/pc', '/settings', '/models', '/lab', '/foundry', '/library', '/guide', '/examples', '/admin', '/status']
 
 const MOBILE_NAV = [
   { to: '/dashboard', label: 'القيادة', icon: 'LayoutDashboard' },
@@ -97,6 +98,39 @@ function Shell() {
   const [focusMode, setFocusMode] = useState(false)
   const [capabilityId, setCapabilityId] = useState(null)
   const [visitedPages, setVisitedPages] = useState(() => new Set([location.pathname]))
+  const [pinHash, setPinHash] = useState(() => { try { return localStorage.getItem('aios_pin_hash') || '' } catch { return '' } })
+  const [pinUnlocked, setPinUnlocked] = useState(() => { try { return sessionStorage.getItem('aios_pin_unlocked') === '1' } catch { return false } })
+  const [pinEntry, setPinEntry] = useState('')
+  const [pinError, setPinError] = useState('')
+  const [showOnboard, setShowOnboard] = useState(() => { try { return !localStorage.getItem('aios_onboarded_v1') } catch { return false } })
+  const [installEvt, setInstallEvt] = useState(null)
+
+  useEffect(() => {
+    const onPinChanged = () => {
+      try { setPinHash(localStorage.getItem('aios_pin_hash') || '') } catch { /* ignore */ }
+      try { setPinUnlocked(sessionStorage.getItem('aios_pin_unlocked') === '1') } catch { /* ignore */ }
+    }
+    const onInstall = (e) => { e.preventDefault(); setInstallEvt(e) }
+    window.addEventListener('aios-pin-changed', onPinChanged)
+    window.addEventListener('beforeinstallprompt', onInstall)
+    return () => { window.removeEventListener('aios-pin-changed', onPinChanged); window.removeEventListener('beforeinstallprompt', onInstall) }
+  }, [])
+
+  const unlockPin = async () => {
+    try {
+      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pinEntry))
+      const hash = [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('')
+      if (hash === pinHash) {
+        try { sessionStorage.setItem('aios_pin_unlocked', '1') } catch { /* ignore */ }
+        setPinUnlocked(true)
+        setPinError('')
+      } else {
+        setPinError('رمز غير صحيح — حاول مجددًا')
+      }
+    } catch {
+      setPinError('تعذّر التحقق من الرمز في هذا المتصفح')
+    }
+  }
 
   const capability = findCapability(capabilityId)
   const hideNav = location.pathname === '/chat' || location.pathname === '/builder'
@@ -115,6 +149,7 @@ function Shell() {
         return <Chat capabilityId={capabilityId} setCapabilityId={setCapabilityId} />
       case '/builder': return <Builder />
       case '/education': return <Education />
+      case '/owner': return <OwnerConsole />
       case '/settings': return <SettingsPage onOpenAdvanced={() => setSettingsOpen(true)} />
       case '/pc': return <PcControl />
       case '/models': return <ModelHub />
@@ -188,8 +223,33 @@ function Shell() {
     }
   }
 
+  if (pinHash && !pinUnlocked) {
+    return (
+      <div dir="rtl" className="fixed inset-0 z-[120] flex items-center justify-center bg-[#070A12] p-5">
+        <div className="w-full max-w-sm rounded-3xl border border-white/[0.09] bg-white/[0.03] p-6 text-center shadow-2xl">
+          <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-400 text-[#3a2a00]"><Icon name="Lock" size={24} /></span>
+          <h1 className="mt-4 text-[18px] font-black text-white">التطبيق مقفل</h1>
+          <p className="mt-1 text-[12px] text-slate-400">أدخل رمز PIN للمتابعة إلى منصتك</p>
+          <input
+            type="password"
+            inputMode="numeric"
+            autoFocus
+            value={pinEntry}
+            onChange={(e) => setPinEntry(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') unlockPin() }}
+            aria-label="رمز PIN"
+            className="field mx-auto mt-4 w-full rounded-xl px-3 py-2.5 text-center text-[15px] tracking-[0.3em] text-slate-100 outline-none"
+          />
+          {!!pinError && <p role="alert" className="mt-2 text-[11.5px] font-bold text-rose-300">{pinError}</p>}
+          <button type="button" onClick={unlockPin} className="mt-4 w-full rounded-xl bg-emerald-400 px-4 py-2.5 text-[13px] font-extrabold text-[#052e22] shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-300">فتح التطبيق</button>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div dir="rtl" className="h-full w-full flex overflow-hidden bg-[#070A12] text-slate-200 relative">
+      <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:right-3 focus:top-3 focus:z-[130] focus:rounded-lg focus:bg-emerald-400 focus:px-3 focus:py-2 focus:text-[12px] focus:font-extrabold focus:text-[#052e22]">تخطَّ إلى المحتوى الرئيسي</a>
       <div className="app-atmosphere" />
       <div className="app-grid" />
 
@@ -216,7 +276,7 @@ function Shell() {
 
           <HealthStrip onOpenSettings={() => navigate('/settings')} />
 
-          <main className="flex-1 min-h-0 overflow-hidden relative">
+          <main id="main-content" className="flex-1 min-h-0 overflow-hidden relative">
             <AppErrorBoundary resetKey={location.pathname}>
             <Suspense fallback={<PageLoading />}>
             {KEPT_PATHS.filter((path) => visitedPages.has(path)).map((path) => (
@@ -284,6 +344,50 @@ function Shell() {
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
       <ShortcutsSheet open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <Toasts />
+
+      {installEvt && (
+        <button
+          type="button"
+          onClick={async () => { try { installEvt.prompt(); await installEvt.userChoice } catch { /* ignore */ } setInstallEvt(null) }}
+          className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+84px)] left-3 z-[80] inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-3 py-2 text-[11px] font-extrabold text-[#052e22] shadow-xl md:bottom-6"
+        >
+          <Icon name="Download" size={12} /> ثبّت التطبيق على جهازك
+        </button>
+      )}
+
+      {showOnboard && (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/75 p-4" role="dialog" aria-modal="true" aria-label="جولة تعريفية">
+          <div className="w-full max-w-md rounded-3xl border border-white/[0.1] bg-[#0B0F16] p-6 shadow-2xl anim-pop">
+            <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-400 text-[#052e22]"><Icon name="Sparkles" size={22} /></span>
+            <h2 className="mt-3 text-[18px] font-black text-white">مرحبًا بك في AIOS</h2>
+            <p className="mt-1 text-[12px] leading-relaxed text-slate-400">منصة واحدة: محادثة ذكية، بناء تطبيقات، تعليم واختبارات، وتحكم بكمبيوترك. اختر قسمًا للبدء — يمكنك العودة هنا في أي وقت من «ما الجديد» داخل غرفة المالك.</p>
+            <div className="mt-4 grid grid-cols-2 gap-1.5">
+              {[
+                { to: '/chat', label: 'المحادثة الذكية', icon: 'MessageSquare' },
+                { to: '/builder', label: 'استوديو البناء', icon: 'LayoutTemplate' },
+                { to: '/education', label: 'قسم التعليم', icon: 'GraduationCap' },
+                { to: '/pc', label: 'التحكم بالكمبيوتر', icon: 'Monitor' },
+              ].map((s) => (
+                <button
+                  key={s.to}
+                  type="button"
+                  onClick={() => { try { localStorage.setItem('aios_onboarded_v1', '1') } catch { /* ignore */ } setShowOnboard(false); navigate(s.to) }}
+                  className="flex items-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2.5 text-right text-[12px] font-bold text-slate-100 transition hover:border-emerald-300/30"
+                >
+                  <Icon name={s.icon} size={14} className="text-emerald-300" /> {s.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => { try { localStorage.setItem('aios_onboarded_v1', '1') } catch { /* ignore */ } setShowOnboard(false) }}
+              className="mt-4 w-full rounded-xl bg-emerald-400 px-4 py-2.5 text-[12.5px] font-extrabold text-[#052e22] shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-300"
+            >
+              ابدأ الاستخدام
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

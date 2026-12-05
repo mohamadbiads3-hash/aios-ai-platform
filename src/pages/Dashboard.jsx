@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { weatherLookup, currencyLookup } from '../weblive'
 import { useNavigate } from 'react-router-dom'
 import Icon from '../components/Icon'
 import Chart from '../components/Chart'
@@ -68,6 +69,114 @@ function ReadinessRing({ value, label }) {
         <span className="text-[8.5px] text-slate-400 mt-0.5">{label}</span>
       </div>
     </div>
+  )
+}
+
+function MorningBriefing() {
+  const [city, setCity] = useState(() => { try { return localStorage.getItem('aios_dash_city') || 'القدس' } catch { return 'القدس' } })
+  const [weather, setWeather] = useState(null)
+  const [rates, setRates] = useState(null)
+  const [now, setNow] = useState(() => new Date())
+  const [alerts, setAlerts] = useState(() => { try { return JSON.parse(localStorage.getItem('aios_price_alerts') || '[]') } catch { return [] } })
+  const [alertCur, setAlertCur] = useState('ILS')
+  const [alertTarget, setAlertTarget] = useState('')
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 30000)
+    return () => clearInterval(t)
+  }, [])
+
+  useEffect(() => {
+    let on = true
+    ;(async () => {
+      try { const w = await weatherLookup(`الطقس في ${city}`); if (on) setWeather(w) } catch { if (on) setWeather(null) }
+      try { const c = await currencyLookup('سعر الدولار اليوم'); if (on) setRates(c) } catch { if (on) setRates(null) }
+    })()
+    return () => { on = false }
+  }, [city])
+
+  const saveAlerts = (next) => {
+    setAlerts(next)
+    try { localStorage.setItem('aios_price_alerts', JSON.stringify(next)) } catch { /* ignore */ }
+  }
+  const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || '' } catch { return '' } })()
+  const timeText = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit', hour12: false }).format(now)
+  const dateText = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(now)
+  const triggered = rates ? alerts.filter((a) => { const r = (rates.data?.rates || []).find((x) => x.code === a.code); return r && Number(r.rate) >= Number(a.target) }) : []
+
+  return (
+    <section className="card p-3.5 mb-3 anim-fade-up" aria-label="نشرة الصباح">
+      <div className="flex flex-wrap items-center gap-2">
+        <Icon name="CloudSun" size={14} className="text-amber-300" />
+        <h2 className="text-[12px] font-bold text-slate-100">نشرة الصباح</h2>
+        <span className="ms-auto text-[11px] font-bold text-slate-200">{timeText}</span>
+        <span className="text-[10px] text-slate-500">{dateText}{tz ? ` · ${tz}` : ''}</span>
+      </div>
+      <div className="mt-2.5 grid gap-2 md:grid-cols-3">
+        <div className="rounded-xl border border-white/[0.06] bg-black/20 p-3">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[10.5px] font-extrabold text-slate-300">الطقس</span>
+            <input
+              value={city}
+              onChange={(e) => { setCity(e.target.value); try { localStorage.setItem('aios_dash_city', e.target.value) } catch { /* ignore */ } }}
+              aria-label="مدينة الطقس"
+              className="field ms-auto w-28 rounded-lg px-2 py-1 text-[11px] text-slate-100 outline-none"
+            />
+          </div>
+          {weather?.notes ? (
+            <pre dir="auto" className="mt-1.5 max-h-32 overflow-hidden whitespace-pre-wrap break-words text-[11px] leading-relaxed text-slate-300">{weather.notes.split('\n').slice(0, 5).join('\n')}</pre>
+          ) : (
+            <p className="mt-1.5 text-[11px] text-slate-500">جارٍ جلب الطقس… أو المدينة غير موجودة — اكتب مدينة أخرى أعلاه.</p>
+          )}
+          {!!triggered.length && (
+            <p className="mt-1.5 rounded-lg bg-amber-400/10 px-2 py-1 text-[10.5px] font-bold text-amber-100" role="alert">
+              تنبيه سعر: {triggered.map((a) => `${a.code} وصل ${a.value}`).join('، ')}
+            </p>
+          )}
+        </div>
+        <div className="rounded-xl border border-white/[0.06] bg-black/20 p-3">
+          <p className="text-[10.5px] font-extrabold text-slate-300">الدولار مقابل العملات {rates?.data?.date ? `(${rates.data.date})` : ''}</p>
+          {rates?.data?.rates?.length ? (
+            <ul className="mt-1.5 space-y-0.5 text-[11px] text-slate-300">
+              {rates.data.rates.slice(0, 5).map((r) => <li key={r.code} className="flex justify-between"><span>{r.code}</span><b className="text-slate-100">{r.rate}</b></li>)}
+            </ul>
+          ) : (
+            <p className="mt-1.5 text-[11px] text-slate-500">جارٍ جلب الأسعار…</p>
+          )}
+        </div>
+        <div className="rounded-xl border border-white/[0.06] bg-black/20 p-3">
+          <p className="text-[10.5px] font-extrabold text-slate-300">تنبيهات الأسعار (مقابل الدولار)</p>
+          <div className="mt-1.5 flex gap-1.5">
+            <select value={alertCur} onChange={(e) => setAlertCur(e.target.value)} aria-label="عملة التنبيه" className="field rounded-lg px-1.5 py-1 text-[11px] text-slate-100 outline-none">
+              {['ILS', 'EGP', 'SAR', 'AED', 'JOD', 'KWD', 'EUR', 'GBP'].map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+            <input value={alertTarget} onChange={(e) => setAlertTarget(e.target.value)} inputMode="decimal" placeholder="السعر المستهدف" aria-label="السعر المستهدف للتنبيه" className="field min-w-0 flex-1 rounded-lg px-2 py-1 text-[11px] text-slate-100 outline-none" />
+            <button
+              type="button"
+              disabled={!alertTarget}
+              onClick={() => { saveAlerts([...alerts, { code: alertCur, target: alertTarget }]); setAlertTarget('') }}
+              className="rounded-lg bg-emerald-400 px-2.5 py-1 text-[11px] font-extrabold text-[#052e22] disabled:opacity-40"
+            >
+              أضف
+            </button>
+          </div>
+          {!!alerts.length && (
+            <ul className="mt-1.5 space-y-1 text-[11px] text-slate-300">
+              {alerts.map((a, i) => {
+                const r = (rates?.data?.rates || []).find((x) => x.code === a.code)
+                const hit = r && Number(r.rate) >= Number(a.target)
+                return (
+                  <li key={i} className="flex items-center gap-1.5">
+                    <span className={hit ? 'font-black text-amber-200' : ''}>{a.code} ≥ {a.target}{r ? ` (الآن ${r.rate})` : ''}</span>
+                    <button type="button" onClick={() => saveAlerts(alerts.filter((_, j) => j !== i))} aria-label={`حذف تنبيه ${a.code}`} className="ms-auto text-slate-500 hover:text-rose-300"><Icon name="X" size={11} /></button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </div>
+      </div>
+    </section>
   )
 }
 
@@ -267,6 +376,8 @@ export default function Dashboard() {
             </div>
           </div>
         </section>
+
+        <MorningBriefing />
 
         {/* الإجراءات السريعة */}
         <div className="grid grid-cols-3 md:grid-cols-6 gap-2 mb-3">

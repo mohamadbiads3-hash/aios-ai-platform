@@ -13,6 +13,12 @@ const TEMPLATES = [
     label: 'قالب لوحة تحكم',
     prompt: 'أنشئ لوحة تحكم إدارية حديثة: شريط جانبي للتنقل، بطاقات مؤشرات رئيسية، جدول بيانات ببحث فوري وفلترة وترتيب، ورسم بياني SVG من بيانات حقيقية يدخلها المستخدم، مع حفظ كل شيء في localStorage.',
   },
+  { id: 'store', label: 'قالب متجر', prompt: 'أنشئ متجرًا إلكترونيًا مصغرًا كاملًا: شبكة منتجات بصور مولدة بـ CSS/SVG، بحث وتصنيفات، صفحة منتج، سلة مشتريات وإتمام طلب وهمي، وحفظ السلة والطلبات في localStorage.' },
+  { id: 'tasks', label: 'قالب مهام', prompt: 'أنشئ تطبيق إدارة مهام عربيًا: إضافة وتعديل وإتمام وحذف، أولويات وتواريخ استحقاق، تصفية حسب الحالة، إحصاءات أسبوعية، وحفظ في localStorage.' },
+  { id: 'invoice', label: 'قالب فواتير', prompt: 'أنشئ نظام فواتير: إنشاء فاتورة ببنود متعددة، حساب الإجمالي والضريبة والخصم، معاينة قابلة للطباعة، وسجل فواتير محفوظ في localStorage.' },
+  { id: 'quiz', label: 'قالب اختبارات', prompt: 'أنشئ تطبيق اختبارات تفاعليًا: بنك أسئلة، مؤقّت، تصحيح فوري مع تعليل، نتيجة ومراجعة إجابات، وحفظ أفضل النتائج في localStorage.' },
+  { id: 'portfolio', label: 'قالب أعمال', prompt: 'أنشئ صفحة محفظة أعمال احترافية: قسم بطل، نبذة، مهارات، معرض مشاريع بتصفية حسب النوع، آراء عملاء، ونموذج تواصل بتحقق كامل.' },
+  { id: 'booking', label: 'قالب حجوزات', prompt: 'أنشئ نظام حجوزات: قائمة خدمات/مواعيد، نموذج حجز باختيار التاريخ والوقت، تأكيد الحجز، وإدارة حجوزاتي المحفوظة في localStorage.' },
 ]
 
 const QUICK_IDEAS = [
@@ -172,7 +178,7 @@ export default function HomeView({ projects, loaded, onOpen, onNew, onDelete, on
                   <Icon name="Smartphone" size={12} /> Android
                 </button>
               </div>
-              <div className="flex items-center gap-1 rounded-xl border border-white/[0.08] bg-white/[0.02] p-1" role="group" aria-label="قالب البداية">
+              <div className="flex flex-wrap items-center gap-1 rounded-xl border border-white/[0.08] bg-white/[0.02] p-1" role="group" aria-label="قالب البداية">
                 {TEMPLATES.map((t) => (
                   <button
                     key={t.id}
