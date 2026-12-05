@@ -142,3 +142,29 @@ test('findIncompleteFiles lists started-but-unclosed files once', async () => {
   assert.deepEqual(findIncompleteFiles(text), ['style.css'])
   assert.deepEqual(findIncompleteFiles('<<<FILE name="a.js">>>\nx\n<<<END>>>'), [])
 })
+
+test('validateProjectFiles catches missing element ids, duplicate ids, and undefined inline handlers', () => {
+  const issues = validateProjectFiles([
+    {
+      name: 'index.html',
+      content: '<html><body><div id="app"></div><div id="app"></div><button onclick="saveThing()">حفظ</button><script src="app.js"></script></body></html>',
+    },
+    { name: 'app.js', content: "const el = document.getElementById('missing-panel'); el.textContent = 'x';" },
+  ], '<html><body></body></html>')
+  const texts = issues.map((i) => i.text).join('\n')
+  assert.match(texts, /معرّفًا مكررًا: app/)
+  assert.match(texts, /#missing-panel غير موجود/)
+  assert.match(texts, /saveThing\(\) من حدث مضمّن لكنها غير معرّفة/)
+})
+
+test('validateProjectFiles accepts a consistent app (ids exist, handlers defined)', () => {
+  const issues = validateProjectFiles([
+    {
+      name: 'index.html',
+      content: '<html><head><link href="style.css"></head><body><div id="app"></div><button id="go">ابدأ</button><script src="app.js"></script></body></html>',
+    },
+    { name: 'style.css', content: 'body{}' },
+    { name: 'app.js', content: "function render() { document.getElementById('app').textContent = 'hi'; }\ndocument.getElementById('go').addEventListener('click', render);" },
+  ], '<html><body></body></html>')
+  assert.deepEqual(issues, [])
+})

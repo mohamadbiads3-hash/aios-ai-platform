@@ -233,6 +233,42 @@ export function validateProjectFiles(files, html) {
       if (!files.some((x) => x.name.toLowerCase() === r.toLowerCase())) out.push({ tone: 'warn', text: `${f.name} يشير إلى ${r} وهو غير موجود — أضفه أو اطلب من المساعد إنشاءه.` })
     }
   }
+  // Cross-reference integrity: JS element lookups and inline handlers must
+  // resolve against the generated HTML — a frequent silent failure in
+  // model-written apps (buttons that do nothing, renderers that throw).
+  const htmlFiles = files.filter((f) => /\.html?$/i.test(f.name))
+  const htmlIds = new Set()
+  for (const f of htmlFiles) {
+    for (const m of String(f.content).matchAll(/\bid\s*=\s*["']([^"']+)["']/gi)) {
+      if (htmlIds.has(m[1])) out.push({ tone: 'warn', text: `${f.name} يحتوي معرّفًا مكررًا: ${m[1]}` })
+      htmlIds.add(m[1])
+    }
+  }
+  const scriptSources = []
+  for (const f of files) {
+    if (/\.js$/i.test(f.name)) scriptSources.push({ name: f.name, code: String(f.content) })
+  }
+  for (const f of htmlFiles) {
+    for (const m of String(f.content).matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)) {
+      if (m[1].trim()) scriptSources.push({ name: f.name, code: m[1] })
+    }
+  }
+  const definedFunctions = new Set()
+  for (const { code } of scriptSources) {
+    for (const m of code.matchAll(/function\s+([A-Za-z_$][\w$]*)\s*\(/g)) definedFunctions.add(m[1])
+    for (const m of code.matchAll(/(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=/g)) definedFunctions.add(m[1])
+    for (const m of code.matchAll(/window\.([A-Za-z_$][\w$]*)\s*=/g)) definedFunctions.add(m[1])
+  }
+  for (const { name, code } of scriptSources) {
+    for (const m of code.matchAll(/getElementById\(\s*['"]([^'"]+)['"]\s*\)/g)) {
+      if (!htmlIds.has(m[1])) out.push({ tone: 'warn', text: `${name} يبحث عن عنصر #${m[1]} غير موجود في HTML` })
+    }
+  }
+  for (const f of htmlFiles) {
+    for (const m of String(f.content).matchAll(/\bon(?:click|change|input|submit|keyup|keydown)\s*=\s*["']\s*([A-Za-z_$][\w$]*)\s*\(/gi)) {
+      if (!definedFunctions.has(m[1])) out.push({ tone: 'warn', text: `${f.name} يستدعي ${m[1]}() من حدث مضمّن لكنها غير معرّفة في JavaScript` })
+    }
+  }
   if (html && !/<body/i.test(html)) out.push({ tone: 'warn', text: 'المعاينة لا تحتوي وسم <body> — قد لا يظهر شيء.' })
-  return out.slice(0, 8)
+  return out.slice(0, 12)
 }
