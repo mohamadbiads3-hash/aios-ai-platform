@@ -11,7 +11,7 @@
  *      Access-Control-Allow-Private-Network المطلوب في Chrome الحديث).
  * المستخدم يختار المسار من الإعدادات، والتشخيص يشرح سبب الفشل بدقة.
  */
-import { liveSearch } from './weblive'
+import { liveSearch, webResearch } from './weblive'
 import { listManusModels, manusChat } from './lib/manus-api'
 import { completeWithProvider, fetchProviderModels } from './lib/provider-api'
 import { readProviderKey } from './lib/provider-key-store'
@@ -281,7 +281,7 @@ export async function ollamaVersion(signal) {
 }
 
 /** بث محادثة من Ollama — يستدعي onToken مع كل قطعة نص. */
-export async function ollamaChat({ model, messages, temperature = 0.7, numCtx = 8192, signal, onToken, onThinking }) {
+export async function ollamaChat({ model, messages, temperature = 0.7, numCtx = 8192, numPredict, signal, onToken, onThinking }) {
   const { res } = await send(
     ollamaBase(),
     '/api/chat',
@@ -292,7 +292,7 @@ export async function ollamaChat({ model, messages, temperature = 0.7, numCtx = 
         model,
         messages,
         stream: true,
-        options: { temperature, num_ctx: numCtx },
+        options: { temperature, num_ctx: numCtx, ...(numPredict ? { num_predict: numPredict } : {}) },
       }),
       signal,
     },
@@ -983,6 +983,11 @@ export async function webLookup(query, { signal } = {}) {
     else if (err?.code === 'QUOTA_EXCEEDED') warning = 'نفد سقف طلبات البحث لهذا اليوم'
   }
 
+  if (signal?.aborted) throw new LocalError('أُلغي البحث', 'ABORTED')
+  try {
+    const web = await webResearch(query, { signal })
+    if (web?.notes) return { notes: web.notes, sources: web.sources || [], raw: web.notes, via: web.kind || 'web', warning: '' }
+  } catch { /* fall through to the explicit empty-result error below */ }
   if (signal?.aborted) throw new LocalError('أُلغي البحث', 'ABORTED')
   throw new LocalError(
     warning || 'لم تُرجع مصادر البحث المباشر معلومات لهذه العبارة. لم أستخدم نموذجاً سحابياً بديلاً؛ أعد صياغة البحث أو أوقف البحث المباشر.',

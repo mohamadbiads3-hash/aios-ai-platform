@@ -21,6 +21,14 @@ const PROVIDERS = {
 const MAX_KEY_LENGTH = 4096
 const MAX_RESPONSE_LENGTH = 1_000_000
 
+// Output cap for user-key providers, configurable via
+// PROVIDER_MAX_OUTPUT_TOKENS (default 8192, clamped 1024..32768). Large
+// generated apps need far more than the previous fixed 2048.
+export function maxOutputTokens() {
+  const configured = Number.parseInt(process.env.PROVIDER_MAX_OUTPUT_TOKENS || '8192', 10)
+  return Math.max(1024, Math.min(Number.isFinite(configured) ? configured : 8192, 32768))
+}
+
 export class ProviderError extends Error {
   constructor(message, code, status = 400) {
     super(message)
@@ -146,7 +154,7 @@ export async function completeWithUserKey({ provider: providerId, apiKey, model,
         body: JSON.stringify({
           ...(systemText ? { systemInstruction: { parts: [{ text: systemText }] } } : {}),
           contents,
-          generationConfig: { maxOutputTokens: 2048 },
+          generationConfig: { maxOutputTokens: maxOutputTokens() },
         }),
       },
       provider.name,
@@ -165,7 +173,7 @@ export async function completeWithUserKey({ provider: providerId, apiKey, model,
   data = await requestJson(provider.chatUrl, {
     method: 'POST',
     headers,
-    body: JSON.stringify({ model, messages: clean, stream: false, max_tokens: 2048 }),
+    body: JSON.stringify({ model, messages: clean, stream: false, max_tokens: maxOutputTokens() }),
   }, provider.name, 90_000)
   const text = extractOpenAIText(data)
   if (!text.trim()) throw new ProviderError('لم يُرجع المزوّد إجابة نصية.', 'EMPTY_REPLY', 502)

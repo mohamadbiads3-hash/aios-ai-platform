@@ -106,6 +106,17 @@ export function mergeProjectFiles(existing, changes) {
   return merged
 }
 
+/** Planned files (case-insensitive) that are absent from the available names. */
+export function findMissingPlannedFiles(plannedNames, availableNames) {
+  const available = new Set((availableNames || []).map((n) => String(n).trim().toLowerCase()))
+  return (plannedNames || []).filter((name) => !available.has(String(name).trim().toLowerCase()))
+}
+
+/** Files the model started (<<<FILE>>> seen) but never closed with <<<END>>>. */
+export function findIncompleteFiles(text) {
+  return [...new Set(parseFiles(text).filter((f) => !f.complete).map((f) => f.name))]
+}
+
 export function validateImportedProject(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('يجب أن يكون جذر JSON كائناً.')
   if (data.app !== undefined && data.app !== 'ai-os-builder') throw new Error('مصدر ملف المشروع غير معروف.')
@@ -219,7 +230,7 @@ export function validateProjectFiles(files, html) {
     if (!/\.html?$/i.test(f.name)) continue
     const refs = [...f.content.matchAll(/(?:href|src)=["']\.?\/?([\w./-]+\.(?:css|js))["']/gi)].map((m) => m[1])
     for (const r of refs) {
-      if (!files.some((x) => x.name === r)) out.push({ tone: 'warn', text: `${f.name} يشير إلى ${r} وهو غير موجود — أضفه أو اطلب من المساعد إنشاءه.` })
+      if (!files.some((x) => x.name.toLowerCase() === r.toLowerCase())) out.push({ tone: 'warn', text: `${f.name} يشير إلى ${r} وهو غير موجود — أضفه أو اطلب من المساعد إنشاءه.` })
     }
   }
   if (html && !/<body/i.test(html)) out.push({ tone: 'warn', text: 'المعاينة لا تحتوي وسم <body> — قد لا يظهر شيء.' })

@@ -9,7 +9,7 @@
  * عند تعذّر الوصول (منشأ غير موافَق عليه أو انقطاع) نُرجع null ليتحول
  * المحرّك إلى البديل، ولا نخترع نتيجة.
  */
-import { http } from './lib/http'
+import { http } from './lib/http.js'
 
 const DIACRITICS = /[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g
 
@@ -212,6 +212,77 @@ export async function liveSearch(query) {
     if (err?.code === 'HOST_NOT_APPROVED' || err?.code === 'SECRET_MISSING' || err?.code === 'QUOTA_EXCEEDED') throw err
   }
   return null
+}
+
+/** جلب نص صفحة عامة عبر Jina Reader (بلا مفتاح) — للروابط والوثائق. */
+export async function fetchUrlText(rawUrl, { signal } = {}) {
+  let target
+  try { target = new URL(String(rawUrl || '').trim()) } catch { return null }
+  if (target.protocol !== 'https:' && target.protocol !== 'http:') return null
+  try {
+    const res = await http.fetch(`https://r.jina.ai/${target.href}`, { signal, timeoutMs: 30000 })
+    if (res.status < 200 || res.status >= 300 || !String(res.body || '').trim()) return null
+    const body = String(res.body)
+    const titleLine = body.split('\n').find((l) => l.startsWith('Title:'))
+    const title = titleLine ? titleLine.replace(/^Title:\s*/, '').trim().slice(0, 160) : target.hostname
+    return { kind: 'page', title, notes: body.slice(0, 9000), sources: [{ title, url: target.href, host: target.hostname }] }
+  } catch {
+    return null
+  }
+}
+
+/** بحث عام عبر DuckDuckGo Instant API (بلا مفتاح) — ملخصات ونتائج ذات صلة. */
+export async function ddgLookup(query, { signal } = {}) {
+  const q = String(query || '').trim()
+  if (!q) return null
+  try {
+    const data = await http.getJSON(`https://api.duckduckgo.com/?q=${encodeURIComponent(q)}&format=json&no_html=1&skip_disambig=1`, { signal, timeoutMs: 20000 })
+    const lines = []
+    const sources = []
+    const push = (text, url) => {
+      if (!text || lines.length >= 6) return
+      const clean = String(text).replace(/<[^>]+>/g, '').trim()
+      if (!clean) return
+      lines.push(`- ${clean.slice(0, 300)}${url ? ` (${url})` : ''}`)
+      if (url) {
+        try { sources.push({ title: clean.slice(0, 80), url, host: new URL(url).hostname }) } catch { /* skip bad url */ }
+      }
+    }
+    push(data?.AbstractText, data?.AbstractURL)
+    push(data?.Answer, '')
+    push(data?.Definition, data?.DefinitionURL)
+    for (const item of Array.isArray(data?.Results) ? data.Results : []) push(item.Text || item.Name, item.FirstURL)
+    for (const topic of Array.isArray(data?.RelatedTopics) ? data.RelatedTopics : []) {
+      if (topic.Text) push(topic.Text, topic.FirstURL)
+      if (Array.isArray(topic.Topics)) for (const item of topic.Topics.slice(0, 3)) push(item.Text, item.FirstURL)
+      if (lines.length >= 6) break
+    }
+    if (!lines.length) return null
+    return { kind: 'web', title: String(data.Heading || q).slice(0, 120), notes: lines.join('\n'), sources }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * بحث ويب عام للمنشئ والمحادثة: روابط صريحة عبر Jina، ثم DuckDuckGo،
+ * ثم الموسوعات/الطقس عبر liveSearch. يعيد null عند عدم العثور على شيء.
+ */
+export async function webResearch(query, { signal } = {}) {
+  const q = String(query || '').trim()
+  if (!q) return null
+  const urls = q.match(/https?:\/\/[^\s]+/g) || []
+  for (const rawUrl of urls) {
+    const page = await fetchUrlText(rawUrl.replace(/[.,;:!?)\]]+$/, ''), { signal })
+    if (page) return page
+  }
+  const ddg = await ddgLookup(q, { signal })
+  if (ddg) return ddg
+  try {
+    return await liveSearch(q)
+  } catch {
+    return null
+  }
 }
 
 /** نص مرجعي جاهز للضخّ في سياق النموذج المحلي. */

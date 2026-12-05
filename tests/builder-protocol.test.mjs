@@ -106,6 +106,15 @@ test('validateProjectFiles accepts valid code (including module-style js skipped
   assert.deepEqual(issues, [])
 })
 
+test('validateProjectFiles matches css/js refs case-insensitively', () => {
+  const issues = validateProjectFiles([
+    { name: 'index.html', content: '<html><head><link href="STYLE.css"></head><body><script src="APP.js"></script></body></html>' },
+    { name: 'style.css', content: 'body{}' },
+    { name: 'app.js', content: 'console.log(1)' },
+  ], '<html><body></body></html>')
+  assert.deepEqual(issues, [])
+})
+
 test('extractPlan parses a JSON plan embedded in prose and rejects invalid input', () => {
   const plan = extractPlan('هنا الخطة:\n{"title":"تطبيق","steps":["أ","ب"],"files":["index.html"],"isEdit":true}\nانتهى')
   assert.equal(plan.title, 'تطبيق')
@@ -119,4 +128,17 @@ test('getBoundaryWarnings flags external resources only when present', () => {
   assert.equal(getBoundaryWarnings([{ name: 'index.html', content: '<html></html>' }]).length, 0)
   const warnings = getBoundaryWarnings([{ name: 'index.html', content: '<script src="https://cdn.example.com/x.js"></script>' }])
   assert.equal(warnings.length, 1)
+})
+
+test('findMissingPlannedFiles matches case-insensitively and trims', async () => {
+  const { findMissingPlannedFiles } = await import('../src/lib/builder-protocol.js')
+  assert.deepEqual(findMissingPlannedFiles(['index.html', 'Style.CSS', ' app.js '], ['index.html', 'style.css']), [' app.js '])
+  assert.deepEqual(findMissingPlannedFiles([], ['index.html']), [])
+})
+
+test('findIncompleteFiles lists started-but-unclosed files once', async () => {
+  const { findIncompleteFiles } = await import('../src/lib/builder-protocol.js')
+  const text = '<<<FILE name="index.html">>>\nx\n<<<END>>>\n<<<FILE name="style.css">>>\nbody{'
+  assert.deepEqual(findIncompleteFiles(text), ['style.css'])
+  assert.deepEqual(findIncompleteFiles('<<<FILE name="a.js">>>\nx\n<<<END>>>'), [])
 })

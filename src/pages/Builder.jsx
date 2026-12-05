@@ -7,9 +7,10 @@ import ThinkingPanel from '../components/ThinkingPanel'
 import { useApp } from '../hooks/useAppState'
 import { db } from '../lib/db'
 import { ollamaChat, cloudChat, webLookup, keyedCloudChat } from '../engine'
-import { saveTextFile } from '../fileExport'
+import { saveTextFile, saveBlobFile } from '../fileExport'
 import { storage, AIOS_GAME_ASSET_BUCKET } from '../lib/storage'
-import { parseFiles, composeHtml, mergeProjectFiles, validateImportedProject, getBoundaryWarnings, extractPlan, validateProjectFiles } from '../lib/builder-protocol'
+import { parseFiles, composeHtml, mergeProjectFiles, validateImportedProject, getBoundaryWarnings, extractPlan, validateProjectFiles, findMissingPlannedFiles, findIncompleteFiles } from '../lib/builder-protocol'
+import { needsFreshInfo } from '../capabilities'
 
 export { parseFiles, composeHtml, mergeProjectFiles }
 
@@ -32,7 +33,10 @@ const SYSTEM = `أنت مهندس واجهات أمامية محترف داخل 
 8) صمّم واجهة أصلية متقنة ومتماسكة: هرمية بصرية واضحة، مسافات ومحاذاة مدروسة، ألوان وخطوط متناسقة مع الطلب، واستجابة للهاتف والكمبيوتر. تجنّب القوالب العامة والتدرجات/البطاقات المكررة، وأضف حالات فارغة وتحميل ونجاح وخطأ عند الحاجة.
 9) اكتب الملف كاملاً بلا اختصار ولا "..." ولا تعليقات تشير إلى بقية الكود.
 10) بعد آخر ملف، اشرح باختصار الملفات التي أنشأتها ودور كل منها وحدود المعاينة/الاتصال إن وجدت.
-11) لا تكتب أي نص قبل أول وسم ملف.`
+11) لا تكتب أي نص قبل أول وسم ملف.
+12) ابنِ بنظام تصميم واضح: متغيرات CSS في :root (ألوان وخطوط ومسافات وظلال ونصف قطر)، تدرّج طباعي متناسق، أهداف لمس لا تقل عن 44px، وحالات hover وfocus-visible وdisabled وتحميل وفراغ وخطأ لكل عنصر تفاعلي، مع احترام prefers-reduced-motion وتباين AA وجعل التنقل بلوحة المفاتيح ممكنًا. تجنّب التدرجات البنفسجية الافتراضية والبطاقات المكررة العامة.
+13) لا تستخدم alert أو confirm أو prompt أبدًا — اعرض التنبيهات ورسائل التأكيد داخل واجهة التطبيق نفسه.
+14) عند طلب اتصال سحابي (API أو قاعدة بيانات أو خدمة خارجية): ابنِ شاشة إعدادات داخل التطبيق لحفظ عنوان الخادم ومفتاح المستخدم في localStorage مع زر «اختبار الاتصال» وحالة واضحة للمتصل/غير المتصل، واستخدم فقط العناوين الموثقة التي طلبها المستخدم أو وصلت في سياق البحث — لا تخترع مفاتيح أو نقاط نهاية، واجعل التطبيق يعمل كاملًا محليًا عند غياب الإعدادات.`
 
 const IDEAS = [
   { icon: 'ListChecks', title: 'تطبيق مهام', text: 'ابنِ تطبيق إدارة مهام عربي كامل: إضافة، تعديل، إتمام، حذف، تصفية، وحفظ في المتصفح.' },
@@ -103,19 +107,47 @@ const CAPTURE = '<scr' + 'ipt>(function(){var channel=__AIOS_CHANNEL__,targetOri
 // unavailable this shim installs an in-memory store seeded from the
 // parent's persisted preview storage and streams every write back to the
 // parent (validated in the message listener) so it survives reloads.
-const STORAGE_SHIM = '<scr' + 'ipt>(function(){var seed=__AIOS_SEED__||{local:{},session:{}};function notify(area,op,key,value){try{parent.postMessage({__aios:1,channel:__AIOS_CHANNEL__,storageOp:{area:area,op:op,key:key,value:value}},__AIOS_TARGET_ORIGIN__)}catch(e){}}function mk(area,initial){var d={};Object.keys(initial||{}).forEach(function(k){d[k]=String(initial[k])});return{getItem:function(k){k=String(k);return Object.prototype.hasOwnProperty.call(d,k)?d[k]:null},setItem:function(k,v){k=String(k);v=String(v);d[k]=v;notify(area,"set",k,v)},removeItem:function(k){k=String(k);delete d[k];notify(area,"remove",k,null)},clear:function(){Object.keys(d).forEach(function(k){delete d[k]});notify(area,"clear",null,null)},key:function(i){var ks=Object.keys(d);return i<ks.length?ks[i]:null},get length(){return Object.keys(d).length}}}function works(s){try{var t="__aios_probe__";s.setItem(t,"1");s.removeItem(t);return true}catch(e){return false}}try{if(!works(window.localStorage)){try{Object.defineProperty(window,"localStorage",{value:mk("local",seed.local),configurable:true})}catch(e){}}}catch(e){}try{if(!works(window.sessionStorage)){try{Object.defineProperty(window,"sessionStorage",{value:mk("session",seed.session),configurable:true})}catch(e){}}}catch(e){}})();</scr' + 'ipt>'
+const STORAGE_SHIM = '<scr' + 'ipt>(function(){var seed=__AIOS_SEED__||{local:{},session:{}};function notify(area,op,key,value){try{parent.postMessage({__aios:1,channel:__AIOS_CHANNEL__,storageOp:{area:area,op:op,key:key,value:value}},__AIOS_TARGET_ORIGIN__)}catch(e){}}function mk(area,initial){var d={};Object.keys(initial||{}).forEach(function(k){d[k]=String(initial[k])});return{getItem:function(k){k=String(k);return Object.prototype.hasOwnProperty.call(d,k)?d[k]:null},setItem:function(k,v){k=String(k);v=String(v);d[k]=v;notify(area,"set",k,v)},removeItem:function(k){k=String(k);delete d[k];notify(area,"remove",k,null)},clear:function(){Object.keys(d).forEach(function(k){delete d[k]});notify(area,"clear",null,null)},key:function(i){var ks=Object.keys(d);return i<ks.length?ks[i]:null},get length(){return Object.keys(d).length}}}function probeLocal(){try{var s=window.localStorage;var t="__aios_probe__";s.setItem(t,"1");s.removeItem(t);return true}catch(e){return false}}function probeSession(){try{var s=window.sessionStorage;var t="__aios_probe__";s.setItem(t,"1");s.removeItem(t);return true}catch(e){return false}}try{if(!probeLocal()){try{Object.defineProperty(window,"localStorage",{value:mk("local",seed.local),configurable:true})}catch(e){}}}catch(e){}try{if(!probeSession()){try{Object.defineProperty(window,"sessionStorage",{value:mk("session",seed.session),configurable:true})}catch(e){}}}catch(e){}})();</scr' + 'ipt>'
 
-function withCapture(html, channel, targetOrigin, seedStorage) {
+// Extra head shim: native dialog suppression (alert/confirm/prompt are
+// routed to the parent as log/toast instead of blocking the preview) plus a
+// fetch/img asset bridge so relative project files (JSON, SVG, text) load
+// inside the srcDoc preview. Assets are embedded (bounded size/count).
+const HEAD_EXTRA_SHIM = '<scr' + 'ipt>(function(){function notifyDialog(kind,message){try{parent.postMessage({__aios:1,channel:__AIOS_CHANNEL__,dialog:{kind:kind,message:String(message==null?"":message).slice(0,500)}},__AIOS_TARGET_ORIGIN__)}catch(e){}}try{window.alert=function(m){notifyDialog("alert",m)};window.confirm=function(m){notifyDialog("confirm",m);return false};window.prompt=function(m){notifyDialog("prompt",m);return null}}catch(e){}var __assets=__AIOS_ASSETS__||{};function assetFor(url){try{var path=decodeURIComponent(new URL(url,location.href).pathname).replace(/^\/+/,"");if(Object.prototype.hasOwnProperty.call(__assets,path))return __assets[path]}catch(e){}return null}try{if(window.fetch&&Object.keys(__assets).length){var __origFetch=window.fetch;window.fetch=function(input,init){var url=typeof input==="string"?input:(input&&input.url)||"";if(url&&!/^(https?:)?\/\//i.test(url)&&!/^(data|blob):/i.test(url)){var a=assetFor(url);if(a)return Promise.resolve(new Response(a.content,{headers:{"Content-Type":a.type||"text/plain"}}))}return __origFetch.apply(this,arguments)}}}catch(e){}function rewriteImgs(){try{document.querySelectorAll("img[src]").forEach(function(img){var src=img.getAttribute("src")||"";if(!src||/^(https?:)?\/\//i.test(src)||/^(data|blob):/i.test(src))return;var key=src.split("?")[0].replace(/^\.\//,"").replace(/^\//,"");try{key=decodeURIComponent(key)}catch(e){}var a=__assets[key];if(a&&a.dataUrl)img.src=a.dataUrl})}catch(e){}}if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",rewriteImgs)}else{rewriteImgs()}})();</scr' + 'ipt>'
+
+function previewAssets(files) {
+  const assets = {}
+  let total = 0
+  const mimeOf = (name) => /\.json$/i.test(name) ? 'application/json' : /\.svg$/i.test(name) ? 'image/svg+xml' : /\.md$/i.test(name) ? 'text/markdown' : /\.xml$/i.test(name) ? 'text/xml' : /\.csv$/i.test(name) ? 'text/csv' : 'text/plain'
+  for (const f of files || []) {
+    if (/\.(html?|css|js)$/i.test(f.name)) continue
+    const content = String(f.content || '')
+    if (!content || content.length > 120000 || total > 600000) continue
+    const entry = { content, type: mimeOf(f.name) }
+    if (/\.svg$/i.test(f.name)) entry.dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(content)}`
+    assets[f.name] = entry
+    total += content.length
+    if (Object.keys(assets).length >= 30) break
+  }
+  return assets
+}
+
+function withCapture(html, channel, targetOrigin, seedStorage, assets) {
   if (!html || !channel || !targetOrigin || targetOrigin === 'null') return html || ''
   const capture = CAPTURE
     .replace('__AIOS_CHANNEL__', JSON.stringify(channel))
     .replace('__AIOS_TARGET_ORIGIN__', JSON.stringify(targetOrigin))
   const seedJson = JSON.stringify(seedStorage && typeof seedStorage === 'object' ? seedStorage : { local: {}, session: {} }).replace(/</g, '\\u003c')
+  const assetsJson = JSON.stringify(assets && typeof assets === 'object' ? assets : {}).replace(/</g, '\\u003c')
   const shim = STORAGE_SHIM
     .replace('__AIOS_CHANNEL__', () => JSON.stringify(channel))
     .replace('__AIOS_TARGET_ORIGIN__', () => JSON.stringify(targetOrigin))
     .replace('__AIOS_SEED__', () => seedJson)
-  const inject = `${shim}\n${capture}`
+  const extra = HEAD_EXTRA_SHIM
+    .replace('__AIOS_CHANNEL__', () => JSON.stringify(channel))
+    .replace('__AIOS_TARGET_ORIGIN__', () => JSON.stringify(targetOrigin))
+    .replace('__AIOS_ASSETS__', () => assetsJson)
+  const inject = `${shim}\n${extra}\n${capture}`
   if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, (m) => `${m}\n${inject}`)
   const htmlTag = html.match(/<html[^>]*>/i)
   if (htmlTag) return html.replace(htmlTag[0], () => `${htmlTag[0]}\n${inject}`)
@@ -205,6 +237,9 @@ export default function Builder() {
   const cancelRef = useRef(false)
   const seenRef = useRef({})
   const streamRef = useRef('')
+  const busyRef = useRef(false)
+  const consoleLinesRef = useRef([])
+  const runtimeFixUsedRef = useRef(false)
   const filesRef = useRef(files)
   filesRef.current = files
   const gameAssetsRef = useRef(gameAssets)
@@ -238,7 +273,7 @@ export default function Builder() {
 
   const html = useMemo(() => composeHtml(files), [files])
   const previewChannel = useMemo(() => `preview_${Date.now()}_${Math.random().toString(16).slice(2)}`, [html, previewKey])
-  const previewDoc = useMemo(() => withCapture(html, previewChannel, window.location.origin, previewStorageRef.current), [html, previewChannel])
+  const previewDoc = useMemo(() => withCapture(html, previewChannel, window.location.origin, previewStorageRef.current, previewAssets(files)), [html, previewChannel])
   const warnings = useMemo(() => validateProjectFiles(files, html), [files, html])
   const boundaryWarnings = useMemo(() => getBoundaryWarnings(files), [files])
   const current = files.find((f) => f.name === activeFile) || files[0] || null
@@ -387,6 +422,12 @@ export default function Builder() {
       const sources = [previewFrameRef.current?.contentWindow, fullPreviewFrameRef.current?.contentWindow].filter(Boolean)
       if (e.origin !== 'null' || !sources.includes(e.source)) return
       if (!d || typeof d !== 'object' || Array.isArray(d) || d.__aios !== 1 || d.channel !== previewChannel) return
+      if (d.dialog && typeof d.dialog === 'object') {
+        const dialogText = typeof d.dialog.message === 'string' ? d.dialog.message.slice(0, 300) : ''
+        pushLog(`تنبيه من المعاينة (${d.dialog.kind || 'dialog'}): ${dialogText || '—'}`, 'fail')
+        if (dialogText) pushToast(dialogText, 'warn')
+        return
+      }
       if (d.storageOp && typeof d.storageOp === 'object') {
         const { area, op, key, value } = d.storageOp
         if ((area === 'local' || area === 'session') && ['set', 'remove', 'clear'].includes(op)) {
@@ -401,12 +442,14 @@ export default function Builder() {
         return
       }
       if (!['warn', 'error'].includes(d.level) || typeof d.text !== 'string') return
-      setConsoleLines((prev) => [...prev.slice(-60), {
+      const line = {
         id: `c_${Date.now()}_${Math.random().toString(16).slice(2)}`,
         level: d.level,
         text: d.text.slice(0, 500),
         at: new Date().toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-      }])
+      }
+      consoleLinesRef.current = [...consoleLinesRef.current.slice(-60), line]
+      setConsoleLines(consoleLinesRef.current)
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
@@ -551,9 +594,12 @@ ${research.notes}`
 - اكتب كوداً نظيفاً بلا أخطاء، وتحقّق أن كل ملف مُغلق ومكتمل.${extra}`
   }
 
-  const runBuild = async (override, { append, plan: planArg, research, fix, preserveExisting } = {}) => {
+  const runBuild = async (override, { append, plan: planArg, research, fix, preserveExisting, autoContinue = 0 } = {}) => {
     const typed = (override ?? draft).trim()
-    if (!typed || busy) return
+    // busyRef (not the `busy` state) guards re-entry: deferred auto-fix /
+    // auto-continue callbacks captured an older render's `busy=true`
+    // closure, which silently no-opped every scheduled follow-up build.
+    if (!typed || busyRef.current) return
     const newProjectIntent = /(?:مشروع جديد|تطبيق جديد|موقع جديد|ابدأ من الصفر|أنشئ.*جديد|انشئ.*جديد|create a new|new app|new project|from scratch)/i.test(typed)
     const latestFiles = filesRef.current
     const keepExisting = typeof preserveExisting === 'boolean'
@@ -583,15 +629,18 @@ ${research.notes}`
     setMessages(next)
     setDraft('')
     setBusy(true)
+    busyRef.current = true
     cancelRef.current = false
     const requestController = new AbortController()
     abortRef.current = requestController
     seenRef.current = {}
     lastLiveParseRef.current = 0
+    if (!fix) runtimeFixUsedRef.current = false
     streamRef.current = ''
     setLog([])
     setShowLog(true)
     setConsoleLines([])
+    consoleLinesRef.current = []
     setPromptHistory((prev) => (prev[prev.length - 1] === typed ? prev : [...prev.slice(-19), typed]))
     setHistIdx(-1)
     if (!wide) setMobileView('chat')
@@ -604,6 +653,13 @@ ${research.notes}`
     const appendThinking = (piece) => setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, thinking: (m.thinking || '') + piece } : m)))
 
     try {
+      if (!planCtx.current.research && (needsFreshInfo(typed) || /https?:\/\//i.test(typed))) {
+        pushLog('أبحث في الويب عن معلومات موثقة للبناء…', 'start')
+        try {
+          planCtx.current.research = await webLookup(typed, { signal: requestController.signal })
+          pushLog('وصلت معلومات من الويب — تُستخدم في سياق البناء مع ذكر مصادرها', 'done')
+        } catch { planCtx.current.research = null }
+      }
       if (settings.provider === 'local') {
         const allHistory = next
           .filter((m) => m.id !== assistantId)
@@ -615,7 +671,8 @@ ${research.notes}`
           model: settings.localModel,
           messages: [{ role: 'system', content: buildSystem() }, ...history],
           temperature: Math.min(settings.temperature, 0.8),
-          numCtx: Math.max(settings.numCtx, 8192),
+          numCtx: Math.max(settings.numCtx, 16384),
+          numPredict: -1,
           signal: requestController.signal,
           onToken: (piece) => {
             if (cancelRef.current) return
@@ -683,18 +740,55 @@ ${research.notes}`
       }
       if (!wide) setMobileView('preview')
 
-      /* فحص الكود تلقائياً بعد البناء — وإصلاح ذاتي مرة واحدة */
-      if (!fix && settings.autoFix !== false && parsed.length) {
+      /* فحص الكود تلقائياً بعد البناء — إصلاح ذاتي مرة واحدة، ثم إكمال تلقائي
+         محدود (مرتين) للملفات المخططة الناقصة/غير المكتملة، وفحص أخطاء تشغيل
+         من المعاينة بإصلاح واحد عند رصدها. */
+      if (settings.autoFix !== false && parsed.length) {
         const mappedNow = planCtx.current.preserveExisting
           ? mergeProjectFiles(planCtx.current.baseFiles || [], parsed.map((f) => ({ name: f.name, content: f.content })))
           : parsed.map((f) => ({ name: f.name, content: f.content }))
         const issues = validateProjectFiles(mappedNow, composeHtml(mappedNow))
+        // Planned-file completeness: a build that only emits part of the
+        // approved plan (common with local models on large apps) must not
+        // pass silently — especially when same-named files from a previous
+        // project survive through a merge and mask the gap structurally.
+        const plannedNames = planCtx.current.plan?.files || []
+        const requireFileNames = planCtx.current.plan && !planCtx.current.plan.isEdit
+          ? parsed.map((f) => f.name)
+          : mappedNow.map((f) => f.name)
+        const missingPlanned = findMissingPlannedFiles(plannedNames, requireFileNames)
+        if (missingPlanned.length) {
+          issues.push({ tone: 'warn', text: `ملفات مخططة لم تُنتَج في هذا البناء: ${missingPlanned.join('، ')} — أنشئها كاملة بوسوم <<<FILE>>>` })
+        }
+        const incompleteNames = findIncompleteFiles(streamRef.current)
+        if (incompleteNames.length) {
+          issues.push({ tone: 'warn', text: `ملفات بدأها النموذج ولم يكملها فاستُبعدت: ${incompleteNames.join('، ')} — أكملها كاملة بوسوم <<<FILE>>>` })
+        }
+        const needsCompletion = missingPlanned.length > 0 || incompleteNames.length > 0
         if (issues.length) {
-          pushLog(`فحص الكود: ${issues.length} ملاحظة — أبدأ الإصلاح التلقائي`, 'start')
+          pushLog(`فحص الكود: ${issues.length} ملاحظة${fix ? '' : ' — أبدأ الإصلاح التلقائي'}`, 'start')
           const list = issues.map((i) => `- ${i.text}`).join('\n')
-          setTimeout(() => runBuild(`أصلح الملاحظات التالية في المشروع دون تغيير ما هو صحيح، وأخرج الملفات المتأثرة كاملة بوسومها:\n${list}`, { append: true, fix: true, preserveExisting: true }), 80)
+          if (!fix) {
+            setTimeout(() => runBuild(`أصلح الملاحظات التالية في المشروع دون تغيير ما هو صحيح، وأخرج الملفات المتأثرة كاملة بوسومها:\n${list}`, { append: true, fix: true, preserveExisting: true, autoContinue }), 80)
+          } else if (needsCompletion && autoContinue < 2) {
+            const missingAll = [...new Set([...missingPlanned, ...incompleteNames])]
+            pushLog(`ما زالت ملفات ناقصة — أكمل البناء تلقائيًا (${autoContinue + 1}/2)`, 'start')
+            setTimeout(() => runBuild(`أكمل بناء المشروع: أنشئ فقط الملفات التالية كاملة بوسوم <<<FILE>>> دون إعادة كتابة الملفات المكتملة:\n${missingAll.map((n) => `- ${n}`).join('\n')}`, { append: true, fix: true, preserveExisting: true, autoContinue: autoContinue + 1 }), 80)
+          }
         } else {
           pushLog('انتهى الفحص الهيكلي دون ملاحظات ظاهرة؛ لم يُجرَ تدقيق أمني للكود.', 'done')
+          if (!runtimeFixUsedRef.current) {
+            setTimeout(() => {
+              if (cancelRef.current || abortRef.current) return
+              const runtimeErrors = consoleLinesRef.current.filter((c) => c.level === 'error')
+              if (runtimeErrors.length) {
+                runtimeFixUsedRef.current = true
+                pushLog(`رصدت المعاينة ${runtimeErrors.length} خطأ تشغيل — أبدأ إصلاحًا تلقائيًا`, 'start')
+                const list = runtimeErrors.map((c) => `- ${c.text}`).join('\n')
+                runBuild(`شخّص أخطاء وقت التشغيل التالية من معاينة التطبيق وأصلح سببها في الملفات المتأثرة فقط كاملة بوسومها:\n${list}`, { append: true, fix: true, preserveExisting: true })
+              }
+            }, 3000)
+          }
         }
       }
     } catch (err) {
@@ -713,6 +807,7 @@ ${research.notes}`
       pushLog(`فشل البناء: ${err?.message || 'خطأ'}`, 'fail')
       recordActivity({ title: 'تعذّر إنشاء أو تحديث المشروع', area: 'استوديو التطبيقات', status: 'error', detail: 'لم يُسجّل نص الطلب أو الخطأ' })
     } finally {
+      busyRef.current = false
       setBusy(false)
       if (abortRef.current === requestController) abortRef.current = null
     }
@@ -755,7 +850,7 @@ ${research.notes}`
   "isEdit": false,
   "steps": ["خطوة", "خطوة"],
   "files": ["index.html", "style.css"],
-  "design": "وصف مكثف للهوية البصرية: لوحة ألوان وخطوط وتخطيط",
+  "design": "نظام تصميم مكثف وقابل للتنفيذ: لوحة ألوان HEX محددة، خطوط، شبكة تخطيط ومسافات، مكونات رئيسية وحالاتها التفاعلية، واستجابة للشاشات",
   "needsWeb": false,
   "searchQuery": "استعلام بحث إن احتجت معلومة خارجية",
   "risks": ["خطر محتمل"]
@@ -938,6 +1033,33 @@ ${research.notes}`
       pushToast('تم تصدير المشروع', 'ok')
     } catch (err) {
       pushToast(err?.say || err?.message || 'تعذّر التصدير', 'error')
+    }
+  }
+
+  const exportZip = async () => {
+    try {
+      if (!files.length) throw new Error('لا توجد ملفات مشروع لتصديرها.')
+      const { default: JSZip } = await import('jszip')
+      const zip = new JSZip()
+      for (const f of files) zip.file(f.name, f.content)
+      const blob = await zip.generateAsync({ type: 'blob' })
+      await saveBlobFile(blob, `project-${Date.now()}.zip`)
+      pushToast('تم تصدير المشروع كملف ZIP', 'ok')
+    } catch (err) {
+      pushToast(err?.say || err?.message || 'تعذّر تصدير ZIP', 'error')
+    }
+  }
+
+  const publishProject = async () => {
+    if (!html) { pushToast('لا يوجد كود جاهز للنشر', 'warn'); return }
+    try {
+      pushLog('أنشر نسخة المعاينة إلى التخزين السحابي العام…', 'start')
+      const result = await storage.upload(new Blob([html], { type: 'text/html' }), 'index.html', { public: true })
+      try { await navigator.clipboard?.writeText(result.url) } catch { /* clipboard optional */ }
+      pushLog(`تم النشر: ${result.url}`, 'done')
+      pushToast('نُشرت المعاينة — نُسخ الرابط العام', 'ok')
+    } catch (err) {
+      pushToast(err?.say || err?.message || 'تعذّر النشر — سجّل الدخول إلى حسابك السحابي أولاً', 'error')
     }
   }
 
@@ -1276,6 +1398,12 @@ ${research.notes}`
         <input ref={projectFilesRef} aria-label="مجلد ملفات المشروع" type="file" multiple webkitdirectory="" accept=".html,.htm,.css,.scss,.sass,.less,.js,.mjs,.cjs,.jsx,.ts,.tsx,.json,.md,.mdx,.txt,.xml,.yml,.yaml,.vue,.svelte,.astro,.php,.py,.sql,.toml,.ini,.sh,.bat,.ps1,.go,.rs,.java,.c,.h,.cpp,.hpp,.cs,.rb,.swift,.kt,.png,.jpg,.jpeg,.gif,.webp,.avif,.svg,.ico,.mp3,.wav,.ogg,.m4a,.aac,.mp4,.webm,.mov,.glb,.gltf,.woff,.woff2,.ttf,.otf" className="hidden" onChange={(e) => { importSourceFiles(e.target.files); e.target.value = '' }} />
         <button onClick={exportJson} aria-label="تصدير المشروع كملف JSON" className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06]" title="تصدير المشروع">
           <Icon name="FileArchive" size={13} />
+        </button>
+        <button onClick={exportZip} aria-label="تصدير المشروع كملف ZIP" className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06]" title="تصدير ZIP">
+          <Icon name="Download" size={13} />
+        </button>
+        <button onClick={publishProject} aria-label="نشر المعاينة سحابيًا" className="p-1.5 rounded-lg text-slate-500 hover:text-cyan-300 hover:bg-cyan-400/[0.08]" title="نشر المعاينة (رابط عام)">
+          <Icon name="Globe" size={13} />
         </button>
         <button onClick={clearProject} aria-label="تفريغ المحادثة وملفات المشروع" className="p-1.5 rounded-lg text-slate-500 hover:text-rose-300 hover:bg-rose-500/10" title="تفريغ">
           <Icon name="Trash2" size={13} />

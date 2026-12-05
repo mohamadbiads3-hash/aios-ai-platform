@@ -136,7 +136,7 @@ export async function completeChat({ model, messages }) {
 
   const cleanMessages = normalizeMessages(messages)
   const configuredMax = Number.parseInt(process.env.MANUS_MAX_OUTPUT_TOKENS || '1024', 10)
-  const maxTokens = Math.max(128, Math.min(Number.isFinite(configuredMax) ? configuredMax : 1024, 2048))
+  const maxTokens = Math.max(128, Math.min(Number.isFinite(configuredMax) ? configuredMax : 1024, 8192))
   const isOpenAi = /(?:^|\/)gpt(?:[-/]|$)/i.test(selected.id) || /openai/i.test(selected.provider)
   const payload = {
     model: selected.id,
