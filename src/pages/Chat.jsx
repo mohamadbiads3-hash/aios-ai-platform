@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import Icon from '../components/Icon'
 import Markdown from '../components/Markdown'
 import ThinkingPanel from '../components/ThinkingPanel'
@@ -49,10 +48,9 @@ const SUPER_CAPS = ALL_CAPABILITIES.filter((c) => c.super)
 
 export default function Chat({ capabilityId, setCapabilityId, onOpenCapabilities }) {
   const {
-    settings, setSettings, ollama, conversations, activeId, createConversation, updateConversation,
+    settings, ollama, conversations, activeId, createConversation, updateConversation,
     pushToast, localReady, lessons, addLesson, recordActivity,
   } = useApp()
-  const navigate = useNavigate()
 
   const conv = conversations.find((c) => c.id === activeId) || null
   const explicitCap = findCapability(capabilityId)
@@ -61,21 +59,6 @@ export default function Chat({ capabilityId, setCapabilityId, onOpenCapabilities
     const enabled = !legendaryMode
     setCapabilityId(enabled ? LEGENDARY_ROUTE_ID : null)
     pushToast(enabled ? 'الحزمة الأسطورية مفعّلة — سيختار التوجيه المحلي القدرات المناسبة من المكتبة كلها' : 'تم إيقاف الحزمة الأسطورية', enabled ? 'ok' : 'info')
-  }
-
-  const toggleAutoRoute = () => {
-    const enabled = settings.autoRoute === false
-    setSettings({ autoRoute: enabled })
-    pushToast(enabled ? 'التوجيه التلقائي مفعّل — ستُختار القدرات حسب نص طلبك' : 'التوجيه التلقائي متوقف — تبقى القدرة اليدوية فقط', enabled ? 'ok' : 'info')
-  }
-
-  const openInBuilder = () => {
-    const text = draft.trim()
-    if (!text) return
-    /* يُحفظ الطلب أولاً ثم يُرسل الحدث بعد التنقل: الاستوديو قد لا يكون مركّبًا بعد عند أول زيارة */
-    try { sessionStorage.setItem('aios_pending_build', text) } catch { /* private mode: event below still covers mounted case */ }
-    navigate('/builder')
-    window.setTimeout(() => window.dispatchEvent(new CustomEvent('aios:build-request', { detail: { text } })), 400)
   }
 
   const [messages, setMessages] = useState(conv?.messages || [])
@@ -88,7 +71,6 @@ export default function Chat({ capabilityId, setCapabilityId, onOpenCapabilities
   const [feedbackText, setFeedbackText] = useState('')
   const [editingId, setEditingId] = useState(null)
   const [editText, setEditText] = useState('')
-  const [dismissedCaps, setDismissedCaps] = useState([])
 
   const skipSync = useRef(null)
   const scrollRef = useRef(null)
@@ -101,14 +83,6 @@ export default function Chat({ capabilityId, setCapabilityId, onOpenCapabilities
   const { speaking, say, stop: stopSpeak } = useSpeaking()
   const recognition = useRecognition('ar-SA')
 
-  /* اكتشاف عدة قدرات أثناء الكتابة — محلي وفوري، بلا إرسال للنص إلى خدمة تصنيف خارجية. */
-  const suggestedCaps = useMemo(() => {
-    if (explicitCap || (settings.autoRoute === false && !legendaryMode)) return []
-    return routeCapabilities(draft, legendaryMode ? 5 : 3, legendaryMode).filter((c) => !dismissedCaps.includes(c.id))
-  }, [draft, explicitCap, legendaryMode, settings.autoRoute, dismissedCaps])
-
-  const shownCaps = explicitCap ? [explicitCap] : suggestedCaps
-  const webArmed = !!settings.webSearch && (shownCaps.some((c) => c.id === 'web-search' || c.mode === 'web') || needsFreshInfo(draft))
   const slashMatches = useMemo(() => {
     const d = draft.trim()
     if (!d.startsWith('/')) return []
@@ -255,7 +229,7 @@ export default function Chat({ capabilityId, setCapabilityId, onOpenCapabilities
       : explicitCap
         ? [explicitCap]
         : (settings.autoRoute !== false || legendaryMode
-          ? routeCapabilities((overrideText ?? draft).trim(), legendaryMode ? 5 : 3, legendaryMode).filter((c) => !dismissedCaps.includes(c.id))
+          ? routeCapabilities((overrideText ?? draft).trim(), legendaryMode ? 5 : 3, legendaryMode)
           : [])
     const capMode = capOverride || explicitCap ? 'manual' : legendaryMode ? 'legendary' : settings.autoRoute !== false ? 'auto' : 'none'
     const typed = (overrideText ?? draft).trim()
@@ -316,7 +290,6 @@ export default function Chat({ capabilityId, setCapabilityId, onOpenCapabilities
     messagesRef.current = nextMessages
     setMessages(nextMessages)
     setDraft('')
-    setDismissedCaps([])
     setAttachments([])
     setFeedbackFor(null)
     setBusy(true)
@@ -697,65 +670,6 @@ export default function Chat({ capabilityId, setCapabilityId, onOpenCapabilities
           </div>
         </div>
       )}
-
-      {/* شريط السياق: القدرة والبحث */}
-      <div className="shrink-0 px-3 md:px-5 pt-2">
-          <div className="max-w-3xl mx-auto flex items-center gap-1.5 flex-wrap">
-            <button type="button" onClick={toggleAutoRoute} aria-pressed={settings.autoRoute !== false} title="عند التفعيل يختار النظام القدرات تلقائيًا من نص طلبك أثناء الكتابة وعند الإرسال" className={`flex items-center gap-1 rounded-xl border px-2 py-1.5 text-[9.5px] font-semibold transition-colors ${settings.autoRoute !== false ? 'border-emerald-300/35 bg-emerald-400/10 text-emerald-200' : 'border-white/[0.08] bg-white/[0.025] text-slate-400 hover:text-slate-200'}`}>
-              <Icon name="Wand2" size={11} /> توجيه تلقائي {settings.autoRoute !== false ? 'مفعّل' : 'متوقف'}
-            </button>
-            <button type="button" onClick={toggleLegendary} aria-pressed={legendaryMode} title={`تفعيل التوجيه المحلي عبر كتالوج يضم ${ALL_CAPABILITIES.length} قدرة`} className={`flex items-center gap-1 rounded-xl border px-2 py-1.5 text-[9.5px] font-semibold transition-colors ${legendaryMode ? 'border-fuchsia-300/35 bg-fuchsia-400/10 text-fuchsia-200' : 'border-white/[0.08] bg-white/[0.025] text-slate-400 hover:border-fuchsia-300/25 hover:text-fuchsia-200'}`}>
-              <Icon name="Sparkles" size={11} /> {legendaryMode ? 'الحزمة الأسطورية مفعّلة' : 'الحزمة الأسطورية'}
-            </button>
-            {legendaryMode && <span className="text-[9px] text-fuchsia-200/75">يختار ما يلزم من {ALL_CAPABILITIES.length} قدرة محلياً</span>}
-            {shownCaps.map((cap, index) => (
-              <div key={cap.id} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-indigo-400/25 bg-indigo-500/[0.09] min-w-0" aria-label={`قدرة ${cap.title}`}>
-                <Icon name={cap.icon} size={12} className="text-indigo-300 shrink-0" />
-                <span className="text-[11px] text-indigo-100 font-semibold truncate max-w-[170px]">{cap.title}</span>
-                <span className="text-[9px] px-1 py-0.5 rounded bg-indigo-500/25 text-indigo-200 shrink-0">
-                  {explicitCap ? 'يدوية' : legendaryMode ? 'أسطورية' : shownCaps.length > 1 ? `${index + 1}/${shownCaps.length}` : 'تلقائي'}
-                </span>
-                {explicitCap && index === 0 && (
-                  <button onClick={() => setCapabilityId(null)} className="p-0.5 rounded text-indigo-300 hover:bg-indigo-500/20 shrink-0" title="إيقاف القدرة المحددة" aria-label="إيقاف القدرة المحددة">
-                    <Icon name="X" size={11} />
-                  </button>
-                )}
-                {!explicitCap && (
-                  <button onClick={() => setDismissedCaps((prev) => [...prev, cap.id])} className="p-0.5 rounded text-indigo-300/80 hover:bg-indigo-500/20 shrink-0" title="إيقاف هذه القدرة لهذا الطلب" aria-label={`إيقاف قدرة ${cap.title} لهذا الطلب`}>
-                    <Icon name="X" size={10} />
-                  </button>
-                )}
-              </div>
-            ))}
-            {webArmed && (
-              <span className="flex items-center gap-1 px-2 py-1.5 rounded-xl border border-emerald-400/25 bg-emerald-400/[0.08] text-[10px] text-emerald-300">
-                <Icon name="Globe" size={11} /> بحث ويب جاهز
-              </span>
-            )}
-            {dismissedCaps.map((id) => {
-              const cap = findCapability(id)
-              if (!cap) return null
-              return (
-                <span key={id} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-white/[0.07] bg-white/[0.02] opacity-55 min-w-0">
-                  <Icon name={cap.icon} size={12} className="text-slate-500 shrink-0" />
-                  <span className="text-[11px] text-slate-400 font-semibold truncate max-w-[150px] line-through">{cap.title}</span>
-                  <button onClick={() => setDismissedCaps((prev) => prev.filter((x) => x !== id))} className="p-0.5 rounded text-slate-300 hover:bg-white/10 shrink-0" title="إعادة تفعيل هذه القدرة لهذا الطلب" aria-label={`إعادة تفعيل قدرة ${cap.title}`}>
-                    <Icon name="Plus" size={10} />
-                  </button>
-                </span>
-              )
-            })}
-            {shownCaps.some((c) => c.id === 'web-app') && (
-              <button type="button" onClick={openInBuilder} title="الطلب بناء تطبيق أو لعبة — أكمل إنشاءه فعليًا في استوديو البناء" className="flex items-center gap-1 rounded-xl border border-emerald-300/35 bg-emerald-400/15 px-2.5 py-1.5 text-[10px] font-bold text-emerald-200 transition hover:bg-emerald-400/25">
-                <Icon name="LayoutTemplate" size={11} /> ابنِه في الاستوديو
-              </button>
-            )}
-            {legendaryMode && !shownCaps.length && <span className="text-[9px] text-slate-500">اكتب طلبك لاقتراح القدرات المناسبة.</span>}
-            <button onClick={onOpenCapabilities} className="ms-auto text-[9.5px] text-slate-500 hover:text-slate-300 px-1.5">
-              المزيد من الأدوات
-            </button>
-          </div>
-      </div>
 
       {/* الرسائل */}
       <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto scroll-thin">
@@ -1208,7 +1122,6 @@ export default function Chat({ capabilityId, setCapabilityId, onOpenCapabilities
             <span className="text-[9.5px] text-slate-600 truncate">
               {settings.provider === 'local' ? `محلي · ${settings.localModel || 'لا نموذج'}` : 'سحابي'}
               {settings.webSearch ? ' · بحث ويب' : ''}
-              {suggestedCaps.length ? ` · دمج تلقائي: ${suggestedCaps.map((c) => c.title).join(' + ')}` : ''}
             </span>
             <span className="text-[9.5px] text-slate-600 shrink-0" aria-live="polite">
               {attachments.length ? `${attachments.length}/${MAX_ATTACHMENTS} مرفق · رفع الصور إلى تخزين خاص · قراءة النص حتى 20,000 حرف بسبب سياق النموذج` : `حتى ${MAX_ATTACHMENTS} مرفقات · تخزين خاص للصور · قراءة النص حتى 20,000 حرف · / لأوامر سريعة`}
