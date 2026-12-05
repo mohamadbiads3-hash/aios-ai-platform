@@ -1,0 +1,227 @@
+/**
+ * Builder generation protocol — pure helpers extracted from pages/Builder.jsx
+ * so they can be unit-tested without React.
+ *
+ * Covers: the <<<FILE>>> output protocol (parseFiles), HTML composition for
+ * the sandboxed preview (composeHtml), differential edits
+ * (mergeProjectFiles), structural validation (validateProjectFiles),
+ * boundary warnings, plan extraction, and imported-project validation.
+ */
+
+const START_RE = /<<<FILE\s+name="([^"]+)"\s*>>>/g
+
+export function stripFence(text) {
+  let c = String(text || '')
+  const open = c.match(/^\s*```[a-zA-Z0-9+#._-]*[ \t]*\n?/)
+  if (open) c = c.slice(open[0].length)
+  c = c.replace(/\n?```\s*$/, '')
+  return c
+}
+
+/**
+ * Normalize a model-emitted file name into a safe relative project path.
+ * Strips backslashes, absolute prefixes and `.`/`..` segments, replaces
+ * unsafe characters, and rejects empty or over-long results. This closes
+ * the gap where model output filenames were trusted verbatim while
+ * imported projects were strictly validated.
+ */
+export function sanitizeFileName(name) {
+  const raw = String(name || '').trim().replace(/\\/g, '/')
+  const parts = raw
+    .split('/')
+    .map((part) => (/^[A-Za-z]:$/.test(part) ? '' : part.replace(/^\.+/, '').replace(/[^A-Za-z0-9_.\- ]/g, '_').replace(/\s+/g, '-')))
+    .filter(Boolean)
+  const safe = parts.join('/')
+  return safe && safe.length <= 180 ? safe : ''
+}
+
+export function parseFiles(text) {
+  const src = String(text || '')
+  const matches = [...src.matchAll(START_RE)]
+  if (matches.length) {
+    const out = []
+    for (let i = 0; i < matches.length; i++) {
+      const safeName = sanitizeFileName(matches[i][1])
+      if (!safeName) continue
+      const start = matches[i].index + matches[i][0].length
+      const end = i + 1 < matches.length ? matches[i + 1].index : src.length
+      let chunk = src.slice(start, end)
+      const endIdx = chunk.indexOf('<<<END>>>')
+      const complete = endIdx !== -1
+      if (complete) chunk = chunk.slice(0, endIdx)
+      out.push({ name: safeName, content: stripFence(chunk), complete })
+    }
+    // A model sometimes repeats a file; keep the last version only.
+    const byName = new Map()
+    for (const file of out) byName.set(file.name.toLowerCase(), file)
+    return [...byName.values()]
+  }
+  const fences = [...src.matchAll(/```([a-zA-Z]*)[ \t]*\n?([\s\S]*?)(```|$)/g)]
+  const html = fences.find((f) => /^html?$/i.test(f[1] || '') || /<(!doctype|html)/i.test(f[2] || ''))
+  if (html) return [{ name: 'index.html', content: html[2], complete: !!html[3] }]
+  if (/^\s*<(!doctype|html)/i.test(src)) return [{ name: 'index.html', content: src, complete: true }]
+  return []
+}
+
+function escapeRe(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+export function composeHtml(files) {
+  const index = files.find((f) => /^index\.html?$/i.test(f.name)) || files.find((f) => /\.html?$/i.test(f.name))
+  if (!index) return ''
+  let html = index.content
+  for (const f of files) {
+    if (f === index || !f.content) continue
+    if (/\.css$/i.test(f.name)) {
+      const tag = `<style>\n${f.content}\n</style>`
+      const linkRe = new RegExp(`<link[^>]*href=["']\\.?/?${escapeRe(f.name)}["'][^>]*>`, 'i')
+      if (linkRe.test(html)) html = html.replace(linkRe, tag)
+      else if (/<\/head>/i.test(html)) html = html.replace(/<\/head>/i, `${tag}\n</head>`)
+      else html = `${tag}\n${html}`
+    } else if (/\.js$/i.test(f.name)) {
+      const tag = `<script>\n${f.content}\n</script>`
+      const scriptRe = new RegExp(`<script[^>]*src=["']\\.?/?${escapeRe(f.name)}["'][^>]*>\\s*</script>`, 'i')
+      if (scriptRe.test(html)) html = html.replace(scriptRe, tag)
+      else if (/<\/body>/i.test(html)) html = html.replace(/<\/body>/i, `${tag}\n</body>`)
+      else html += `\n${tag}`
+    }
+  }
+  return html
+}
+
+export function mergeProjectFiles(existing, changes) {
+  const updates = new Map((changes || []).map((file) => [String(file.name).toLowerCase(), file]))
+  const seen = new Set()
+  const merged = (existing || []).map((file) => {
+    const key = String(file.name).toLowerCase()
+    const update = updates.get(key)
+    seen.add(key)
+    return update ? { name: file.name, content: update.content } : file
+  })
+  for (const file of changes || []) {
+    const key = String(file.name).toLowerCase()
+    if (!seen.has(key)) { merged.push(file); seen.add(key) }
+  }
+  return merged
+}
+
+export function validateImportedProject(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('يجب أن يكون جذر JSON كائناً.')
+  if (data.app !== undefined && data.app !== 'ai-os-builder') throw new Error('مصدر ملف المشروع غير معروف.')
+  if (!Array.isArray(data.files) || data.files.length === 0) throw new Error('الملف لا يحتوي قائمة ملفات مشروع.')
+  const names = new Set()
+  const files = data.files.map((file, index) => {
+    if (!file || typeof file !== 'object' || Array.isArray(file)) throw new Error(`تعذّر التحقق من الملف رقم ${index + 1}.`)
+    const safeName = typeof file.name === 'string' ? file.name.replace(/\\/g, '/') : ''
+    const parts = safeName.split('/')
+    if (!safeName || !parts.length || parts.some((part) => !part || part === '.' || part === '..' || part.startsWith('.') || !/^[A-Za-z0-9_.-]+$/.test(part)) || safeName.length > 180)
+      throw new Error(`اسم الملف رقم ${index + 1} غير صالح أو يحتوي مساراً خطراً.`)
+    const normalizedName = safeName.toLowerCase()
+    if (names.has(normalizedName)) throw new Error(`الاسم مكرر: ${safeName}.`)
+    names.add(normalizedName)
+    if (typeof file.content !== 'string') throw new Error(`محتوى ${file.name} ليس نصاً صالحاً.`)
+    return { name: safeName, content: file.content }
+  })
+
+  let messages = null
+  if (data.messages !== undefined) {
+    if (!Array.isArray(data.messages) || data.messages.length > 20) throw new Error('قائمة المحادثة غير صالحة أو طويلة أكثر من اللازم.')
+    messages = data.messages.map((message) => {
+      if (!message || typeof message !== 'object' || !['user', 'assistant'].includes(message.role) || typeof message.content !== 'string' || message.content.length > 24000)
+        throw new Error('تحتوي المحادثة رسالة غير صالحة.')
+      if (message.thinking !== undefined && (typeof message.thinking !== 'string' || message.thinking.length > 6000))
+        throw new Error('يحتوي سجل التفكير رسالة غير صالحة.')
+      return {
+        id: `import_${Date.now()}_${Math.random().toString(16).slice(2)}`,
+        role: message.role,
+        content: message.content,
+        ...(message.thinking ? { thinking: message.thinking } : {}),
+        streaming: false,
+      }
+    })
+  }
+  return { files, messages }
+}
+
+export function getBoundaryWarnings(files) {
+  const activeCode = files.filter((file) => /\.(?:html?|css|js|jsx|ts|tsx|mjs)$/i.test(file.name)).map((file) => file.content).join('\n')
+  const warnings = []
+  if (/(?:src|href)\s*=\s*["'](?:https?:)?\/\/|url\(\s*["']?(?:https?:)?\/\//i.test(activeCode))
+    warnings.push('يتضمن المشروع مورداً خارجياً؛ sandbox لا يمنع اتصالات الشبكة الصادرة أو تنفيذ شيفرات الجهات الخارجية.')
+  if (files.some((file) => /\.(?:jsx|tsx|ts|mjs|cjs|vue|svelte|astro|php|py|sql|toml|ini|sh|bat|ps1|go|rs|java|c|h|cpp|hpp|cs|rb|swift|kt|scss|sass|less)$/i.test(file.name) || /(^|\/)package\.json$/i.test(file.name)) || /<script[^>]+type=["']module/i.test(activeCode))
+    warnings.push('المعاينة المدمجة تشغّل HTML/CSS/JavaScript التقليدي فقط؛ لا تشغّل npm أو Vite ولا تحوّل JSX/TypeScript أو Vue/Svelte أو ملفات الخادم. ستبقى ملفات المصدر النصية قابلة للقراءة والتعديل، لكن لا يُضمن تشغيلها داخل المعاينة.')
+  return warnings
+}
+
+export function extractPlan(text) {
+  const raw = String(text || '')
+  const start = raw.indexOf('{')
+  const end = raw.lastIndexOf('}')
+  if (start === -1 || end <= start) return null
+  try {
+    const o = JSON.parse(raw.slice(start, end + 1))
+    if (!o || !Array.isArray(o.steps) || !o.steps.length) return null
+    return {
+      title: String(o.title || 'خطة البناء').slice(0, 120),
+      summary: String(o.summary || '').slice(0, 420),
+      steps: o.steps.map((x) => String(x).slice(0, 220)).slice(0, 10),
+      files: Array.isArray(o.files) ? o.files.map((x) => String(x).slice(0, 60)).slice(0, 14) : [],
+      design: String(o.design || '').slice(0, 320),
+      needsWeb: !!o.needsWeb,
+      searchQuery: String(o.searchQuery || '').slice(0, 200),
+      risks: Array.isArray(o.risks) ? o.risks.map((x) => String(x).slice(0, 200)).slice(0, 5) : [],
+      isEdit: !!o.isEdit,
+    }
+  } catch {
+    return null
+  }
+}
+
+function scriptSyntaxError(code, attrs) {
+  const source = String(code || '')
+  if (!source.trim()) return null
+  if (/\bsrc\s*=/.test(attrs || '')) return null
+  if (/type\s*=\s*["']module["']/i.test(attrs || '')) return null
+  if (/^\s*(import|export)\s/m.test(source)) return null // module-style scripts are covered by boundary warnings
+  try {
+    // Parse-only check: the Function constructor compiles without running.
+    new Function(source)
+    return null
+  } catch (err) {
+    return err?.message || 'خطأ صياغة'
+  }
+}
+
+export function validateProjectFiles(files, html) {
+  const out = []
+  if (!files.length) return out
+  const hasIndex = files.some((f) => /^index\.html?$/i.test(f.name))
+  if (!hasIndex) out.push({ tone: 'warn', text: 'لا يوجد index.html — المعاينة تحتاجه كنقطة بداية.' })
+  for (const f of files) {
+    if (!f.content.trim()) out.push({ tone: 'warn', text: `${f.name} فارغ — قد يكون النموذج لم يكمله.` })
+    if (/(^|\s)(\.\.\.|…)(\s|$)/m.test(f.content) && f.content.length < 400)
+      out.push({ tone: 'warn', text: `${f.name} يحتوي اختصاراً "..." بدل كود كامل.` })
+    if (/\.html?$/i.test(f.name) && !/<\/html>/i.test(f.content))
+      out.push({ tone: 'warn', text: `${f.name} لا يُغلق وسم </html> — تحقق من اكتمال الملف.` })
+    if (/\.js$/i.test(f.name)) {
+      const syntaxError = scriptSyntaxError(f.content, '')
+      if (syntaxError) out.push({ tone: 'warn', text: `${f.name} يحتوي خطأ صياغة في JavaScript: ${String(syntaxError).slice(0, 140)}` })
+    }
+    if (/\.html?$/i.test(f.name)) {
+      for (const m of String(f.content).matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/gi)) {
+        const syntaxError = scriptSyntaxError(m[2], m[1])
+        if (syntaxError) out.push({ tone: 'warn', text: `${f.name} سكربت مضمّن به خطأ صياغة: ${String(syntaxError).slice(0, 140)}` })
+      }
+    }
+  }
+  for (const f of files) {
+    if (!/\.html?$/i.test(f.name)) continue
+    const refs = [...f.content.matchAll(/(?:href|src)=["']\.?\/?([\w./-]+\.(?:css|js))["']/gi)].map((m) => m[1])
+    for (const r of refs) {
+      if (!files.some((x) => x.name === r)) out.push({ tone: 'warn', text: `${f.name} يشير إلى ${r} وهو غير موجود — أضفه أو اطلب من المساعد إنشاءه.` })
+    }
+  }
+  if (html && !/<body/i.test(html)) out.push({ tone: 'warn', text: 'المعاينة لا تحتوي وسم <body> — قد لا يظهر شيء.' })
+  return out.slice(0, 8)
+}

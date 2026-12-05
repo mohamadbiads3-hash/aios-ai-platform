@@ -9,6 +9,9 @@ import { db } from '../lib/db'
 import { ollamaChat, cloudChat, webLookup, keyedCloudChat } from '../engine'
 import { saveTextFile } from '../fileExport'
 import { storage, AIOS_GAME_ASSET_BUCKET } from '../lib/storage'
+import { parseFiles, composeHtml, mergeProjectFiles, validateImportedProject, getBoundaryWarnings, extractPlan, validateProjectFiles } from '../lib/builder-protocol'
+
+export { parseFiles, composeHtml, mergeProjectFiles }
 
 const SYSTEM = `أنت مهندس واجهات أمامية محترف داخل استوديو بناء التطبيقات.
 مهمتك: تحويل طلب المستخدم إلى تطبيق ويب عامل بالكامل، مقسّماً إلى ملفات.
@@ -91,142 +94,35 @@ const DEVICES = [
   { id: 'full', label: 'كامل', w: 0, icon: 'Expand' },
 ]
 
-const START_RE = /<<<FILE\s+name="([^"]+)"\s*>>>/g
-
 const CAPTURE = '<scr' + 'ipt>(function(){var channel=__AIOS_CHANNEL__,targetOrigin=__AIOS_TARGET_ORIGIN__;function send(level,args){try{parent.postMessage({__aios:1,channel:channel,level:level,text:Array.prototype.map.call(args,function(x){try{return typeof x==="string"?x:JSON.stringify(x)}catch(e){return String(x)}}).join(" ")},targetOrigin)}catch(e){}}window.addEventListener("error",function(e){send("error",[e.message+" @"+(e.lineno||0)+":"+(e.colno||0)])});window.addEventListener("unhandledrejection",function(e){send("error",["Promise: "+e.reason])});var ce=console.error;console.error=function(){send("error",arguments);ce.apply(console,arguments)};var cw=console.warn;console.warn=function(){send("warn",arguments);cw.apply(console,arguments)};})()</scr' + 'ipt>'
 
-function stripFence(text) {
-  let c = String(text || '')
-  const open = c.match(/^\s*```[a-zA-Z0-9+#._-]*[ \t]*\n?/)
-  if (open) c = c.slice(open[0].length)
-  c = c.replace(/\n?```\s*$/, '')
-  return c
-}
+// Storage shim for the sandboxed preview: an opaque-origin iframe
+// (sandbox="allow-scripts" without allow-same-origin) throws on any
+// localStorage/sessionStorage access, which silently froze generated apps
+// that persist state (clocks, todos, carts...). When native storage is
+// unavailable this shim installs an in-memory store seeded from the
+// parent's persisted preview storage and streams every write back to the
+// parent (validated in the message listener) so it survives reloads.
+const STORAGE_SHIM = '<scr' + 'ipt>(function(){var seed=__AIOS_SEED__||{local:{},session:{}};function notify(area,op,key,value){try{parent.postMessage({__aios:1,channel:__AIOS_CHANNEL__,storageOp:{area:area,op:op,key:key,value:value}},__AIOS_TARGET_ORIGIN__)}catch(e){}}function mk(area,initial){var d={};Object.keys(initial||{}).forEach(function(k){d[k]=String(initial[k])});return{getItem:function(k){k=String(k);return Object.prototype.hasOwnProperty.call(d,k)?d[k]:null},setItem:function(k,v){k=String(k);v=String(v);d[k]=v;notify(area,"set",k,v)},removeItem:function(k){k=String(k);delete d[k];notify(area,"remove",k,null)},clear:function(){Object.keys(d).forEach(function(k){delete d[k]});notify(area,"clear",null,null)},key:function(i){var ks=Object.keys(d);return i<ks.length?ks[i]:null},get length(){return Object.keys(d).length}}}function works(s){try{var t="__aios_probe__";s.setItem(t,"1");s.removeItem(t);return true}catch(e){return false}}try{if(!works(window.localStorage)){try{Object.defineProperty(window,"localStorage",{value:mk("local",seed.local),configurable:true})}catch(e){}}}catch(e){}try{if(!works(window.sessionStorage)){try{Object.defineProperty(window,"sessionStorage",{value:mk("session",seed.session),configurable:true})}catch(e){}}}catch(e){}})();</scr' + 'ipt>'
 
-export function parseFiles(text) {
-  const src = String(text || '')
-  const matches = [...src.matchAll(START_RE)]
-  if (matches.length) {
-    const out = []
-    for (let i = 0; i < matches.length; i++) {
-      const start = matches[i].index + matches[i][0].length
-      const end = i + 1 < matches.length ? matches[i + 1].index : src.length
-      let chunk = src.slice(start, end)
-      const endIdx = chunk.indexOf('<<<END>>>')
-      const complete = endIdx !== -1
-      if (complete) chunk = chunk.slice(0, endIdx)
-      out.push({ name: matches[i][1].trim(), content: stripFence(chunk), complete })
-    }
-    return out
-  }
-  const fences = [...src.matchAll(/```([a-zA-Z]*)[ \t]*\n?([\s\S]*?)(```|$)/g)]
-  const html = fences.find((f) => /^html?$/i.test(f[1] || '') || /<(!doctype|html)/i.test(f[2] || ''))
-  if (html) return [{ name: 'index.html', content: html[2], complete: !!html[3] }]
-  if (/^\s*<(!doctype|html)/i.test(src)) return [{ name: 'index.html', content: src, complete: true }]
-  return []
-}
-
-function escapeRe(s) {
-  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
-export function composeHtml(files) {
-  const index = files.find((f) => /^index\.html?$/i.test(f.name)) || files.find((f) => /\.html?$/i.test(f.name))
-  if (!index) return ''
-  let html = index.content
-  for (const f of files) {
-    if (f === index || !f.content) continue
-    if (/\.css$/i.test(f.name)) {
-      const tag = `<style>\n${f.content}\n</style>`
-      const linkRe = new RegExp(`<link[^>]*href=["']\\.?/?${escapeRe(f.name)}["'][^>]*>`, 'i')
-      if (linkRe.test(html)) html = html.replace(linkRe, tag)
-      else if (/<\/head>/i.test(html)) html = html.replace(/<\/head>/i, `${tag}\n</head>`)
-      else html = `${tag}\n${html}`
-    } else if (/\.js$/i.test(f.name)) {
-      const tag = `<script>\n${f.content}\n</script>`
-      const scriptRe = new RegExp(`<script[^>]*src=["']\\.?/?${escapeRe(f.name)}["'][^>]*>\\s*</script>`, 'i')
-      if (scriptRe.test(html)) html = html.replace(scriptRe, tag)
-      else if (/<\/body>/i.test(html)) html = html.replace(/<\/body>/i, `${tag}\n</body>`)
-      else html += `\n${tag}`
-    }
-  }
-  return html
-}
-
-export function mergeProjectFiles(existing, changes) {
-  const updates = new Map((changes || []).map((file) => [String(file.name).toLowerCase(), file]))
-  const seen = new Set()
-  const merged = (existing || []).map((file) => {
-    const key = String(file.name).toLowerCase()
-    const update = updates.get(key)
-    seen.add(key)
-    return update ? { name: file.name, content: update.content } : file
-  })
-  for (const file of changes || []) {
-    const key = String(file.name).toLowerCase()
-    if (!seen.has(key)) { merged.push(file); seen.add(key) }
-  }
-  return merged
-}
-
-function withCapture(html, channel, targetOrigin) {
+function withCapture(html, channel, targetOrigin, seedStorage) {
   if (!html || !channel || !targetOrigin || targetOrigin === 'null') return html || ''
   const capture = CAPTURE
     .replace('__AIOS_CHANNEL__', JSON.stringify(channel))
     .replace('__AIOS_TARGET_ORIGIN__', JSON.stringify(targetOrigin))
-  if (/<\/body>/i.test(html)) return html.replace(/<\/body>/i, `${capture}\n</body>`)
-  return html + capture
+  const seedJson = JSON.stringify(seedStorage && typeof seedStorage === 'object' ? seedStorage : { local: {}, session: {} }).replace(/</g, '\\u003c')
+  const shim = STORAGE_SHIM
+    .replace('__AIOS_CHANNEL__', () => JSON.stringify(channel))
+    .replace('__AIOS_TARGET_ORIGIN__', () => JSON.stringify(targetOrigin))
+    .replace('__AIOS_SEED__', () => seedJson)
+  const inject = `${shim}\n${capture}`
+  if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, (m) => `${m}\n${inject}`)
+  const htmlTag = html.match(/<html[^>]*>/i)
+  if (htmlTag) return html.replace(htmlTag[0], () => `${htmlTag[0]}\n${inject}`)
+  return `${inject}\n${html}`
 }
 
 const MAX_MODEL_CONTEXT_CHARS = 120000
-
-function validateImportedProject(data) {
-  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('يجب أن يكون جذر JSON كائناً.')
-  if (data.app !== undefined && data.app !== 'ai-os-builder') throw new Error('مصدر ملف المشروع غير معروف.')
-  if (!Array.isArray(data.files) || data.files.length === 0) throw new Error('الملف لا يحتوي قائمة ملفات مشروع.')
-  const names = new Set()
-  const files = data.files.map((file, index) => {
-    if (!file || typeof file !== 'object' || Array.isArray(file)) throw new Error(`تعذّر التحقق من الملف رقم ${index + 1}.`)
-    const safeName = typeof file.name === 'string' ? file.name.replace(/\\/g, '/') : ''
-    const parts = safeName.split('/')
-    if (!safeName || !parts.length || parts.some((part) => !part || part === '.' || part === '..' || part.startsWith('.') || !/^[A-Za-z0-9_.-]+$/.test(part)) || safeName.length > 180)
-      throw new Error(`اسم الملف رقم ${index + 1} غير صالح أو يحتوي مساراً خطراً.`)
-    const normalizedName = safeName.toLowerCase()
-    if (names.has(normalizedName)) throw new Error(`الاسم مكرر: ${safeName}.`)
-    names.add(normalizedName)
-    if (typeof file.content !== 'string') throw new Error(`محتوى ${file.name} ليس نصاً صالحاً.`)
-    return { name: safeName, content: file.content }
-  })
-
-  let messages = null
-  if (data.messages !== undefined) {
-    if (!Array.isArray(data.messages) || data.messages.length > 20) throw new Error('قائمة المحادثة غير صالحة أو طويلة أكثر من اللازم.')
-    messages = data.messages.map((message) => {
-      if (!message || typeof message !== 'object' || !['user', 'assistant'].includes(message.role) || typeof message.content !== 'string' || message.content.length > 24000)
-        throw new Error('تحتوي المحادثة رسالة غير صالحة.')
-      if (message.thinking !== undefined && (typeof message.thinking !== 'string' || message.thinking.length > 6000))
-        throw new Error('يحتوي سجل التفكير رسالة غير صالحة.')
-      return {
-        id: `import_${Date.now()}_${Math.random().toString(16).slice(2)}`,
-        role: message.role,
-        content: message.content,
-        ...(message.thinking ? { thinking: message.thinking } : {}),
-        streaming: false,
-      }
-    })
-  }
-  return { files, messages }
-}
-
-function getBoundaryWarnings(files) {
-  const activeCode = files.filter((file) => /\.(?:html?|css|js|jsx|ts|tsx|mjs)$/i.test(file.name)).map((file) => file.content).join('\n')
-  const warnings = []
-  if (/(?:src|href)\s*=\s*["'](?:https?:)?\/\/|url\(\s*["']?(?:https?:)?\/\//i.test(activeCode))
-    warnings.push('يتضمن المشروع مورداً خارجياً؛ sandbox لا يمنع اتصالات الشبكة الصادرة أو تنفيذ شيفرات الجهات الخارجية.')
-  if (files.some((file) => /\.(?:jsx|tsx|ts|mjs|cjs|vue|svelte|astro|php|py|sql|toml|ini|sh|bat|ps1|go|rs|java|c|h|cpp|hpp|cs|rb|swift|kt|scss|sass|less)$/i.test(file.name) || /(^|\/)package\.json$/i.test(file.name)) || /<script[^>]+type=["']module/i.test(activeCode))
-    warnings.push('المعاينة المدمجة تشغّل HTML/CSS/JavaScript التقليدي فقط؛ لا تشغّل npm أو Vite ولا تحوّل JSX/TypeScript أو Vue/Svelte أو ملفات الخادم. ستبقى ملفات المصدر النصية قابلة للقراءة والتعديل، لكن لا يُضمن تشغيلها داخل المعاينة.')
-  return warnings
-}
 
 function awaitWithAbort(promise, signal) {
   if (!signal) return promise
@@ -245,53 +141,6 @@ function awaitWithAbort(promise, signal) {
 function kb(n) {
   if (!n) return '0 ك.ب'
   return n > 1024 * 1024 ? `${(n / 1048576).toFixed(2)} م.ب` : `${(n / 1024).toFixed(1)} ك.ب`
-}
-
-function extractPlan(text) {
-  const raw = String(text || '')
-  const start = raw.indexOf('{')
-  const end = raw.lastIndexOf('}')
-  if (start === -1 || end <= start) return null
-  try {
-    const o = JSON.parse(raw.slice(start, end + 1))
-    if (!o || !Array.isArray(o.steps) || !o.steps.length) return null
-    return {
-      title: String(o.title || 'خطة البناء').slice(0, 120),
-      summary: String(o.summary || '').slice(0, 420),
-      steps: o.steps.map((x) => String(x).slice(0, 220)).slice(0, 10),
-      files: Array.isArray(o.files) ? o.files.map((x) => String(x).slice(0, 60)).slice(0, 14) : [],
-      design: String(o.design || '').slice(0, 320),
-      needsWeb: !!o.needsWeb,
-      searchQuery: String(o.searchQuery || '').slice(0, 200),
-      risks: Array.isArray(o.risks) ? o.risks.map((x) => String(x).slice(0, 200)).slice(0, 5) : [],
-      isEdit: !!o.isEdit,
-    }
-  } catch {
-    return null
-  }
-}
-
-function validate(files, html) {
-  const out = []
-  if (!files.length) return out
-  const hasIndex = files.some((f) => /^index\.html?$/i.test(f.name))
-  if (!hasIndex) out.push({ tone: 'warn', text: 'لا يوجد index.html — المعاينة تحتاجه كنقطة بداية.' })
-  for (const f of files) {
-    if (!f.content.trim()) out.push({ tone: 'warn', text: `${f.name} فارغ — قد يكون النموذج لم يكمله.` })
-    if (/(^|\s)(\.\.\.|…)(\s|$)/m.test(f.content) && f.content.length < 400)
-      out.push({ tone: 'warn', text: `${f.name} يحتوي اختصاراً "..." بدل كود كامل.` })
-    if (/\.html?$/i.test(f.name) && !/<\/html>/i.test(f.content))
-      out.push({ tone: 'warn', text: `${f.name} لا يُغلق وسم </html> — تحقق من اكتمال الملف.` })
-  }
-  for (const f of files) {
-    if (!/\.html?$/i.test(f.name)) continue
-    const refs = [...f.content.matchAll(/(?:href|src)=["']\.?\/?([\w./-]+\.(?:css|js))["']/gi)].map((m) => m[1])
-    for (const r of refs) {
-      if (!files.some((x) => x.name === r)) out.push({ tone: 'warn', text: `${f.name} يشير إلى ${r} وهو غير موجود — أضفه أو اطلب من المساعد إنشاءه.` })
-    }
-  }
-  if (html && !/<body/i.test(html)) out.push({ tone: 'warn', text: 'المعاينة لا تحتوي وسم <body> — قد لا يظهر شيء.' })
-  return out.slice(0, 8)
 }
 
 export default function Builder() {
@@ -370,11 +219,27 @@ export default function Builder() {
   const previewFrameRef = useRef(null)
   const fullPreviewFrameRef = useRef(null)
   const planCtx = useRef({ plan: null, research: null })
+  const lastLiveParseRef = useRef(0)
+  const previewStorageRef = useRef(null)
+  if (!previewStorageRef.current) {
+    let loaded = { local: {}, session: {} }
+    try {
+      const raw = localStorage.getItem('aios_builder_preview_storage_v1')
+      if (raw) {
+        const parsed = JSON.parse(raw)
+        if (parsed && typeof parsed === 'object') loaded = { local: parsed.local || {}, session: parsed.session || {} }
+      }
+    } catch { /* corrupted preview storage starts empty */ }
+    previewStorageRef.current = loaded
+  }
+  const persistPreviewStorage = useCallback(() => {
+    try { localStorage.setItem('aios_builder_preview_storage_v1', JSON.stringify(previewStorageRef.current)) } catch { /* quota */ }
+  }, [])
 
   const html = useMemo(() => composeHtml(files), [files])
   const previewChannel = useMemo(() => `preview_${Date.now()}_${Math.random().toString(16).slice(2)}`, [html, previewKey])
-  const previewDoc = useMemo(() => withCapture(html, previewChannel, window.location.origin), [html, previewChannel])
-  const warnings = useMemo(() => validate(files, html), [files, html])
+  const previewDoc = useMemo(() => withCapture(html, previewChannel, window.location.origin, previewStorageRef.current), [html, previewChannel])
+  const warnings = useMemo(() => validateProjectFiles(files, html), [files, html])
   const boundaryWarnings = useMemo(() => getBoundaryWarnings(files), [files])
   const current = files.find((f) => f.name === activeFile) || files[0] || null
   const errors = consoleLines.filter((c) => c.level === 'error')
@@ -522,6 +387,19 @@ export default function Builder() {
       const sources = [previewFrameRef.current?.contentWindow, fullPreviewFrameRef.current?.contentWindow].filter(Boolean)
       if (e.origin !== 'null' || !sources.includes(e.source)) return
       if (!d || typeof d !== 'object' || Array.isArray(d) || d.__aios !== 1 || d.channel !== previewChannel) return
+      if (d.storageOp && typeof d.storageOp === 'object') {
+        const { area, op, key, value } = d.storageOp
+        if ((area === 'local' || area === 'session') && ['set', 'remove', 'clear'].includes(op)) {
+          if (op === 'clear') {
+            previewStorageRef.current[area] = {}
+          } else if (typeof key === 'string' && key.length <= 300) {
+            if (op === 'set' && typeof value === 'string' && value.length <= 250000) previewStorageRef.current[area][key] = value
+            else if (op === 'remove') delete previewStorageRef.current[area][key]
+          }
+          persistPreviewStorage()
+        }
+        return
+      }
       if (!['warn', 'error'].includes(d.level) || typeof d.text !== 'string') return
       setConsoleLines((prev) => [...prev.slice(-60), {
         id: `c_${Date.now()}_${Math.random().toString(16).slice(2)}`,
@@ -532,7 +410,7 @@ export default function Builder() {
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
-  }, [previewChannel])
+  }, [previewChannel, persistPreviewStorage])
 
   useEffect(() => { if (!busy) { setElapsed(0); return } const t = setInterval(() => setElapsed((s) => s + 1), 1000); return () => clearInterval(t) }, [busy])
 
@@ -638,6 +516,7 @@ ${p.steps.map((s, i) => `${i + 1}) ${s}`).join('\n')}`
         const body = String(file.content || '').slice(0, room)
         remaining -= header.length + body.length + 40
         const truncated = body.length < String(file.content || '').length
+        if (truncated) (planCtx.current.truncatedFiles ||= []).push(file.name)
         return `${header}${body}${truncated ? '\n[تم اقتطاع بقية الملف بسبب حد سياق النموذج؛ لا تعِد كتابة ملف لم يُطلب تغييره.]' : ''}\n</CURRENT_FILE>`
       }).join('\n')
       extra += `
@@ -708,6 +587,7 @@ ${research.notes}`
     const requestController = new AbortController()
     abortRef.current = requestController
     seenRef.current = {}
+    lastLiveParseRef.current = 0
     streamRef.current = ''
     setLog([])
     setShowLog(true)
@@ -740,6 +620,14 @@ ${research.notes}`
           onToken: (piece) => {
             if (cancelRef.current) return
             appendToken(piece)
+            // Live-apply completed files while the model is still writing,
+            // so the preview and build log update during generation —
+            // not only after the whole stream finishes.
+            const now = Date.now()
+            if (now - lastLiveParseRef.current > 700) {
+              lastLiveParseRef.current = now
+              applyParse(streamRef.current)
+            }
           },
           onThinking: (piece) => {
             if (cancelRef.current || settings.showThinking === false) return
@@ -768,6 +656,8 @@ ${research.notes}`
         recordActivity({ title: 'إيقاف توليد مشروع', area: 'استوديو التطبيقات', status: 'info', detail: 'لم تُطبّق الملفات غير المكتملة' })
         return
       }
+      const truncatedNames = planCtx.current.truncatedFiles || []
+      if (truncatedNames.length) pushLog(`تنبيه سياق: اقتُطع محتوى ${truncatedNames.join('، ')} عند التعديل لحدّ سياق النموذج — راجع هذه الملفات بعد البناء قبل الاعتماد عليها.`, 'fail')
       applyParse(streamRef.current, true)
       setMessages((prev) => prev.map((x) => (x.id === assistantId ? { ...x, streaming: false } : x)))
       if (cancelRef.current) pushLog('تم إيقاف البناء يدوياً', 'fail')
@@ -798,7 +688,7 @@ ${research.notes}`
         const mappedNow = planCtx.current.preserveExisting
           ? mergeProjectFiles(planCtx.current.baseFiles || [], parsed.map((f) => ({ name: f.name, content: f.content })))
           : parsed.map((f) => ({ name: f.name, content: f.content }))
-        const issues = validate(mappedNow, composeHtml(mappedNow))
+        const issues = validateProjectFiles(mappedNow, composeHtml(mappedNow))
         if (issues.length) {
           pushLog(`فحص الكود: ${issues.length} ملاحظة — أبدأ الإصلاح التلقائي`, 'start')
           const list = issues.map((i) => `- ${i.text}`).join('\n')
