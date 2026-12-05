@@ -1,0 +1,944 @@
+/**
+ * نصوص الإعداد المحلي التي يمكن للمستخدم تنزيلها أو نسخها.
+ * الجسر هو الحل الجذري لقيد المتصفح: هو الذي يسمح بالمنشأ، ويمرّر
+ * Ollama وComfyUI، وينفّذ أوامر التحكم بالكمبيوتر.
+ *
+ * ملاحظة: النص المضمَّن مكتوب بدون علامات backtick أو ${} ليبقى صالحاً
+ * عند تنزيله كما هو على جهاز المستخدم.
+ */
+
+export const BRIDGE_VERSION = 10
+export const BRIDGE_FILENAME = 'bridge-v10.cjs'
+
+export const BRIDGE_SCRIPT = `// bridge-v10.cjs — جسر التحكم المحلي لتطبيق AI Operating System  (v10)
+// التشغيل:  node bridge-v10.cjs
+// منفذ آخر: set PORT=8091 && node bridge-v10.cjs   |   PORT=8091 node bridge-v10.cjs
+//
+// يفتح على جهازك فقط (127.0.0.1):
+//   http://localhost:8090/api/pc/ping      حالة الجسر
+//   http://localhost:8090/api/pc/exec      أوامر طرفية
+//   http://localhost:8090/api/pc/file      قراءة/كتابة/حذف/بحث في الملفات
+//   http://localhost:8090/api/pc/do        فأرة + لوحة مفاتيح + نوافذ + عمليات + لقطات
+//   http://localhost:8090/ollama/*         تمرير إلى Ollama  (يحل مشكلة CORS)
+//   http://localhost:8090/comfy/*          تمرير إلى ComfyUI
+//
+// يحتاج Node.js فقط (nodejs.org). التحكم بالفأرة ولوحة المفاتيح كامل على Windows،
+// ومحدود على macOS/Linux (كتابة واختصارات وتطبيقات).
+
+const http = require('http')
+const { exec, execFile } = require('child_process')
+const crypto = require('crypto')
+const fs = require('fs')
+const path = require('path')
+const os = require('os')
+
+const PORT = Number(process.env.PORT || 8090)
+const OLLAMA = process.env.OLLAMA || 'http://127.0.0.1:11434'
+const COMFY = process.env.COMFY || 'http://127.0.0.1:8188'
+const VERSION = 10
+const RELEASE = 'AIOS-BRIDGE-V10'
+const NL = String.fromCharCode(10)
+const WIN = process.platform === 'win32'
+const MAC = process.platform === 'darwin'
+const EMBEDDED_ORIGINS = ['__AIOS_APP_ORIGIN__']
+const BRIDGE_TOKEN = process.env.AIOS_BRIDGE_TOKEN || crypto.randomBytes(32).toString('hex')
+if (!/^[\\w-]{32,256}$/.test(BRIDGE_TOKEN)) {
+  console.error('AIOS_BRIDGE_TOKEN يجب أن يتكون من 32 إلى 256 حرفاً/رقماً أو _ أو -.')
+  process.exit(1)
+}
+
+function normalizeOrigin(value) {
+  try {
+    const text = String(value || '').trim()
+    const url = new URL(text)
+    return ['http:', 'https:'].includes(url.protocol) && url.origin === text ? url.origin : ''
+  } catch (e) { return '' }
+}
+
+const LOCAL_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:4173', 'http://127.0.0.1:4173']
+const ENV_ORIGINS = String(process.env.AIOS_ALLOWED_ORIGINS || '').split(',')
+const ALLOWED_ORIGINS = new Set([...LOCAL_ORIGINS, ...EMBEDDED_ORIGINS, ...ENV_ORIGINS].map(normalizeOrigin).filter(Boolean))
+const BASE_HEADERS = {
+  'Cache-Control': 'no-store',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer'
+}
+
+function corsHeaders(req) {
+  const origin = String(req.headers.origin || '')
+  if (!origin) return Object.assign({}, BASE_HEADERS)
+  if (!ALLOWED_ORIGINS.has(origin)) return null
+  return Object.assign({}, BASE_HEADERS, {
+    'Access-Control-Allow-Origin': origin,
+    'Vary': 'Origin',
+    'Access-Control-Allow-Headers': 'Content-Type, X-AIOS-Bridge-Token',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+    'Access-Control-Allow-Private-Network': 'true',
+    'Access-Control-Expose-Headers': 'Content-Type',
+    'Access-Control-Max-Age': '600'
+  })
+}
+
+function authorized(req) {
+  const received = Buffer.from(String(req.headers['x-aios-bridge-token'] || ''))
+  const expected = Buffer.from(BRIDGE_TOKEN)
+  return received.length === expected.length && crypto.timingSafeEqual(received, expected)
+}
+
+function send(res, code, data) {
+  const body = JSON.stringify(data)
+  const h = Object.assign({}, res._aiosCors || BASE_HEADERS, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body) })
+  res.writeHead(code, h)
+  res.end(body)
+}
+
+function readBody(req) {
+  return new Promise((resolve) => {
+    let raw = ''
+    let tooBig = false
+    req.on('data', (c) => {
+      raw += c
+      if (raw.length > 40 * 1024 * 1024) { tooBig = true; req.destroy() }
+    })
+    req.on('end', () => {
+      if (tooBig) return resolve({})
+      try { resolve(JSON.parse(raw || '{}')) } catch (e) { resolve({}) }
+    })
+    req.on('error', () => resolve({}))
+  })
+}
+
+/* ─────────────────────── تنفيذ PowerShell من ملف مؤقت ─────────────────────── */
+
+function psScript(lines) {
+  return new Promise((resolve) => {
+    const file = path.join(os.tmpdir(), 'aios_' + Date.now() + '_' + Math.floor(Math.random() * 1e6) + '.ps1')
+    const head = ['$ErrorActionPreference = "Stop"', '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8']
+    fs.writeFileSync(file, head.concat(lines).join(NL), 'utf8')
+    const cmd = 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + file + '"'
+    exec(cmd, { maxBuffer: 32 * 1024 * 1024, windowsHide: true, timeout: 120000 }, (err, out, errOut) => {
+      try { fs.unlinkSync(file) } catch (e) {}
+      resolve({
+        code: err ? (typeof err.code === 'number' ? err.code : 1) : 0,
+        out: String(out || '').trim(),
+        err: String(errOut || '').trim()
+      })
+    })
+  })
+}
+
+function shScript(cmd) {
+  return new Promise((resolve) => {
+    exec(cmd, { maxBuffer: 16 * 1024 * 1024, timeout: 120000 }, (err, out, errOut) => {
+      resolve({
+        code: err ? (typeof err.code === 'number' ? err.code : 1) : 0,
+        out: String(out || '').trim(),
+        err: String(errOut || '').trim()
+      })
+    })
+  })
+}
+
+function psq(s) {
+  return "'" + String(s == null ? '' : s).replace(/'/g, "''") + "'"
+}
+
+const WINAPI = [
+  'Add-Type -AssemblyName System.Windows.Forms',
+  'Add-Type -AssemblyName System.Drawing',
+  'Add-Type -TypeDefinition @"',
+  'using System;',
+  'using System.Runtime.InteropServices;',
+  'public class AIOS {',
+  '  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);',
+  '  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();',
+  '  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, int d, UIntPtr e);',
+  '  [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);',
+  '}',
+  '"@'
+]
+
+const ZERO = '[System.UIntPtr]::Zero'
+
+/* رموز المفاتيح لـ Windows */
+const VK = {
+  ctrl: 0x11, control: 0x11, shift: 0x10, alt: 0x12, win: 0x5B, cmd: 0x5B, meta: 0x5B,
+  enter: 0x0D, return: 0x0D, tab: 0x09, esc: 0x1B, escape: 0x1B, space: 0x20,
+  backspace: 0x08, delete: 0x2E, del: 0x2E, insert: 0x2D, home: 0x24, end: 0x23,
+  pageup: 0x21, pagedown: 0x22, up: 0x26, down: 0x28, left: 0x25, right: 0x27,
+  capslock: 0x14, printscreen: 0x2C, f1: 0x70, f2: 0x71, f3: 0x72, f4: 0x73,
+  f5: 0x74, f6: 0x75, f7: 0x76, f8: 0x77, f9: 0x78, f10: 0x79, f11: 0x7A, f12: 0x7B
+}
+
+function vkOf(key) {
+  const k = String(key || '').toLowerCase().trim()
+  if (!k) return 0
+  if (VK[k]) return VK[k]
+  if (/^[a-z]$/.test(k)) return k.toUpperCase().charCodeAt(0)
+  if (/^[0-9]$/.test(k)) return k.charCodeAt(0)
+  if (/^f([1-9]|1[0-2])$/.test(k)) return 0x6F + Number(k.slice(1))
+  return 0
+}
+
+function keyLines(combo) {
+  const parts = String(combo).split('+').map(function (x) { return x.trim() }).filter(Boolean)
+  if (!parts.length) return []
+  const codes = parts.map(vkOf).filter(function (c) { return c > 0 })
+  if (!codes.length) return []
+  const lines = []
+  for (let i = 0; i < codes.length; i++) lines.push('[AIOS]::keybd_event(' + codes[i] + ',0,0,' + ZERO + ')')
+  lines.push('Start-Sleep -Milliseconds 30')
+  for (let i = codes.length - 1; i >= 0; i--) lines.push('[AIOS]::keybd_event(' + codes[i] + ',0,2,' + ZERO + ')')
+  return lines
+}
+
+function macKeyScript(combo) {
+  const parts = String(combo).split('+').map(function (x) { return x.trim().toLowerCase() }).filter(Boolean)
+  const key = parts.pop()
+  const mods = []
+  if (parts.indexOf('cmd') >= 0 || parts.indexOf('meta') >= 0) mods.push('command down')
+  if (parts.indexOf('ctrl') >= 0 || parts.indexOf('control') >= 0) mods.push('control down')
+  if (parts.indexOf('alt') >= 0) mods.push('option down')
+  if (parts.indexOf('shift') >= 0) mods.push('shift down')
+  const named = { enter: 36, tab: 48, esc: 53, space: 49, backspace: 51, delete: 117, left: 123, right: 124, down: 125, up: 126 }
+  if (named[key] != null) {
+    return 'osascript -e ' + quoteShell('tell application "System Events" to key code ' + named[key] + (mods.length ? ' using {' + mods.join(', ') + '}' : ''))
+  }
+  return 'osascript -e ' + quoteShell('tell application "System Events" to keystroke "' + key + '"' + (mods.length ? ' using {' + mods.join(', ') + '}' : ''))
+}
+
+function quoteShell(s) {
+  return '"' + String(s).replace(/"/g, '\\\\"') + '"'
+}
+
+/* ────────────────────────── عمليات التحكم /api/pc/do ────────────────────────── */
+
+async function doOp(body) {
+  const op = String(body.op || '')
+  const r = (o) => Object.assign({ ok: true, op: op }, o || {})
+
+  if ((op === 'a11y.tree' || op === 'a11y.invoke') && !WIN) {
+    return { ok: false, op: op, error: 'شجرة الإتاحة الدلالية متاحة حالياً على Windows فقط.' }
+  }
+
+  if (op === 'a11y.tree') {
+    const depth = Math.max(1, Math.min(5, Math.floor(Number(body.depth) || 4)))
+    const limit = Math.max(10, Math.min(160, Math.floor(Number(body.maxNodes) || 120)))
+    const lines = WINAPI.concat([
+      'Add-Type -AssemblyName UIAutomationClient',
+      'Add-Type -AssemblyName UIAutomationTypes',
+      '$script:nodeCount = 0',
+      '$maxDepth = ' + depth,
+      '$nodeLimit = ' + limit,
+      'function Safe-Name([string]$value, [string]$type) {',
+      '  if ($type -in @("ControlType.Edit", "ControlType.Document", "ControlType.Text", "ControlType.Window")) { return "" }',
+      '  $s = ([string]$value -replace "[\\r\\n\\t]+", " ").Trim() -replace "\\s{2,}", " "',
+      '  $s = $s -replace "[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}", "[محتوى مخفي]"',
+      '  if ($s.Length -gt 100) { $s = $s.Substring(0, 100) }',
+      '  return $s',
+      '}',
+      'function Read-Node($element, [string]$nodeId, [int]$level) {',
+      '  if ($script:nodeCount -ge $nodeLimit) { return $null }',
+      '  try {',
+      '    $current = $element.Current',
+      '    if ($current.IsPassword) { return $null }',
+      '    $script:nodeCount++',
+      '    $type = [string]$current.ControlType.ProgrammaticName',
+      '    $actions = @()',
+      '    $pattern = $null',
+      '    if ($element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) { $actions += "invoke" }',
+      '    $pattern = $null',
+      '    if ($element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) { $actions += "toggle" }',
+      '    $pattern = $null',
+      '    if ($element.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern)) { $actions += "select" }',
+      '    $pattern = $null',
+      '    if ($element.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$pattern)) { $actions += "expand"; $actions += "collapse" }',
+      '    $pattern = $null',
+      '    if (-not $current.IsPassword -and $element.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) { $actions += "setValue" }',
+      '    $rect = $current.BoundingRectangle',
+      '    $bounds = @{ x = 0; y = 0; width = 0; height = 0 }',
+      '    if (-not $rect.IsEmpty) { $bounds = @{ x = [int][Math]::Round($rect.X); y = [int][Math]::Round($rect.Y); width = [int][Math]::Round($rect.Width); height = [int][Math]::Round($rect.Height) } }',
+      '    $node = [ordered]@{ id = $nodeId; name = (Safe-Name ([string]$current.Name) $type); automationId = ([string]$current.AutomationId); controlType = $type; enabled = [bool]$current.IsEnabled; bounds = $bounds; actions = @($actions); children = @() }',
+      '    if ($level -lt $maxDepth -and $script:nodeCount -lt $nodeLimit) {',
+      '      $children = @(); $child = [System.Windows.Automation.TreeWalker]::ControlViewWalker.GetFirstChild($element); $index = 0',
+      '      while ($null -ne $child -and $script:nodeCount -lt $nodeLimit) {',
+      '        $item = Read-Node $child ($nodeId + "." + $index) ($level + 1)',
+      '        if ($null -ne $item) { $children += ,$item }',
+      '        $child = [System.Windows.Automation.TreeWalker]::ControlViewWalker.GetNextSibling($child); $index++',
+      '      }',
+      '      $node.children = @($children)',
+      '    }',
+      '    return $node',
+      '  } catch { return $null }',
+      '}',
+      '$requestedPid = ' + Math.max(0, Math.floor(Number(body.pid) || 0)),
+      '$hwnd = if ($requestedPid -gt 0) { (Get-Process -Id $requestedPid -ErrorAction Stop).MainWindowHandle } else { [AIOS]::GetForegroundWindow() }',
+      'if (-not $hwnd) { throw "لا توجد نافذة أمامية متاحة للقراءة." }',
+      '$root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)',
+      '$rootInfo = $root.Current',
+      'if ($rootInfo.IsPassword) { throw "النافذة الأمامية محمية." }',
+      '$tree = Read-Node $root "0" 0',
+      '@{ ok = $true; op = "a11y.tree"; pid = $rootInfo.ProcessId; hwnd = [long]$hwnd; window = (Safe-Name ([string]$rootInfo.Name) ([string]$rootInfo.ControlType.ProgrammaticName)); count = $script:nodeCount; tree = $tree; note = "قُرئت أسماء عناصر التحكم فقط؛ لم تُقرأ قيم الحقول أو كلمات المرور." } | ConvertTo-Json -Depth 16 -Compress'
+    ])
+    const out = await psScript(lines)
+    if (out.code !== 0) return { ok: false, op: op, error: out.err || 'تعذّرت قراءة شجرة Windows UI Automation.' }
+    try { return r(JSON.parse(out.out || '{}')) } catch (e) { return { ok: false, op: op, error: 'تعذّر تفسير شجرة الإتاحة التي أعادها Windows.' } }
+  }
+
+  if (op === 'a11y.invoke') {
+    const pid = Math.floor(Number(body.pid) || 0)
+    const hwnd = Math.floor(Number(body.hwnd) || 0)
+    const app = String(body.app || '').trim().slice(0, 80)
+    const target = String(body.target || '')
+    const action = String(body.action || '')
+    const allowedActions = ['invoke', 'toggle', 'select', 'expand', 'collapse', 'setValue']
+    if (!pid || !Number.isSafeInteger(hwnd) || hwnd <= 0 || !/^[a-zA-Z0-9_.-]{1,80}$/.test(app) || !/^[0-9]+(?:\\.[0-9]+)*$/.test(target) || !allowedActions.includes(action)) {
+      return { ok: false, op: op, error: 'هدف UI Automation أو الإجراء غير صالح.' }
+    }
+    if (action === 'setValue' && (typeof body.value !== 'string' || body.value.length > 2000)) {
+      return { ok: false, op: op, error: 'قيمة الكتابة غير صالحة أو تتجاوز الحد.' }
+    }
+    const expectedName = String(body.expectedName || '').slice(0, 120)
+    const expectedAutomationId = String(body.automationId || '').slice(0, 120)
+    const expectedControlType = String(body.controlType || '').slice(0, 80)
+    const pathParts = target.split('.').slice(1).map(Number)
+    const lines = WINAPI.concat([
+      'Add-Type -AssemblyName UIAutomationClient',
+      'Add-Type -AssemblyName UIAutomationTypes',
+      '$p = Get-Process -Id ' + pid + ' -ErrorAction Stop',
+      'if ([string]$p.ProcessName -ne ' + psq(app) + ') { throw "تغيّرت هوية العملية؛ أعد قراءة شجرة الإتاحة." }',
+      'if (-not $p.MainWindowHandle -or $p.MainWindowHandle.ToInt64() -ne ' + hwnd + ') { throw "تغيّرت نافذة التطبيق؛ أعد قراءة الشجرة." }',
+      '$element = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]' + hwnd + ')',
+      '$walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker',
+      '$pathParts = @(' + pathParts.join(',') + ')',
+      'foreach ($index in $pathParts) { $child = $walker.GetFirstChild($element); for ($i = 0; $i -lt $index -and $null -ne $child; $i++) { $child = $walker.GetNextSibling($child) }; if ($null -eq $child) { throw "تغيّرت الواجهة؛ أعد قراءة الشجرة قبل المحاولة." }; $element = $child }',
+      '$current = $element.Current',
+      'if ([int]$current.ProcessId -ne ' + pid + ') { throw "العنصر لم يعد تابعاً للعملية نفسها؛ أعد قراءة الشجرة." }',
+      'if ($current.IsPassword) { throw "رفض الجسر استهداف عنصر كلمة مرور." }',
+      'if ([string]$current.Name -ne ' + psq(expectedName) + ' -or [string]$current.AutomationId -ne ' + psq(expectedAutomationId) + ' -or [string]$current.ControlType.ProgrammaticName -ne ' + psq(expectedControlType) + ') { throw "تغيّر هدف الواجهة أو لم يعد مطابقاً للشجرة؛ أعد القراءة." }',
+      '$pattern = $null',
+      'switch (' + psq(action) + ') {',
+      '  "invoke" { if (-not $element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) { throw "العنصر لا يدعم Invoke." }; $pattern.Invoke() }',
+      '  "toggle" { if (-not $element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) { throw "العنصر لا يدعم Toggle." }; $pattern.Toggle() }',
+      '  "select" { if (-not $element.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern)) { throw "العنصر لا يدعم Select." }; $pattern.Select() }',
+      '  "expand" { if (-not $element.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$pattern)) { throw "العنصر لا يدعم Expand." }; $pattern.Expand() }',
+      '  "collapse" { if (-not $element.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$pattern)) { throw "العنصر لا يدعم Collapse." }; $pattern.Collapse() }',
+      '  "setValue" { if (-not $element.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) { throw "العنصر لا يدعم Value." }; $pattern.SetValue(' + psq(String(body.value || '')) + ') }',
+      '  default { throw "إجراء غير مسموح." }',
+      '}',
+      '@{ ok = $true; op = "a11y.invoke"; pid = ' + pid + '; target = ' + psq(target) + '; action = ' + psq(action) + '; controlType = [string]$current.ControlType.ProgrammaticName } | ConvertTo-Json -Compress'
+    ])
+    const out = await psScript(lines)
+    if (out.code !== 0) return { ok: false, op: op, error: out.err || 'رفض Windows UI Automation تنفيذ الإجراء.' }
+    try { return r(JSON.parse(out.out || '{}')) } catch (e) { return r({ target: target, action: action }) }
+  }
+
+  if (!WIN && (op.indexOf('mouse.') === 0 || op === 'shot.capture' || op === 'screen.info' || op === 'sys.volume')) {
+    return {
+      ok: false,
+      op: op,
+      error: 'الفأرة ولقطات الشاشة مدعومة على Windows فقط. على هذا النظام تعمل الكتابة والاختصارات والتطبيقات والملفات.'
+    }
+  }
+
+  if (op === 'mouse.move') {
+    const x = Math.round(Number(body.x) || 0)
+    const y = Math.round(Number(body.y) || 0)
+    const out = await psScript(WINAPI.concat(['[AIOS]::SetCursorPos(' + x + ',' + y + ')']))
+    if (out.code !== 0) return { ok: false, op: op, error: out.err || 'تعذّر تحريك المؤشر' }
+    return r({ cursor: { x: x, y: y } })
+  }
+
+  if (op === 'mouse.click') {
+    const btn = String(body.button || 'left').toLowerCase()
+    const map = { left: [2, 4], right: [8, 16], middle: [32, 64] }
+    const pair = map[btn] || map.left
+    const count = Number(body.count || 1) > 1 ? 2 : 1
+    const lines = WINAPI.slice()
+    if (body.x != null && body.y != null) {
+      lines.push('[AIOS]::SetCursorPos(' + Math.round(Number(body.x)) + ',' + Math.round(Number(body.y)) + ')')
+      lines.push('Start-Sleep -Milliseconds 60')
+    }
+    for (let i = 0; i < count; i++) {
+      lines.push('[AIOS]::mouse_event(' + pair[0] + ',0,0,0,' + ZERO + ')')
+      lines.push('Start-Sleep -Milliseconds 40')
+      lines.push('[AIOS]::mouse_event(' + pair[1] + ',0,0,0,' + ZERO + ')')
+      lines.push('Start-Sleep -Milliseconds 90')
+    }
+    const out = await psScript(lines)
+    if (out.code !== 0) return { ok: false, op: op, error: out.err || 'تعذّر النقر' }
+    return r({ button: btn, count: count })
+  }
+
+  if (op === 'mouse.scroll') {
+    const ticks = Math.max(-50, Math.min(50, Math.round(Number(body.delta) || 0)))
+    const out = await psScript(WINAPI.concat(['[AIOS]::mouse_event(0x0800,0,0,' + (ticks * 120) + ',' + ZERO + ')']))
+    if (out.code !== 0) return { ok: false, op: op, error: out.err || 'تعذّر التمرير' }
+    return r({ delta: ticks })
+  }
+
+  if (op === 'mouse.drag') {
+    const x1 = Math.round(Number(body.x1) || 0)
+    const y1 = Math.round(Number(body.y1) || 0)
+    const x2 = Math.round(Number(body.x2) || 0)
+    const y2 = Math.round(Number(body.y2) || 0)
+    const steps = 12
+    const lines = WINAPI.concat([
+      '[AIOS]::SetCursorPos(' + x1 + ',' + y1 + ')',
+      'Start-Sleep -Milliseconds 120',
+      '[AIOS]::mouse_event(0x02,0,0,0,' + ZERO + ')',
+      'Start-Sleep -Milliseconds 80'
+    ])
+    for (let i = 1; i <= steps; i++) {
+      const x = Math.round(x1 + ((x2 - x1) * i) / steps)
+      const y = Math.round(y1 + ((y2 - y1) * i) / steps)
+      lines.push('[AIOS]::SetCursorPos(' + x + ',' + y + ')')
+      lines.push('Start-Sleep -Milliseconds 25')
+    }
+    lines.push('[AIOS]::mouse_event(0x04,0,0,0,' + ZERO + ')')
+    const out = await psScript(lines)
+    if (out.code !== 0) return { ok: false, op: op, error: out.err || 'تعذّر السحب' }
+    return r({ from: { x: x1, y: y1 }, to: { x: x2, y: y2 } })
+  }
+
+  if (op === 'key.type') {
+    const text = String(body.text == null ? '' : body.text)
+    if (!text) return { ok: false, op: op, error: 'لا نص للكتابة' }
+    if (WIN) {
+      try { fs.writeFileSync(path.join(os.tmpdir(), 'aios_type.txt'), text, 'utf8') } catch (e) {}
+      const lines = WINAPI.concat([
+        'Get-Content -Raw -Encoding UTF8 ' + psq(path.join(os.tmpdir(), 'aios_type.txt')) + ' | Set-Clipboard',
+        'Start-Sleep -Milliseconds 150',
+        '[System.Windows.Forms.SendKeys]::SendWait("^v")',
+        'Start-Sleep -Milliseconds 80'
+      ])
+      const out = await psScript(lines)
+      if (out.code !== 0) return { ok: false, op: op, error: out.err || 'تعذّرت الكتابة' }
+      return r({ typed: text.length, method: 'clipboard' })
+    }
+    if (MAC) {
+      const out = await shScript('osascript -e ' + quoteShell('tell application "System Events" to keystroke "' + text.replace(/"/g, '\\\\"') + '"'))
+      if (out.code !== 0) return { ok: false, op: op, error: out.err || 'تعذّرت الكتابة' }
+      return r({ typed: text.length, method: 'keystroke' })
+    }
+    const out = await shScript('command -v xdotool >/dev/null && xdotool type -- ' + quoteShell(text))
+    if (out.code !== 0) return { ok: false, op: op, error: 'xdotool غير مثبّت على هذا النظام (apt install xdotool)' }
+    return r({ typed: text.length, method: 'xdotool' })
+  }
+
+  if (op === 'key.press') {
+    const combo = String(body.keys || body.combo || '').trim()
+    if (!combo) return { ok: false, op: op, error: 'حدّد المفاتيح، مثال: ctrl+s' }
+    if (WIN) {
+      const out = await psScript(WINAPI.concat(keyLines(combo), ['Start-Sleep -Milliseconds 20']))
+      if (out.code !== 0) return { ok: false, op: op, error: out.err || 'تعذّر تنفيذ الاختصار' }
+      return r({ combo: combo })
+    }
+    if (MAC) {
+      const out = await shScript(macKeyScript(combo))
+      if (out.code !== 0) return { ok: false, op: op, error: out.err || 'تعذّر تنفيذ الاختصار' }
+      return r({ combo: combo })
+    }
+    const keys = combo.toLowerCase().replace(/ctrl/g, 'ctrl').replace(/\\+/g, '+')
+    const out = await shScript('command -v xdotool >/dev/null && xdotool key ' + quoteShell(keys))
+    if (out.code !== 0) return { ok: false, op: op, error: 'xdotool غير مثبّت على هذا النظام' }
+    return r({ combo: combo })
+  }
+
+  if (op === 'window.list') {
+    if (!WIN) {
+      const out = await shScript('osascript -e ' + quoteShell('tell application "System Events" to get name of every process whose background only is false') + ' 2>/dev/null')
+      return r({ windows: out.out ? out.out.split(', ').map(function (n) { return { title: n, pid: 0, app: n } }) : [] })
+    }
+    const out = await psScript(['Get-Process | Where-Object { $_.MainWindowTitle -ne "" } | Select-Object Id,ProcessName,MainWindowTitle | ConvertTo-Json -Compress'])
+    let list = []
+    try { list = JSON.parse(out.out || '[]') } catch (e) { list = [] }
+    if (!Array.isArray(list)) list = [list]
+    return r({
+      windows: list.map(function (w) {
+        return { pid: w.Id, app: w.ProcessName, title: w.MainWindowTitle }
+      })
+    })
+  }
+
+  if (op === 'window.focus') {
+    const title = String(body.title || body.app || '').trim()
+    if (!title) return { ok: false, op: op, error: 'حدّد عنوان النافذة أو اسمها' }
+    if (WIN) {
+      const out = await psScript([
+        '$w = New-Object -ComObject WScript.Shell',
+        'if ($w.AppActivate(' + psq(title) + ')) { "ok" } else { throw "لم أجد نافذة بهذا العنوان" }'
+      ])
+      if (out.code !== 0) return { ok: false, op: op, error: out.err || 'لم أجد النافذة' }
+      return r({ focused: title })
+    }
+    const out = await shScript('osascript -e ' + quoteShell('tell application "' + title + '" to activate'))
+    if (out.code !== 0) return { ok: false, op: op, error: out.err || 'لم أجد التطبيق' }
+    return r({ focused: title })
+  }
+
+  if (op === 'window.close') {
+    const title = String(body.title || '').trim()
+    if (!title) return { ok: false, op: op, error: 'حدّد عنوان النافذة' }
+    const f = await doOp({ op: 'window.focus', title: title })
+    if (!f.ok) return f
+    await new Promise(function (r2) { setTimeout(r2, 320) })
+    const k = await doOp({ op: 'key.press', keys: 'alt+f4' })
+    return k.ok ? r({ closed: title }) : k
+  }
+
+  if (op === 'app.launch') {
+    const name = String(body.name || body.path || '').trim()
+    if (!name) return { ok: false, op: op, error: 'حدّد اسم التطبيق أو مساره' }
+    let out
+    if (WIN) out = await psScript(['Start-Process -FilePath ' + psq(name)])
+    else if (MAC) out = await shScript('open -a ' + quoteShell(name) + ' 2>/dev/null || open ' + quoteShell(name))
+    else out = await shScript('setsid ' + quoteShell(name) + ' >/dev/null 2>&1 &')
+    if (out.code !== 0) return { ok: false, op: op, error: out.err || ('تعذّر تشغيل ' + name) }
+    return r({ launched: name })
+  }
+
+  if (op === 'sys.volume') {
+    const level = Number(body.level)
+    if (!Number.isFinite(level)) return { ok: false, op: op, error: 'حدّد مستوى الصوت من 0 إلى 100' }
+    const target = Math.max(0, Math.min(100, Math.round(level)))
+    const steps = Math.max(1, Math.round(Math.abs(target) / 2))
+    const code = target > 0 ? 0xAF : 0xAE
+    const lines = WINAPI.slice()
+    for (let i = 0; i < steps; i++) {
+      lines.push('[AIOS]::keybd_event(' + code + ',0,0,' + ZERO + ')')
+      lines.push('[AIOS]::keybd_event(' + code + ',0,2,' + ZERO + ')')
+    }
+    const out = await psScript(lines)
+    if (out.code !== 0) return { ok: false, op: op, error: out.err || 'تعذّر ضبط الصوت' }
+    return r({ volume: target, note: 'ضُبط بالخطوات (±2% لكل خطوة)' })
+  }
+
+  if (op === 'clip.get') {
+    const out = WIN ? await psScript(['Get-Clipboard -Raw']) : await shScript(MAC ? 'pbpaste' : 'xclip -o -selection clipboard 2>/dev/null || xsel --clipboard --output')
+    if (out.code !== 0) return { ok: false, op: op, error: out.err || 'الحافظة فارغة أو غير متاحة' }
+    return r({ text: out.out })
+  }
+
+  if (op === 'clip.set') {
+    const text = String(body.text == null ? '' : body.text)
+    let out
+    if (WIN) {
+      try { fs.writeFileSync(path.join(os.tmpdir(), 'aios_clip.txt'), text, 'utf8') } catch (e) {}
+      out = await psScript(['Get-Content -Raw -Encoding UTF8 ' + psq(path.join(os.tmpdir(), 'aios_clip.txt')) + ' | Set-Clipboard'])
+    } else if (MAC) {
+      out = await shScript('printf %s ' + quoteShell(text) + ' | pbcopy')
+    } else {
+      out = await shScript('printf %s ' + quoteShell(text) + ' | xclip -selection clipboard')
+    }
+    if (out.code !== 0) return { ok: false, op: op, error: out.err || 'تعذّر نسخ النص' }
+    return r({ bytes: text.length })
+  }
+
+  if (op === 'shot.capture') {
+    const out = await psScript([
+      'Add-Type -AssemblyName System.Windows.Forms',
+      'Add-Type -AssemblyName System.Drawing',
+      '$b = [System.Windows.Forms.SystemInformation]::VirtualScreen',
+      '$bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height',
+      '$g = [System.Drawing.Graphics]::FromImage($bmp)',
+      '$g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)',
+      '$p = Join-Path $env:TEMP ("aios_shot_" + [DateTime]::Now.Ticks + ".png")',
+      '$bmp.Save($p, [System.Drawing.Imaging.ImageFormat]::Png)',
+      '$g.Dispose()',
+      '$bmp.Dispose()',
+      'Write-Output $p'
+    ])
+    const file = out.out.split(NL).pop().trim()
+    if (out.code !== 0 || !file || !fs.existsSync(file)) {
+      return { ok: false, op: op, error: out.err || 'تعذّر أخذ لقطة الشاشة' }
+    }
+    const buf = fs.readFileSync(file)
+    try { fs.unlinkSync(file) } catch (e) {}
+    const tooBig = buf.length > 6 * 1024 * 1024
+    return r({
+      bytes: buf.length,
+      width: 0,
+      dataUrl: tooBig ? '' : 'data:image/png;base64,' + buf.toString('base64'),
+      note: tooBig ? 'الصورة كبيرة جداً لعرضها في المتصفح (أكبر من 6 م.ب)' : ''
+    })
+  }
+
+  if (op === 'screen.info') {
+    const out = await psScript([
+      'Add-Type -AssemblyName System.Windows.Forms',
+      '$c = [System.Windows.Forms.Cursor]::Position',
+      '$s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds',
+      '@{ cursor = @{ x = $c.X; y = $c.Y }; width = $s.Width; height = $s.Height } | ConvertTo-Json -Compress'
+    ])
+    let data = {}
+    try { data = JSON.parse(out.out || '{}') } catch (e) { data = {} }
+    return r({ screen: data })
+  }
+
+  if (op === 'proc.list') {
+    if (!WIN) {
+      const out = await shScript('ps -eo pid,comm,%cpu,%mem --sort=-%mem | head -25')
+      return r({ raw: out.out })
+    }
+    const out = await psScript(['Get-Process | Sort-Object -Property WorkingSet64 -Descending | Select-Object -First 30 Id,ProcessName,WorkingSet64 | ConvertTo-Json -Compress'])
+    let list = []
+    try { list = JSON.parse(out.out || '[]') } catch (e) { list = [] }
+    if (!Array.isArray(list)) list = [list]
+    return r({ processes: list.map(function (p) { return { pid: p.Id, name: p.ProcessName, memory: p.WorkingSet64 } }) })
+  }
+
+  if (op === 'proc.kill') {
+    const pid = Number(body.pid) || 0
+    const name = String(body.name || '').trim()
+    if (!pid && !name) return { ok: false, op: op, error: 'حدّد رقم العملية أو اسمها' }
+    const cmd = WIN
+      ? (pid ? 'Stop-Process -Id ' + pid + ' -Force' : 'Stop-Process -Name ' + psq(name) + ' -Force')
+      : (pid ? 'kill -9 ' + pid : 'pkill -f ' + quoteShell(name))
+    const out = WIN ? await psScript([cmd]) : await shScript(cmd)
+    if (out.code !== 0) return { ok: false, op: op, error: out.err || 'تعذّر إنهاء العملية' }
+    return r({ killed: pid || name })
+  }
+
+  if (op === 'sys.power') {
+    const action = String(body.action || '').toLowerCase()
+    const map = {
+      lock: WIN ? ['rundll32.exe user32.dll,LockWorkStation'] : (MAC ? ['pmset displaysleepnow'] : ['xdg-screensaver lock']),
+      sleep: WIN ? ['rundll32.exe powrprof.dll,SetSuspendState 0,1,0'] : ['systemctl suspend'],
+      shutdown: ['shutdown /s /t 5'],
+      restart: ['shutdown /r /t 5'],
+      cancel: ['shutdown /a']
+    }
+    const lines = map[action]
+    if (!lines) return { ok: false, op: op, error: 'أمر طاقة غير معروف' }
+    const out = WIN ? await psScript(lines) : await shScript(lines[0])
+    return r({ action: action, warn: action === 'shutdown' || action === 'restart' ? 'سيُغلق الجهاز بعد 5 ثوانٍ — يمكنك الإلغاء بأمر cancel' : '' })
+  }
+
+  return { ok: false, op: op, error: 'عملية غير معروفة: ' + op }
+}
+
+/* ────────────────────────────── التمرير والملفات ────────────────────────────── */
+
+function proxy(req, res, target, prefix) {
+  const u = new URL(req.url, 'http://127.0.0.1')
+  const rest = u.pathname.slice(prefix.length) || '/'
+  const t = new URL(target)
+  const headers = Object.assign({}, req.headers)
+  delete headers.host
+  delete headers.origin
+  delete headers.referer
+  headers.host = t.host
+  headers['accept-encoding'] = 'identity'
+
+  const up = http.request({
+    hostname: t.hostname,
+    port: t.port || 80,
+    path: rest + (u.search || ''),
+    method: req.method,
+    headers: headers,
+    timeout: 0
+  }, (upRes) => {
+    const h = Object.assign({}, res._aiosCors || BASE_HEADERS, {
+      'Content-Type': upRes.headers['content-type'] || 'application/json',
+      'X-Accel-Buffering': 'no'
+    })
+    res.writeHead(upRes.statusCode || 502, h)
+    upRes.pipe(res)
+    upRes.on('error', () => { try { res.end() } catch (e) {} })
+  })
+
+  up.on('error', (e) => {
+    if (!res.headersSent) {
+      send(res, 502, { error: 'تعذّر الوصول إلى الخدمة المحلية على ' + target + ' — ' + e.message })
+    } else {
+      try { res.end() } catch (err) {}
+    }
+  })
+
+  req.pipe(up)
+}
+
+function fileInfo(full) {
+  try {
+    const st = fs.statSync(full)
+    return { size: st.size, mtime: st.mtime.toISOString(), dir: st.isDirectory() }
+  } catch (e) {
+    return { size: 0, mtime: '', dir: false }
+  }
+}
+
+const ROOT = '<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">' +
+  '<title>جسر AI OS يعمل — v10</title>' +
+  '<body style="font-family:system-ui;background:#070A12;color:#e2e8f0;padding:40px;line-height:1.9">' +
+  '<h2 style="color:#a5b4fc">جسر التحكم المحلي يعمل — v10 ✔</h2>' +
+  '<p>المنفذ: ' + PORT + ' — المنصة: ' + process.platform + ' — Node ' + process.version + ' — إصدار الجسر v' + VERSION + '</p>' +
+  '<p>ارجع إلى التطبيق واضغط «فحص» في مركز التحكم أو مركز النماذج.</p>' +
+  '<p style="color:#94a3b8">اختبار سريع: <a style="color:#818cf8" href="/api/pc/ping">/api/pc/ping</a> · ' +
+  '<a style="color:#818cf8" href="/ollama/api/tags">/ollama/api/tags</a></p>' +
+  '</body></html>'
+
+const server = http.createServer((req, res) => {
+  const cors = corsHeaders(req)
+  if (!cors) return send(res, 403, { ok: false, error: 'منشأ المتصفح غير مسموح للجسر المحلي.' })
+  res._aiosCors = cors
+
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, cors)
+    return res.end()
+  }
+
+  const u = new URL(req.url, 'http://127.0.0.1')
+  const p = u.pathname
+
+  const protectedPath = p.indexOf('/api/pc/') === 0 || p.indexOf('/ollama/') === 0 || p.indexOf('/comfy/') === 0
+  if (protectedPath && !authorized(req)) {
+    return send(res, 401, { ok: false, error: 'رمز اقتران الجسر مفقود أو غير صالح. انسخ الرمز من نافذة الجسر والصقه في التطبيق.' })
+  }
+
+  if (p === '/' || p === '/index.html') {
+    res.writeHead(200, Object.assign({ 'Content-Type': 'text/html; charset=utf-8' }, cors))
+    return res.end(ROOT)
+  }
+
+  if (p.indexOf('/ollama/') === 0) return proxy(req, res, OLLAMA, '/ollama')
+  if (p.indexOf('/comfy/') === 0) return proxy(req, res, COMFY, '/comfy')
+
+  if (p === '/api/pc/ping') {
+    return send(res, 200, {
+      ok: true,
+      version: VERSION,
+      release: RELEASE,
+      platform: process.platform,
+      node: process.version,
+      cwd: process.cwd(),
+      home: os.homedir(),
+      hostname: os.hostname(),
+      arch: process.arch,
+      cpu: (os.cpus()[0] || {}).model || '',
+      totalmem: os.totalmem(),
+      caps: {
+        mouse: WIN,
+        keyboard: true,
+        accessibility: WIN,
+        screenshot: WIN,
+        windows: true,
+        files: true,
+        processes: true,
+        clipboard: true,
+        power: true
+      },
+      relay: { ollama: OLLAMA, comfy: COMFY }
+    })
+  }
+
+  if (p === '/api/pc/shutdown') {
+    send(res, 200, { ok: true, message: 'سيُغلق الجسر الآن' })
+    setTimeout(() => process.exit(0), 250)
+    return
+  }
+
+  if (p === '/api/pc/health') {
+    return send(res, 200, {
+      ok: true,
+      uptime: Math.round(process.uptime()),
+      memory: { rss: process.memoryUsage().rss, free: os.freemem(), total: os.totalmem() }
+    })
+  }
+
+  readBody(req).then(async (body) => {
+    if (p === '/api/pc/do') {
+      try {
+        const result = await doOp(body)
+        return send(res, result.ok ? 200 : 400, result)
+      } catch (e) {
+        return send(res, 500, { ok: false, error: String(e.message || e) })
+      }
+    }
+
+    if (p === '/api/pc/exec') {
+      if (!body.command) return send(res, 400, { error: 'command مطلوب' })
+      const started = Date.now()
+      const opts = { maxBuffer: 24 * 1024 * 1024, windowsHide: true, timeout: 180000 }
+      if (body.cwd) opts.cwd = body.cwd
+      if (body.shell) opts.shell = body.shell
+      exec(String(body.command), opts, (err, out, errOut) => {
+        send(res, 200, {
+          output: [out, errOut].filter(Boolean).join(NL),
+          code: err ? (typeof err.code === 'number' ? err.code : 1) : 0,
+          ms: Date.now() - started,
+          cwd: opts.cwd || process.cwd()
+        })
+      })
+      return
+    }
+
+    if (p === '/api/pc/file') {
+      const target = body.path
+      if (!target) return send(res, 400, { error: 'path مطلوب' })
+      try {
+        const act = body.action || 'read'
+        if (act === 'read') {
+          const content = fs.readFileSync(target, 'utf8')
+          return send(res, 200, Object.assign({ ok: true, content: content }, fileInfo(target)))
+        }
+        if (act === 'write') {
+          fs.mkdirSync(path.dirname(target), { recursive: true })
+          fs.writeFileSync(target, body.content || '', 'utf8')
+          return send(res, 200, Object.assign({ ok: true }, fileInfo(target)))
+        }
+        if (act === 'append') {
+          fs.appendFileSync(target, body.content || '', 'utf8')
+          return send(res, 200, Object.assign({ ok: true }, fileInfo(target)))
+        }
+        if (act === 'mkdir') {
+          fs.mkdirSync(target, { recursive: true })
+          return send(res, 200, { ok: true })
+        }
+        if (act === 'delete') {
+          const info = fileInfo(target)
+          if (info.dir) fs.rmSync(target, { recursive: true, force: true })
+          else fs.unlinkSync(target)
+          return send(res, 200, { ok: true })
+        }
+        if (act === 'rename' || act === 'move') {
+          if (!body.to) return send(res, 400, { error: 'to مطلوب' })
+          fs.mkdirSync(path.dirname(body.to), { recursive: true })
+          fs.renameSync(target, body.to)
+          return send(res, 200, { ok: true, path: body.to })
+        }
+        if (act === 'copy') {
+          if (!body.to) return send(res, 400, { error: 'to مطلوب' })
+          fs.mkdirSync(path.dirname(body.to), { recursive: true })
+          fs.copyFileSync(target, body.to)
+          return send(res, 200, { ok: true, path: body.to })
+        }
+        if (act === 'list') {
+          const dir = path.resolve(target)
+          const entries = fs.readdirSync(dir, { withFileTypes: true }).map((e) => {
+            const info = fileInfo(path.join(dir, e.name))
+            return {
+              name: e.name,
+              dir: e.isDirectory(),
+              size: info.size,
+              mtime: info.mtime,
+              ext: path.extname(e.name).slice(1).toLowerCase()
+            }
+          }).sort((a, b) => (b.dir - a.dir) || a.name.localeCompare(b.name))
+          return send(res, 200, { ok: true, path: dir, parent: path.dirname(dir), home: os.homedir(), entries: entries })
+        }
+        if (act === 'search') {
+          const dir = path.resolve(target)
+          const q = String(body.query || '').toLowerCase()
+          const out = []
+          const walk = (d, depth) => {
+            if (depth > 3 || out.length >= 200) return
+            let list = []
+            try { list = fs.readdirSync(d, { withFileTypes: true }) } catch (e) { return }
+            for (const e of list) {
+              const full = path.join(d, e.name)
+              if (e.name.toLowerCase().indexOf(q) >= 0) out.push({ name: e.name, path: full, dir: e.isDirectory(), size: fileInfo(full).size })
+              if (e.isDirectory() && !e.name.startsWith('.') && e.name !== 'node_modules') walk(full, depth + 1)
+            }
+          }
+          walk(dir, 0)
+          return send(res, 200, { ok: true, results: out })
+        }
+        if (act === 'stat') {
+          return send(res, 200, Object.assign({ ok: true, path: path.resolve(target) }, fileInfo(target)))
+        }
+        return send(res, 400, { error: 'action غير معروف: ' + act })
+      } catch (e) {
+        return send(res, 500, { error: String(e.message || e) })
+      }
+    }
+
+    send(res, 404, { error: 'not found' })
+  })
+})
+
+server.on('error', (e) => {
+  if (e && e.code === 'EADDRINUSE') {
+    console.error('')
+    console.error('  المنفذ ' + PORT + ' مستخدم بالفعل. أغلق النسخة الأخرى أو شغّل:')
+    console.error('  set PORT=8091 && node bridge-v10.cjs')
+    console.error('')
+    process.exit(1)
+  }
+  throw e
+})
+
+server.listen(PORT, '127.0.0.1', () => {
+  console.log('')
+  console.log('  ╔══════════════════════════════════════════════════════╗')
+  console.log('  ║   AI Operating System — جسر التحكم جاهز  (v' + VERSION + ')        ║')
+  console.log('  ╚══════════════════════════════════════════════════════╝')
+  console.log('')
+  console.log('  الصق هذا العنوان في التطبيق:')
+  console.log('      http://localhost:' + PORT)
+  console.log('')
+  console.log('  رمز الاقتران لهذه الجلسة — لا تشاركه:')
+  console.log('      ' + BRIDGE_TOKEN)
+  console.log('  ألصق الرمز في إعداد الاتصال داخل التطبيق؛ يتغير عند إعادة تشغيل الجسر.')
+  console.log('')
+  console.log('  تحكم كامل  ->  /api/pc/do   (فأرة، لوحة مفاتيح، نوافذ، عمليات، لقطات)')
+  console.log('  أوامر      ->  /api/pc/exec')
+  console.log('  ملفات      ->  /api/pc/file')
+  console.log('  Ollama     ->  /ollama/api/tags      (بدون مشاكل CORS)')
+  console.log('  ComfyUI    ->  /comfy/system_stats')
+  console.log('')
+  console.log('  اترك هذه النافذة مفتوحة أثناء العمل، وأغلقها عند الانتهاء.')
+  console.log('')
+})
+`
+
+export const START_WINDOWS = `@echo off
+chcp 65001 >nul
+title AI Operating System - Bridge
+cd /d "%~dp0"
+where node >nul 2>nul
+if errorlevel 1 (
+  echo.
+  echo   Node.js غير مثبت على هذا الجهاز.
+  echo   نزّله من nodejs.org ثم شغّل هذا الملف مرة أخرى.
+  echo.
+  pause
+  exit /b
+)
+echo.
+echo   تشغيل الجسر... اترك هذه النافذة مفتوحة.
+echo.
+node bridge-v10.cjs
+pause
+`
+
+export const START_UNIX = `#!/usr/bin/env bash
+cd "$(dirname "$0")" || exit 1
+if ! command -v node >/dev/null 2>&1; then
+  echo "Node.js غير مثبت. نزّله من nodejs.org ثم شغّل هذا الملف مرة أخرى."
+  exit 1
+fi
+echo "تشغيل الجسر... اترك هذه النافذة مفتوحة."
+node bridge-v10.cjs
+`
+
+const APP_ORIGIN = (() => {
+  try { return new URL(window.location.origin).origin } catch { return 'http://localhost:5173' }
+})()
+
+export function renderBridgeScript(origin = APP_ORIGIN) {
+  let safeOrigin = ''
+  try {
+    const parsed = new URL(origin)
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') safeOrigin = parsed.origin
+  } catch {}
+  return BRIDGE_SCRIPT.replace("'__AIOS_APP_ORIGIN__'", JSON.stringify(safeOrigin))
+}
+
+export const OLLAMA_SETUP = {
+  windows: [`set OLLAMA_ORIGINS=${APP_ORIGIN}`, 'ollama serve'],
+  windowsPs: [`$env:OLLAMA_ORIGINS="${APP_ORIGIN}"`, 'ollama serve'],
+  unix: [`OLLAMA_ORIGINS=${APP_ORIGIN} ollama serve`],
+}
+
+export const COMFY_SETUP = `python main.py --enable-cors-header "${APP_ORIGIN}"`

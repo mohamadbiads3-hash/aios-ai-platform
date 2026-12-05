@@ -1,0 +1,62 @@
+import { supabase, supabaseConfigured } from './supabaseClient'
+
+const API_BASE = String(import.meta.env.VITE_LLM_API_BASE || '').trim().replace(/\/$/, '')
+
+async function providerRequest(path, payload, signal) {
+  if (!supabaseConfigured || !supabase) {
+    const error = new Error('يلزم إعداد Supabase وتسجيل الدخول قبل استخدام مزود الاستدلال.')
+    error.code = 'AUTH_REQUIRED'
+    throw error
+  }
+
+  const { data, error: sessionError } = await supabase.auth.getSession()
+  const accessToken = data?.session?.access_token
+  if (sessionError || !accessToken) {
+    const error = new Error('انتهت جلسة الدخول؛ سجّل الدخول مجدداً قبل إرسال طلب الاستدلال.')
+    error.code = 'AUTH_REQUIRED'
+    throw error
+  }
+
+  let response
+  try {
+    response = await fetch(`${API_BASE}/api/llm/provider/${path}`, {
+      method: 'POST',
+      signal,
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      cache: 'no-store',
+      body: JSON.stringify(payload),
+    })
+  } catch {
+    const error = new Error('تعذّر الوصول إلى خادم النماذج؛ تحقق من نشر وظائف API وإعداد النطاق.')
+    error.code = 'PROVIDER_SERVER_UNREACHABLE'
+    throw error
+  }
+  const result = await response.json().catch(() => ({}))
+  if (!response.ok) {
+    const detail = result?.error || {}
+    const error = new Error(detail.message || `رفض خادم النماذج الطلب (${response.status}).`)
+    error.code = detail.code || `HTTP_${response.status}`
+    error.status = response.status
+    throw error
+  }
+  return result
+}
+
+export async function fetchProviderModels(provider, apiKey) {
+  const data = await providerRequest('models', { provider, apiKey })
+  return Array.isArray(data?.models) ? data.models : []
+}
+
+export async function completeWithProvider({ providerId, apiKey, model, system, messages, signal }) {
+  const data = await providerRequest('chat', { provider: providerId, apiKey, model, system, messages }, signal)
+  if (typeof data?.text !== 'string' || !data.text.trim()) {
+    const error = new Error('لم يُرجع خادم النماذج إجابة نصية.')
+    error.code = 'EMPTY_REPLY'
+    throw error
+  }
+  return data.text
+}

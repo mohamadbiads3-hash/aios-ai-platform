@@ -1,0 +1,893 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import Icon from './Icon'
+import { pcDo, pcExec, pcFile, formatBytes, cloudChat, keyedCloudChat, ollamaChat } from '../engine'
+import { useApp } from '../hooks/useAppState'
+
+const COMBOS = [
+  { keys: 'ctrl+s', label: 'حفظ' },
+  { keys: 'ctrl+c', label: 'نسخ' },
+  { keys: 'ctrl+v', label: 'لصق' },
+  { keys: 'ctrl+a', label: 'تحديد الكل' },
+  { keys: 'ctrl+z', label: 'تراجع' },
+  { keys: 'alt+tab', label: 'تبديل نافذة' },
+  { keys: 'win+d', label: 'سطح المكتب' },
+  { keys: 'ctrl+shift+esc', label: 'مدير المهام' },
+  { keys: 'enter', label: 'Enter' },
+  { keys: 'esc', label: 'Esc' },
+  { keys: 'ctrl+w', label: 'إغلاق تبويب' },
+  { keys: 'f5', label: 'تحديث' },
+]
+
+const OPS_HELP = `العمليات المتاحة (استخدم واحدة أو عدة عمليات بالترتيب):
+- {"op":"mouse.move","x":120,"y":300}
+- {"op":"mouse.click","x":120,"y":300,"button":"left","count":1}
+- {"op":"mouse.scroll","delta":3}
+- {"op":"mouse.drag","x1":10,"y1":10,"x2":300,"y2":300}
+- {"op":"key.type","text":"النص المطلوب كتابته"}
+- {"op":"key.press","keys":"ctrl+s"}
+- {"op":"window.list"}
+- {"op":"window.focus","title":"اسم النافذة"}
+- {"op":"window.close","title":"اسم النافذة"}
+- {"op":"app.launch","name":"notepad"}
+- {"op":"sys.volume","level":40}
+- {"op":"sys.power","action":"lock|sleep|restart|shutdown"}
+- {"op":"clip.get"}
+- {"op":"clip.set","text":"نص"}
+- {"op":"shot.capture"}
+- {"op":"screen.info"}
+- {"op":"proc.list"}
+- {"op":"file.list","path":"مسار المجلد"}
+- {"op":"file.read","path":"مسار الملف"}
+- {"op":"file.write","path":"مسار الملف","content":"المحتوى الكامل"}
+- {"op":"file.mkdir","path":"مسار المجلد الجديد"}
+- {"op":"shell.exec","command":"أمر واحد"}
+- {"op":"a11y.invoke","app":"notepad","pid":1234,"hwnd":123456,"target":"0.0","action":"invoke|toggle|select|expand|collapse|setValue","expectedName":"اسم العنصر","automationId":"معرّف العنصر","controlType":"ControlType.Button","value":"نص صريح عند setValue"}`
+
+const MAX_PLAN_OPS = 12
+const DECK_TABS = [
+  { id: 'tasks', label: 'المحادثة', icon: 'Sparkles' },
+  { id: 'screen', label: 'الشاشة', icon: 'Monitor' },
+  { id: 'mouse', label: 'الفأرة', icon: 'Radar' },
+  { id: 'keys', label: 'الكتابة', icon: 'Type' },
+  { id: 'windows', label: 'النوافذ', icon: 'Layout' },
+  { id: 'system', label: 'النظام', icon: 'Settings' },
+]
+
+function validOperation(op) {
+  if (!op || typeof op !== 'object' || typeof op.op !== 'string') return false
+  const num = (v, min = 0, max = 100000) => Number.isFinite(v) && v >= min && v <= max
+  const shortText = (v, max = 500) => typeof v === 'string' && v.trim().length > 0 && v.length <= max
+  if (Object.prototype.hasOwnProperty.call(op, 'wait') && !num(op.wait, 0, 5000)) return false
+  switch (op.op) {
+    case 'mouse.move': return num(op.x) && num(op.y)
+    case 'mouse.click': return num(op.x) && num(op.y) && ['left', 'right'].includes(op.button) && [1, 2].includes(op.count)
+    case 'mouse.scroll': return num(op.delta, -20, 20) && op.delta !== 0
+    case 'mouse.drag': return num(op.x1) && num(op.y1) && num(op.x2) && num(op.y2)
+    case 'key.type': return shortText(op.text, 2000)
+    case 'key.press': return typeof op.keys === 'string' && COMBOS.some((c) => c.keys === op.keys)
+    case 'window.list': case 'clip.get': case 'shot.capture': case 'screen.info': case 'proc.list': return true
+    case 'window.focus': case 'window.close': return shortText(op.title, 200)
+    case 'app.launch': return shortText(op.name, 120)
+    case 'sys.volume': return num(op.level, 0, 100)
+    case 'sys.power': return ['lock', 'sleep', 'restart', 'shutdown'].includes(op.action)
+    case 'clip.set': return typeof op.text === 'string' && op.text.length <= 2000
+    case 'file.list': case 'file.read': case 'file.mkdir': return shortText(op.path, 500)
+    case 'file.write': return shortText(op.path, 500) && typeof op.content === 'string' && op.content.length <= 10000
+    case 'shell.exec': return shortText(op.command, 1500)
+    case 'a11y.invoke': return shortText(op.app, 60) && Number.isInteger(op.pid) && op.pid > 0 && Number.isSafeInteger(op.hwnd) && op.hwnd > 0 && typeof op.target === 'string' && /^[0-9]+(?:\.[0-9]+)*$/.test(op.target) && ['invoke', 'toggle', 'select', 'expand', 'collapse', 'setValue'].includes(op.action) && typeof op.expectedName === 'string' && op.expectedName.length <= 120 && typeof op.automationId === 'string' && op.automationId.length <= 120 && shortText(op.controlType, 80) && (op.action !== 'setValue' || (typeof op.value === 'string' && op.value.length <= 2000))
+    default: return false
+  }
+}
+
+function matchesAccessibilityObservation(op, observations) {
+  if (op?.op !== 'a11y.invoke') return true
+  const windowInfo = observations.find((item) => item.app === op.app && item.pid === op.pid && item.hwnd === op.hwnd)
+  if (!windowInfo?.tree) return false
+  const findNode = (node) => {
+    if (!node) return null
+    if (node.id === op.target) return node
+    for (const child of node.children || []) {
+      const found = findNode(child)
+      if (found) return found
+    }
+    return null
+  }
+  const node = findNode(windowInfo.tree)
+  return Boolean(node && node.enabled && node.name === op.expectedName && node.automationId === op.automationId && node.controlType === op.controlType && (node.actions || []).includes(op.action))
+}
+
+function parseJsonObject(text) {
+  const raw = String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
+  try { return JSON.parse(raw) } catch { /* locate a JSON object in model prose */ }
+  const start = raw.indexOf('{')
+  const end = raw.lastIndexOf('}')
+  if (start < 0 || end <= start) return null
+  try { return JSON.parse(raw.slice(start, end + 1)) } catch { return null }
+}
+
+function describeOperation(op) {
+  const labels = {
+    'mouse.move': `تحريك المؤشر إلى (${op.x}, ${op.y})`,
+    'mouse.click': `نقر ${op.button === 'right' ? 'يمين' : 'يسار'} عند (${op.x}, ${op.y})`,
+    'mouse.scroll': `تمرير ${op.delta > 0 ? 'لأعلى' : 'لأسفل'}`,
+    'mouse.drag': `سحب من (${op.x1}, ${op.y1}) إلى (${op.x2}, ${op.y2})`,
+    'key.type': 'كتابة نص في النافذة النشطة',
+    'key.press': `اختصار لوحة المفاتيح: ${op.keys}`,
+    'window.list': 'قراءة النوافذ المفتوحة',
+    'window.focus': `الانتقال إلى نافذة: ${op.title}`,
+    'window.close': `إغلاق نافذة: ${op.title}`,
+    'app.launch': `تشغيل تطبيق: ${op.name}`,
+    'sys.volume': `ضبط مستوى الصوت إلى ${op.level}%`,
+    'sys.power': `طاقة النظام: ${op.action}`,
+    'clip.get': 'قراءة محتوى الحافظة',
+    'clip.set': 'تغيير محتوى الحافظة',
+    'shot.capture': 'التقاط صورة للشاشة',
+    'screen.info': 'قراءة أبعاد الشاشة',
+    'proc.list': 'عرض العمليات النشطة',
+    'file.list': `عرض الملفات في: ${op.path}`,
+    'file.read': `قراءة الملف: ${op.path}`,
+    'file.write': `كتابة الملف: ${op.path}`,
+    'file.mkdir': `إنشاء مجلد: ${op.path}`,
+    'shell.exec': 'تنفيذ أمر طرفية (مراجعة مطلوبة)',
+    'a11y.invoke': `تحكم دلالي (${op.action}) في ${op.expectedName || op.controlType}`,
+  }
+  return labels[op.op] || op.op
+}
+
+function describeOperationDetails(op, cwd) {
+  const pathLabel = (path) => path === '@cwd' ? (cwd || 'المجلد الحالي على الجهاز') : path
+  const details = {
+    'mouse.move': `الإحداثيات: X ${op.x}، Y ${op.y}`,
+    'mouse.click': `الإحداثيات: X ${op.x}، Y ${op.y} · الزر: ${op.button === 'right' ? 'يمين' : 'يسار'} · العدد: ${op.count}`,
+    'mouse.scroll': `مقدار التمرير: ${op.delta}`,
+    'mouse.drag': `من (${op.x1}, ${op.y1}) إلى (${op.x2}, ${op.y2})`,
+    'key.type': `النص الحرفي:\n${op.text}`,
+    'key.press': `الاختصار: ${op.keys}`,
+    'window.focus': `عنوان النافذة: ${op.title}`,
+    'window.close': `عنوان النافذة: ${op.title}`,
+    'app.launch': `اسم التطبيق: ${op.name}`,
+    'sys.volume': `المستوى: ${op.level}%`,
+    'sys.power': `الإجراء: ${op.action}`,
+    'clip.set': `النص الذي سيُنسخ:\n${op.text}`,
+    'file.list': `المسار: ${pathLabel(op.path)}`,
+    'file.read': `المسار: ${pathLabel(op.path)}`,
+    'file.write': `المسار: ${pathLabel(op.path)}\nالمحتوى الكامل:\n${op.content}`,
+    'file.mkdir': `المسار: ${pathLabel(op.path)}`,
+    'shell.exec': `الأمر الكامل:\n${op.command}`,
+    'a11y.invoke': `التطبيق: ${op.app} (PID ${op.pid}) · النافذة: ${op.hwnd}\nمسار العنصر: ${op.target}\nالنوع: ${op.controlType}\nالاسم: ${op.expectedName || '(غير مسمّى)'}\nالمعرّف: ${op.automationId || '(لا يوجد)'}${op.action === 'setValue' ? `\nالنص الحرفي الذي سيُكتب:\n${op.value}` : ''}`,
+  }
+  return details[op.op] || ''
+}
+
+function LogRow({ item }) {
+  const tone = item.ok ? 'text-emerald-300' : 'text-rose-300'
+  return (
+    <div className="flex items-start gap-1.5 px-2 py-1 rounded-lg bg-white/[0.02] border border-white/[0.05]">
+      <Icon name={item.ok ? 'Check' : 'X'} size={10} className={`${tone} mt-0.5 shrink-0`} />
+      <span dir="ltr" className="ltr flex-1 min-w-0 text-[10px] text-slate-300 break-all text-left">{item.label}</span>
+      <span className="text-[9px] text-slate-600 shrink-0">{item.detail}</span>
+    </div>
+  )
+}
+
+export default function ControlDeck({ online, info, onConnect, conversationOnly = false }) {
+  const { pushToast, settings, recordActivity } = useApp()
+  const [tab, setTab] = useState('tasks')
+  const visibleTabs = conversationOnly ? DECK_TABS.filter((item) => item.id === 'tasks') : DECK_TABS
+  const [busy, setBusy] = useState('')
+  const [log, setLog] = useState([])
+
+  const [px, setPx] = useState(600)
+  const [py, setPy] = useState(400)
+  const [scroll, setScroll] = useState(3)
+  const [drag, setDrag] = useState({ x1: 100, y1: 100, x2: 500, y2: 500 })
+  const [text, setText] = useState('')
+  const [clip, setClip] = useState('')
+  const [volume, setVolume] = useState(30)
+  const [windows, setWindows] = useState([])
+  const [procs, setProcs] = useState([])
+  const [shot, setShot] = useState('')
+  const [screen, setScreen] = useState(null)
+
+  const [taskText, setTaskText] = useState('')
+  const [messages, setMessages] = useState([
+    { id: 'welcome', role: 'assistant', text: 'وعليكم السلام ورحمة الله وبركاته. أهلاً بك، كيف أقدر أساعدك اليوم؟' },
+  ])
+  const [plan, setPlan] = useState(null)
+  const [planBusy, setPlanBusy] = useState(false)
+  const [running, setRunning] = useState(false)
+  const [planCapture, setPlanCapture] = useState(false)
+  const [allowAccessibilityRead, setAllowAccessibilityRead] = useState(false)
+  const [approvalRequest, setApprovalRequest] = useState(null)
+  const abortRef = useRef(false)
+  const chatEndRef = useRef(null)
+  const approvalResolverRef = useRef(null)
+
+  const answerStepApproval = (approved) => {
+    if (!approved) abortRef.current = true
+    const resolve = approvalResolverRef.current
+    approvalResolverRef.current = null
+    setApprovalRequest(null)
+    resolve?.(approved)
+  }
+
+  const note = useCallback((label, ok, detail = '') => {
+    setLog((prev) => [{ id: `l_${Date.now()}_${Math.random().toString(16).slice(2)}`, label, ok, detail }, ...prev].slice(0, 40))
+  }, [])
+
+  const run = useCallback(async (label, payload) => {
+    if (!online) { pushToast('الجسر غير متصل — فعّل الاتصال أولاً', 'warn'); return null }
+    setBusy(label)
+    try {
+      const res = await pcDo(payload)
+      note(label, true, res?.note || '')
+      return res
+    } catch (err) {
+      note(label, false, err?.message?.slice(0, 60) || '')
+      pushToast(err?.message || 'تعذّر تنفيذ العملية', 'error')
+      return null
+    } finally {
+      setBusy('')
+    }
+  }, [online, note, pushToast])
+
+  const doMove = () => run(`move ${px},${py}`, { op: 'mouse.move', x: Number(px), y: Number(py) })
+  const doClick = (button = 'left', count = 1) => run(`click ${button}${count > 1 ? ' x2' : ''}`, { op: 'mouse.click', x: Number(px), y: Number(py), button, count })
+  const doScroll = (dir) => run(`scroll ${dir > 0 ? 'up' : 'down'}`, { op: 'mouse.scroll', delta: dir * Number(scroll) })
+  const doDrag = () => run('drag', { op: 'mouse.drag', ...drag })
+  const doType = async () => {
+    if (!text.trim()) { pushToast('اكتب النص أولاً', 'warn'); return }
+    const result = await run('type', { op: 'key.type', text })
+    if (result) setText('')
+  }
+  const doCombo = (keys) => run(keys, { op: 'key.press', keys })
+
+  const loadWindows = async () => {
+    const res = await run('window.list', { op: 'window.list' })
+    if (res?.windows) setWindows(res.windows)
+  }
+  const loadProcs = async () => {
+    const res = await run('proc.list', { op: 'proc.list' })
+    if (res?.processes) setProcs(res.processes)
+  }
+  const getClip = async () => {
+    const res = await run('clip.get', { op: 'clip.get' })
+    if (res?.text != null) setClip(res.text)
+  }
+  const setClipboard = async () => {
+    const v = clip.trim()
+    if (!v) { pushToast('لا نص للنسخ', 'warn'); return }
+    await run('clip.set', { op: 'clip.set', text: v })
+  }
+  const doShot = async () => {
+    const res = await run('shot.capture', { op: 'shot.capture' })
+    if (res?.dataUrl) setShot(res.dataUrl)
+  }
+  const doScreen = async () => {
+    const res = await run('screen.info', { op: 'screen.info' })
+    if (res?.screen) setScreen(res.screen)
+  }
+  const doPower = async (action, label) => {
+    if (action === 'shutdown' || action === 'restart') {
+      const ok = window.confirm(`تأكيد: ${label}؟ سيُغلق الجهاز بعد 5 ثوانٍ.`)
+      if (!ok) return
+    }
+    await run(label, { op: 'sys.power', action })
+  }
+
+  /* ─────────── مخطّط المهام بالذكاء الاصطناعي ─────────── */
+
+  const makePlan = async (promptText = taskText, retrying = false) => {
+    const q = promptText.trim()
+    if (!q) { pushToast('اكتب المهمة المطلوبة', 'warn'); return }
+    if (plan) { pushToast('ألغِ الخطة الحالية أو نفّذها قبل طلب خطة جديدة', 'warn'); return }
+    if (settings.provider === 'local' && !settings.localModel) { pushToast('اختر نموذج Ollama أولاً', 'warn'); return }
+    if (settings.provider !== 'local' && !settings.cloudModel) { pushToast('اختر نموذجاً من إعدادات النماذج أولاً', 'warn'); return }
+    const userMessage = { id: `m_${Date.now()}_u`, role: 'user', text: q }
+    const contextMessages = retrying
+      ? messages.filter((m) => !(m.role === 'assistant' && m.retryText === q))
+      : [...messages, userMessage]
+    const context = contextMessages.slice(-12).map((m) => `${m.role === 'user' ? 'المستخدم' : 'المساعد'}: ${m.text}`).join('\n')
+    if (retrying) setMessages((prev) => prev.filter((m) => !(m.role === 'assistant' && m.retryText === q)))
+    else setMessages((prev) => [...prev, userMessage])
+    setTaskText('')
+    setPlanBusy(true)
+    const readAccessibilityForPlan = allowAccessibilityRead
+    const observed = []
+    setAllowAccessibilityRead(false)
+    try {
+      let desktopObservation = ''
+      if (readAccessibilityForPlan && online && info?.caps?.accessibility) {
+        try {
+          const listed = await pcDo({ op: 'window.list' })
+          const targets = (listed.windows || []).filter((item) => Number(item.pid) > 0 && item.app).slice(0, 3)
+          for (const item of targets) {
+            try {
+              const tree = await pcDo({ op: 'a11y.tree', pid: Number(item.pid), depth: 3, maxNodes: 45 })
+              if (tree?.tree) observed.push({ app: String(item.app).slice(0, 60), pid: Number(item.pid), hwnd: Number(tree.hwnd), tree: tree.tree })
+            } catch { /* inaccessible, protected, or stale window */ }
+          }
+        } catch { /* continue with the user's text if discovery is unavailable */ }
+        if (observed.length) desktopObservation = `\n\nرصد UI Automation محدود (أسماء عناصر التحكم فقط، بلا قيم الحقول):\n${JSON.stringify(observed)}`
+      }
+      const operationsHelp = readAccessibilityForPlan ? OPS_HELP : OPS_HELP.replace(/^.*a11y\.invoke.*$/m, '')
+      const system = `أنت مساعد كمبيوتر عربي يحوّل المحادثة إلى خطوات واضحة على جهاز المستخدم (${info?.platform || 'unknown'}).
+استخدم السياق السابق لفهم الإشارات مثل «نعم»، «افعل ذلك»، و«ثم كمل»؛ لا تكرر ما أُنجز.
+
+${operationsHelp}
+
+قواعد:
+- أعد JSON فقط بالشكل: {"reply":"رد عربي قصير","title":"عنوان الخطة","ops":[{...}]} وبحد أقصى ${MAX_PLAN_OPS} عملية.
+- استخدم عمليات القائمة حرفياً فقط؛ لا تخترع أسماء عمليات أو حقولاً تنفيذية.
+- ${readAccessibilityForPlan ? 'عند توفر رصد UI Automation، فضّل a11y.invoke للأزرار وعناصر التحكم المسماة بدلاً من تخمين إحداثيات الفأرة، وطابق PID وhwnd ومسار العنصر والاسم والمعرّف والنوع حرفياً مع الرصد.' : 'لا تستخدم a11y.invoke؛ لم يوافق المستخدم على قراءة شجرة الواجهة لهذه الخطة.'}
+- لا تحاول استنتاج قيم الحقول أو كلمات المرور؛ لا تقرأها الشجرة ولا تضعها في الخطة. استخدم setValue فقط للنص الذي طلبه المستخدم صراحة.
+- اختر أقل عدد من العمليات والقدرات اللازمة لتحقيق الطلب؛ استخدم قدرة واحدة إذا كانت كافية، واجمع عدة قدرات فقط عندما يتطلب الطلب ذلك، وبالترتيب المنطقي.
+- لا تُدرج عمليات استكشافية أو خطوات إضافية غير لازمة. إذا كانت معلومة أساسية ناقصة أو الهدف ملتبساً، اسأل سؤالاً في reply واجعل ops مصفوفة فارغة.
+- اجمع القدرات المناسبة في خطة واحدة عند الحاجة، مثل تشغيل تطبيق ثم كتابة نص ثم حفظه في ملف.
+- لا تخمّن إحداثيات الفأرة أو أسماء النوافذ أو مسارات الملفات؛ إذا لزم هدف غير معروف فاطلب توضيحاً في reply واجعل ops مصفوفة فارغة.
+- إذا طلب المستخدم المجلد الحالي فاستخدم المسار الخاص "@cwd"؛ سيُحلّ محلياً ولن يُرسل مسار الجهاز إلى النموذج.
+- لا تستخدم shell.exec إلا إذا طلب المستخدم أمراً طرفياً أو كان ضرورياً بوضوح؛ اكتب الأمر كاملاً ليتمكن المستخدم من مراجعته.
+- لا تحذف ملفات أو تقتل عمليات، ولا تكتب ملفاً أو تغيّر الحافظة إلا إذا طلب المستخدم ذلك صراحة.
+- لا تضف sys.power إلا بطلب صريح، ولا تخفِ آثاره.
+- عند سؤال عام لا يحتاج تحكماً، أجب في reply واجعل ops فارغة.
+- استخدم key.type للنص الحرفي الذي طلبه المستخدم فقط. لا تنفذ أي عملية تلقائياً.
+
+سياق المحادثة:
+${context}${desktopObservation}`
+      const messagesForModel = [{ role: 'user', content: 'حوّل سياق المحادثة أعلاه إلى JSON المطلوب فقط.' }]
+      let responseText = ''
+      if (settings.provider === 'local') {
+        responseText = await ollamaChat({ model: settings.localModel, messages: [{ role: 'system', content: system }, ...messagesForModel], temperature: 0.15, numCtx: Math.max(settings.numCtx || 8192, 8192) })
+      } else if (settings.provider === 'cloudkey') {
+        responseText = await keyedCloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system, messages: messagesForModel })
+      } else {
+        responseText = await cloudChat({ model: settings.cloudModel, system, messages: messagesForModel, profile: settings.cloudProfile })
+      }
+      const parsed = parseJsonObject(responseText)
+      if (!parsed || !Array.isArray(parsed.ops) || parsed.ops.length > MAX_PLAN_OPS || parsed.ops.some((op) => !validOperation(op) || !matchesAccessibilityObservation(op, observed))) {
+        setMessages((prev) => [...prev, { id: `m_${Date.now()}_a`, role: 'assistant', text: 'لم أتمكن من تحويل الطلب إلى خطوات آمنة ومدعومة. أعد صياغته أو حدّد التطبيق أو الملف المطلوب.' }])
+        pushToast('تعذّر التحقق من خطوات المساعد', 'warn')
+        return
+      }
+      const reply = typeof parsed.reply === 'string' && parsed.reply.trim() ? parsed.reply.trim() : (parsed.ops.length ? 'هذه الخطوات المقترحة. راجعها قبل أن أبدأ.' : 'كيف يمكنني مساعدتك أكثر؟')
+      setMessages((prev) => [...prev, { id: `m_${Date.now()}_a`, role: 'assistant', text: reply }])
+      if (parsed.ops.length) setPlan({ title: String(parsed.title || 'خطة التحكم بالكمبيوتر').slice(0, 120), ops: parsed.ops })
+    } catch (err) {
+      const rawError = err?.message || 'تعذّر الاتصال بمساعد الذكاء الاصطناعي'
+      const networkFailure = err?.code === 'NETWORK' || /network error|failed to fetch|load failed/i.test(rawError)
+      const errorText = networkFailure
+        ? 'تعذّر على المعاينة الوصول إلى خدمة الذكاء الاصطناعي؛ قد تكون الخدمة لا تسمح بعنوان المعاينة حالياً. لم تُنشأ خطة ولم يُنفّذ أي إجراء. أصلح اتصال الخدمة ثم أعد المحاولة.'
+        : rawError
+      setMessages((prev) => [...prev, { id: `m_${Date.now()}_a`, role: 'assistant', text: errorText, retryText: q }])
+      pushToast(errorText, 'error')
+    } finally {
+      setPlanBusy(false)
+    }
+  }
+
+  const executeOperation = async (op) => {
+    const label = describeOperation(op)
+    if (!online) { pushToast('اربط الكمبيوتر أولاً لتنفيذ الخطة', 'warn'); return null }
+    if (op.op === 'shell.exec' || op.op.startsWith('file.')) {
+      setBusy(label)
+      try {
+        if (op.op === 'shell.exec') {
+          const result = await pcExec(op.command, undefined, { cwd: info?.cwd || undefined })
+          note(label, Number(result.code) === 0, `exit ${result.code}`)
+          return { ...result, __failed: Number(result.code) !== 0 }
+        }
+        const action = op.op.slice('file.'.length)
+        const path = op.path === '@cwd' ? (info?.cwd || '') : op.path
+        if (!path) throw new Error('لم أستطع تحديد المجلد الحالي من الجسر')
+        const result = await pcFile({ action, path, ...(action === 'write' ? { content: op.content } : {}) })
+        if (result?.ok === false) throw new Error(result.error || 'لم يؤكد الجسر العملية')
+        note(label, true, action === 'write' ? `تم الحفظ · ${formatBytes(result.size || 0)}` : '')
+        return { ...result, path }
+      } catch (err) {
+        note(label, false, err?.message?.slice(0, 60) || '')
+        pushToast(err?.message || 'تعذّر تنفيذ العملية', 'error')
+        return null
+      } finally {
+        setBusy('')
+      }
+    }
+    const result = await run(label, op)
+    if (op.op === 'shot.capture' && result?.dataUrl) setShot(result.dataUrl)
+    return result
+  }
+
+  const describeResult = (op, result) => {
+    if (op.op === 'shell.exec') return `رمز الخروج ${result.code}\n${String(result.output || '(لا مخرجات)').slice(0, 1600)}`
+    if (op.op === 'file.list') return (result.entries || []).slice(0, 30).map((entry) => `${entry.dir ? '📁' : '📄'} ${entry.name}${entry.dir ? '' : ` · ${formatBytes(entry.size || 0)}`}`).join('\n') || 'المجلد فارغ.'
+    if (op.op === 'file.read') return `محتوى الملف (${result.path}):\n${String(result.content || '').slice(0, 1600)}`
+    if (op.op === 'file.write') return `تم حفظ ${result.path}${result.size != null ? ` · ${formatBytes(result.size)}` : ''}.`
+    if (op.op === 'file.mkdir') return `تم إنشاء المجلد ${result.path}.`
+    if (op.op === 'window.list') return `النوافذ المفتوحة: ${(result.windows || []).map((w) => w.title).filter(Boolean).slice(0, 15).join('، ') || 'لا توجد نوافذ ظاهرة.'}`
+    if (op.op === 'proc.list') return `العمليات: ${(result.processes || []).slice(0, 12).map((p) => p.name).join('، ') || 'لا توجد بيانات.'}`
+    if (op.op === 'screen.info') return result.screen ? `دقة الشاشة ${result.screen.width}×${result.screen.height}.` : 'تم فحص الشاشة.'
+    if (op.op === 'clip.get') return `محتوى الحافظة:\n${String(result.text || '').slice(0, 1000)}`
+    if (op.op === 'shot.capture') return result.dataUrl ? (conversationOnly ? 'التُقطت لقطة الشاشة محليًا وستظهر في المحادثة.' : 'التُقطت الشاشة؛ افتح تبويب «الشاشة» لمعاينتها.') : 'اكتمل طلب لقطة الشاشة.'
+    return result.note || 'تمت الخطوة.'
+  }
+
+  const executePlan = async () => {
+    if (!plan) return
+    if (!online) { pushToast('اربط الكمبيوتر أولاً ثم نفّذ الخطة', 'warn'); return }
+    setRunning(true)
+    abortRef.current = false
+    if (planCapture || conversationOnly) setShot('')
+    recordActivity({ title: 'بدء خطة تحكم بالكمبيوتر', area: 'الكمبيوتر', status: 'info', detail: `${plan.ops.length} خطوة بعد الموافقة` })
+    const results = []
+    let failed = false
+    for (let index = 0; index < plan.ops.length; index += 1) {
+      const op = plan.ops[index]
+      if (abortRef.current) break
+      // لا توجد إعدادات لتجاوز الموافقة: كل عملية تحتاج موافقة مستقلة.
+      // eslint-disable-next-line no-await-in-loop
+      const approved = await new Promise((resolve) => {
+        approvalResolverRef.current = resolve
+        setApprovalRequest({ op, index, total: plan.ops.length })
+      })
+      if (!approved) break
+      // eslint-disable-next-line no-await-in-loop
+      const res = await executeOperation(op)
+      if (!res) { failed = true; results.push(`${describeOperation(op)}: لم تكتمل؛ أوقفت بقية الخطة.`); break }
+      results.push(`${describeOperation(op)}: ${describeResult(op, res)}`)
+      if (res.__failed) { failed = true; break }
+      if (op.wait) {
+        // eslint-disable-next-line no-await-in-loop
+        await new Promise((r) => setTimeout(r, Math.min(5000, Number(op.wait) || 0)))
+      }
+      if ((conversationOnly || planCapture) && info?.caps?.screenshot) {
+        if (op.op === 'shot.capture' && res.dataUrl) {
+          results[results.length - 1] += conversationOnly ? ' لقطة التحقق محلية وتظهر في المحادثة.' : ' معاينة الشاشة محدثة في تبويب «الشاشة».'
+        } else if (op.op === 'shot.capture') {
+          const reason = res?.note || 'لم يُرجع الجسر صورة قابلة للعرض'
+          results[results.length - 1] += ` تعذّرت لقطة التحقق: ${reason}. أوقفت بقية الخطة.`
+          note('لقطة تحقق بعد الخطوة', false, reason.slice(0, 60))
+          failed = true
+          break
+        } else {
+          try {
+            // لقطة محلية من الجسر بعد الخطوة؛ لا تُرسل إلى خدمة سحابية.
+            // eslint-disable-next-line no-await-in-loop
+            const capture = await pcDo({ op: 'shot.capture' })
+            if (capture?.dataUrl) {
+              setShot(capture.dataUrl)
+              results[results.length - 1] += conversationOnly ? ' التُقطت لقطة تحقق محلية وتظهر في المحادثة.' : ' التُقطت معاينة محلية للتحقق؛ افتح تبويب «الشاشة».'
+              note('لقطة تحقق بعد الخطوة', true, 'معاينة محلية متاحة في تبويب الشاشة')
+            } else {
+              const reason = capture?.note || 'لم يُرجع الجسر صورة قابلة للعرض'
+              results[results.length - 1] += ` تعذّرت المعاينة: ${reason}. أوقفت بقية الخطة.`
+              note('لقطة تحقق بعد الخطوة', false, reason.slice(0, 60))
+              failed = true
+              break
+            }
+          } catch (err) {
+            const reason = err?.message || 'تعذّر التقاط الشاشة'
+            results[results.length - 1] += ` تعذّرت المعاينة: ${reason}. أوقفت بقية الخطة.`
+            note('لقطة تحقق بعد الخطوة', false, reason.slice(0, 60))
+            failed = true
+            break
+          }
+        }
+      } else if (conversationOnly) {
+        results[results.length - 1] += ' تعذّر التحقق بلقطة محلية: الجسر لا يعلن دعم التقاط الشاشة. أوقفت بقية الخطة.'
+        failed = true
+        break
+      }
+      // eslint-disable-next-line no-await-in-loop
+      await new Promise((r) => setTimeout(r, 220))
+    }
+    setRunning(false)
+    setApprovalRequest(null)
+    setPlan(null)
+    const status = abortRef.current ? 'أوقفت تنفيذ الخطة بناءً على طلبك.' : failed ? 'توقفت الخطة عند أول خطوة لم تكتمل؛ لم تُنفّذ الخطوات المتبقية.' : `اكتمل تنفيذ ${results.length} خطوة.`
+    recordActivity({ title: abortRef.current ? 'إيقاف خطة الكمبيوتر' : failed ? 'توقفت خطة الكمبيوتر بسبب خطأ' : 'اكتمال خطة الكمبيوتر', area: 'الكمبيوتر', status: abortRef.current ? 'info' : failed ? 'error' : 'success', detail: `${results.length} خطوة مكتملة` })
+    setMessages((prev) => [...prev, { id: `m_${Date.now()}_a`, role: 'assistant', text: [status, ...results].join('\n\n') }])
+    pushToast(abortRef.current ? 'أُوقفت المهمة' : failed ? 'توقفت الخطة بسبب تعذّر خطوة' : 'اكتملت الخطة', abortRef.current || failed ? 'warn' : 'ok')
+  }
+
+  useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [messages, plan, planBusy, running])
+
+  return (
+    <section className="relative mb-5 flex min-h-[min(78svh,900px)] flex-col overflow-hidden rounded-[26px] border border-white/[0.08] bg-[#0b111b] text-slate-100 shadow-[0_24px_70px_rgba(0,0,0,0.3)] sm:rounded-[30px]">
+      <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+        <div className="absolute -right-24 -top-36 h-80 w-80 rounded-full bg-indigo-500/[0.10] blur-3xl" />
+        <div className="absolute -bottom-40 left-1/3 h-72 w-72 rounded-full bg-cyan-500/[0.06] blur-3xl" />
+      </div>
+      <div className="relative z-10 flex items-center gap-3 border-b border-white/[0.07] bg-[#0b111b]/80 px-4 py-4 backdrop-blur-xl sm:px-6">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-indigo-300/15 bg-indigo-400/10 text-indigo-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+          <Icon name="Monitor" size={19} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[14px] font-semibold tracking-tight text-white">مساعد الكمبيوتر</p>
+          <p className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-400">
+            <span className={`h-1.5 w-1.5 rounded-full ${online ? 'bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.7)]' : 'bg-slate-500'}`} />
+            {online ? 'جاهز للاتصال بجهازك' : 'اربط الكمبيوتر لبدء التحكم'}
+          </p>
+        </div>
+        <button type="button" onClick={() => onConnect?.()} className={`inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-xl border px-3.5 text-[11.5px] font-semibold transition ${online ? 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/[0.08]' : 'border-indigo-300/25 bg-indigo-500/15 text-indigo-100 hover:bg-indigo-500/25'}`}>
+          <Icon name="Link2" size={15} /> {online ? 'إعداد الاتصال' : 'ربط الكمبيوتر'}
+        </button>
+      </div>
+
+      {conversationOnly && info?.caps?.accessibility && (
+        <label className="relative z-10 flex cursor-pointer items-start gap-2 border-b border-white/[0.06] bg-white/[0.015] px-4 py-2 text-[10px] leading-5 text-slate-500 sm:px-6">
+          <input type="checkbox" checked={allowAccessibilityRead} onChange={(event) => setAllowAccessibilityRead(event.target.checked)} disabled={planBusy || running || !!plan} className="mt-1 shrink-0 accent-indigo-400" />
+          <span>اسمح لهذه الخطة بقراءة أسماء النوافذ وعناصر التحكم فقط قبل التخطيط. لا تُقرأ قيم الحقول أو كلمات المرور؛ وقد تُرسل الأسماء إلى مزوّد النموذج السحابي. لقطات التحقق بعد موافقتك على كل خطوة تبقى محلية ولا تُرسل.</span>
+        </label>
+      )}
+
+      {!conversationOnly && <div role="tablist" aria-label="أدوات التحكم بالكمبيوتر" className="relative z-10 flex shrink-0 gap-1 overflow-x-auto border-b border-white/[0.06] px-2 py-2 scroll-thin sm:px-4">
+        {visibleTabs.map((item) => (
+          <button
+            key={item.id}
+            id={`deck-tab-${item.id}`}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.id}
+            aria-controls={`deck-panel-${item.id}`}
+            tabIndex={tab === item.id ? 0 : -1}
+            onKeyDown={(event) => {
+              const index = visibleTabs.findIndex((candidate) => candidate.id === item.id)
+              const rtl = getComputedStyle(event.currentTarget.parentElement).direction === 'rtl'
+              const forwardKey = rtl ? 'ArrowLeft' : 'ArrowRight'
+              let nextIndex = null
+              if (event.key === forwardKey) nextIndex = (index + 1) % visibleTabs.length
+              else if (event.key === (rtl ? 'ArrowRight' : 'ArrowLeft')) nextIndex = (index - 1 + visibleTabs.length) % visibleTabs.length
+              else if (event.key === 'Home') nextIndex = 0
+              else if (event.key === 'End') nextIndex = visibleTabs.length - 1
+              if (nextIndex !== null && visibleTabs[nextIndex]) {
+                event.preventDefault()
+                const nextTab = visibleTabs[nextIndex]
+                setTab(nextTab.id)
+                document.getElementById(`deck-tab-${nextTab.id}`)?.focus()
+              }
+            }}
+            onClick={() => setTab(item.id)}
+            className={`inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-xl border px-3 text-[10.5px] font-semibold transition ${tab === item.id ? 'border-indigo-300/25 bg-indigo-400/10 text-indigo-100' : 'border-transparent text-slate-400 hover:border-white/[0.07] hover:bg-white/[0.035] hover:text-slate-200'}`}
+          >
+            <Icon name={item.icon} size={12} /> {item.label}
+          </button>
+        ))}
+      </div>}
+
+      <div className={`relative z-10 flex flex-1 min-h-0 flex-col ${tab === 'tasks' ? '' : 'overflow-y-auto p-3 sm:p-4'}`}>
+        {tab === 'mouse' && (
+          <div id="deck-panel-mouse" role="tabpanel" tabIndex={0} aria-labelledby="deck-tab-mouse" aria-label="الفأرة" className="grid sm:grid-cols-2 gap-3">
+            <div className="space-y-2">
+              <p className="section-label">الإحداثيات</p>
+              <div className="flex gap-1.5">
+                <input value={px} onChange={(e) => setPx(e.target.value)} dir="ltr" className="field rounded-lg px-2 py-1.5 text-[11px] w-full text-center ltr" placeholder="X" />
+                <input value={py} onChange={(e) => setPy(e.target.value)} dir="ltr" className="field rounded-lg px-2 py-1.5 text-[11px] w-full text-center ltr" placeholder="Y" />
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button onClick={doMove} disabled={!!busy} className="btn-ghost text-[10.5px] py-1.5 rounded-lg">تحريك المؤشر</button>
+                <button onClick={() => doClick('left')} disabled={!!busy} className="btn-primary text-white text-[10.5px] py-1.5 rounded-lg font-semibold">نقر يسار</button>
+                <button onClick={() => doClick('right')} disabled={!!busy} className="btn-ghost text-[10.5px] py-1.5 rounded-lg">نقر يمين</button>
+                <button onClick={() => doClick('left', 2)} disabled={!!busy} className="btn-ghost text-[10.5px] py-1.5 rounded-lg">نقر مزدوج</button>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button onClick={() => doScroll(1)} disabled={!!busy} className="flex-1 btn-ghost text-[10.5px] py-1.5 rounded-lg flex items-center justify-center gap-1"><Icon name="ArrowLeft" size={11} className="rotate-90" /> أعلى</button>
+                <input value={scroll} onChange={(e) => setScroll(e.target.value)} dir="ltr" className="field rounded-lg px-1 py-1.5 text-[11px] w-12 text-center ltr" />
+                <button onClick={() => doScroll(-1)} disabled={!!busy} className="flex-1 btn-ghost text-[10.5px] py-1.5 rounded-lg flex items-center justify-center gap-1"><Icon name="ArrowRight" size={11} className="rotate-90" /> أسفل</button>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <p className="section-label">سحب وإفلات</p>
+              <div className="grid grid-cols-2 gap-1.5">
+                {['x1', 'y1', 'x2', 'y2'].map((k) => (
+                  <input key={k} value={drag[k]} onChange={(e) => setDrag((d) => ({ ...d, [k]: e.target.value }))} dir="ltr" className="field rounded-lg px-2 py-1.5 text-[11px] text-center ltr" placeholder={k.toUpperCase()} />
+                ))}
+              </div>
+              <button onClick={doDrag} disabled={!!busy} className="w-full btn-ghost text-[10.5px] py-1.5 rounded-lg">تنفيذ السحب</button>
+              <button onClick={doScreen} disabled={!!busy} className="w-full btn-ghost text-[10.5px] py-1.5 rounded-lg flex items-center justify-center gap-1">
+                <Icon name="Radar" size={11} /> أبعاد الشاشة وموضع المؤشر
+              </button>
+              {screen && (
+                <p className="text-[10px] text-slate-400 text-center" dir="ltr">
+                  {screen.width}×{screen.height} · cursor {screen.cursor?.x},{screen.cursor?.y}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+
+        {tab === 'keys' && (
+          <div id="deck-panel-keys" role="tabpanel" tabIndex={0} aria-labelledby="deck-tab-keys" aria-label="الكتابة والاختصارات" className="space-y-2.5">
+            <p className="section-label">اكتب في النافذة النشطة على جهازك</p>
+            <textarea
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              rows={3}
+              placeholder="النص المراد كتابته — يدعم العربية بكل دقة"
+              className="field rounded-xl w-full px-2.5 py-2 text-[11.5px] text-slate-100 outline-none resize-y scroll-thin"
+            />
+            <div className="flex gap-1.5">
+              <button onClick={doType} disabled={!!busy} className="flex-1 btn-primary text-white text-[11px] py-2 rounded-lg font-semibold flex items-center justify-center gap-1.5">
+                {busy === 'type' ? <Icon name="Loader2" size={12} className="animate-spin" /> : <Icon name="Type" size={12} />} اكتب الآن
+              </button>
+              <button onClick={() => { setText(''); }} className="px-3 btn-ghost text-[10.5px] rounded-lg">تفريغ</button>
+            </div>
+            <p className="section-label pt-1">اختصارات</p>
+            <div className="flex flex-wrap gap-1.5">
+              {COMBOS.map((c) => (
+                <button key={c.keys} onClick={() => doCombo(c.keys)} disabled={!!busy} className="chip hover:chip-accent" title={c.keys}>
+                  {c.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {tab === 'windows' && (
+          <div id="deck-panel-windows" role="tabpanel" tabIndex={0} aria-labelledby="deck-tab-windows" aria-label="النوافذ والتطبيقات" className="space-y-2">
+            <div className="flex gap-1.5">
+              <button onClick={loadWindows} disabled={!!busy} className="btn-ghost text-[10.5px] px-2.5 py-1.5 rounded-lg flex items-center gap-1">
+                <Icon name="RefreshCw" size={11} className={busy === 'window.list' ? 'animate-spin' : ''} /> تحديث القائمة
+              </button>
+              <button
+                onClick={() => { const name = window.prompt('اسم البرنامج للتشغيل (مثال: notepad أو chrome)', 'notepad'); if (name) run(`launch ${name}`, { op: 'app.launch', name }) }}
+                className="btn-primary text-white text-[10.5px] px-2.5 py-1.5 rounded-lg font-semibold flex items-center gap-1"
+              >
+                <Icon name="Rocket" size={11} /> تشغيل تطبيق
+              </button>
+            </div>
+            {windows.length === 0 && <p className="text-[10.5px] text-slate-500 text-center py-4">لا نوافذ — اضغط تحديث القائمة</p>}
+            <div className="rounded-xl border border-white/[0.06] divide-y divide-white/[0.04] max-h-[230px] overflow-y-auto scroll-thin">
+              {windows.map((w) => (
+                <div key={`${w.pid}_${w.title}`} className="flex items-center gap-2 px-2.5 py-1.5">
+                  <Icon name="Layout" size={11} className="text-indigo-300 shrink-0" />
+                  <span className="flex-1 min-w-0 truncate text-[10.5px] text-slate-200">{w.title}</span>
+                  <button onClick={() => run(`focus ${w.title}`, { op: 'window.focus', title: w.title })} className="text-[9.5px] px-1.5 py-0.5 rounded bg-white/[0.06] text-slate-300 hover:bg-white/[0.12]">تركيز</button>
+                  <button onClick={() => run(`close ${w.title}`, { op: 'window.close', title: w.title })} className="text-[9.5px] px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 hover:bg-rose-500/25">إغلاق</button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {tab === 'system' && (
+          <div id="deck-panel-system" role="tabpanel" tabIndex={0} aria-labelledby="deck-tab-system" aria-label="إعدادات النظام" className="grid sm:grid-cols-2 gap-3">
+            <div className="space-y-2">
+              <p className="section-label">الصوت</p>
+              <div className="flex items-center gap-2">
+                <Icon name="Volume2" size={12} className="text-slate-400" />
+                <input type="range" min="0" max="100" value={volume} onChange={(e) => setVolume(e.target.value)} className="flex-1 accent-indigo-400" />
+                <span className="text-[10px] text-slate-400 w-8 text-center">{volume}</span>
+              </div>
+              <button onClick={() => run(`volume ${volume}`, { op: 'sys.volume', level: Number(volume) })} disabled={!!busy} className="w-full btn-ghost text-[10.5px] py-1.5 rounded-lg">تطبيق مستوى الصوت</button>
+
+              <p className="section-label pt-1">الحافظة</p>
+              <textarea value={clip} onChange={(e) => setClip(e.target.value)} rows={2} placeholder="نص الحافظة" className="field rounded-lg w-full px-2 py-1.5 text-[11px] outline-none resize-y scroll-thin" />
+              <div className="grid grid-cols-2 gap-1.5">
+                <button onClick={getClip} disabled={!!busy} className="btn-ghost text-[10.5px] py-1.5 rounded-lg flex items-center justify-center gap-1"><Icon name="Download" size={10} /> اقرأ</button>
+                <button onClick={setClipboard} disabled={!!busy} className="btn-ghost text-[10.5px] py-1.5 rounded-lg flex items-center justify-center gap-1"><Icon name="UploadCloud" size={10} /> انسخ</button>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <p className="section-label">أوامر الطاقة</p>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button onClick={() => doPower('lock', 'قفل الشاشة')} disabled={!!busy} className="btn-ghost text-[10.5px] py-1.5 rounded-lg flex items-center justify-center gap-1"><Icon name="Lock" size={10} /> قفل</button>
+                <button onClick={() => doPower('sleep', 'سكون')} disabled={!!busy} className="btn-ghost text-[10.5px] py-1.5 rounded-lg flex items-center justify-center gap-1"><Icon name="Moon" size={10} /> سكون</button>
+                <button onClick={() => doPower('restart', 'إعادة تشغيل')} disabled={!!busy} className="btn-ghost text-[10.5px] py-1.5 rounded-lg text-amber-300 flex items-center justify-center gap-1"><Icon name="RefreshCw" size={10} /> إعادة</button>
+                <button onClick={() => doPower('shutdown', 'إيقاف')} disabled={!!busy} className="btn-ghost text-[10.5px] py-1.5 rounded-lg text-rose-300 flex items-center justify-center gap-1"><Icon name="Power" size={10} /> إيقاف</button>
+              </div>
+              <p className="section-label pt-1">العمليات</p>
+              <button onClick={loadProcs} disabled={!!busy} className="w-full btn-ghost text-[10.5px] py-1.5 rounded-lg flex items-center justify-center gap-1">
+                <Icon name="RefreshCw" size={10} className={busy === 'proc.list' ? 'animate-spin' : ''} /> عرض أكثر العمليات استهلاكاً
+              </button>
+              {procs.length > 0 && (
+                <div className="rounded-lg border border-white/[0.06] divide-y divide-white/[0.04] max-h-[150px] overflow-y-auto scroll-thin">
+                  {procs.slice(0, 14).map((p) => (
+                    <div key={p.pid} className="flex items-center gap-1.5 px-2 py-1">
+                      <span dir="ltr" className="ltr flex-1 truncate text-[10px] text-slate-300 text-left">{p.name}</span>
+                      <span className="text-[9px] text-slate-600">{formatBytes(p.memory)}</span>
+                      <button onClick={() => run(`kill ${p.pid}`, { op: 'proc.kill', pid: p.pid })} className="text-[9px] px-1 rounded bg-rose-500/15 text-rose-300">إنهاء</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {tab === 'screen' && (
+          <div id="deck-panel-screen" role="tabpanel" tabIndex={0} aria-labelledby="deck-tab-screen" aria-label="الشاشة" className="space-y-2">
+            <div className="flex gap-1.5">
+              <button onClick={doShot} disabled={!!busy} className="flex-1 btn-primary text-white text-[11px] py-2 rounded-lg font-semibold flex items-center justify-center gap-1.5">
+                {busy === 'shot.capture' ? <Icon name="Loader2" size={12} className="animate-spin" /> : <Icon name="Camera" size={12} />} التقط الشاشة
+              </button>
+              {shot && <button onClick={() => setShot('')} className="px-3 btn-ghost text-[10.5px] rounded-lg">مسح</button>}
+            </div>
+            {shot ? (
+              <div className="rounded-xl border border-white/[0.08] overflow-hidden bg-black/40">
+                <img src={shot} alt="لقطة الشاشة" className="w-full h-auto block" />
+              </div>
+            ) : (
+              <p className="text-[10.5px] text-slate-500 text-center py-6 leading-relaxed">
+                لقطة الشاشة تُرسل من جهازك مباشرة إلى هذه اللوحة.<br />
+                مدعومة على Windows — على الأنظمة الأخرى استخدم أدوات النظام.
+              </p>
+            )}
+          </div>
+        )}
+
+        {tab === 'tasks' && (
+          <div id="deck-panel-tasks" role={conversationOnly ? undefined : 'tabpanel'} tabIndex={conversationOnly ? undefined : 0} aria-labelledby={conversationOnly ? undefined : 'deck-tab-tasks'} aria-label="محادثة مساعد الكمبيوتر" className="relative z-10 flex min-h-0 flex-1 flex-col">
+            <div dir="rtl" className="flex min-h-[min(50vh,620px)] flex-1 flex-col overflow-y-auto px-4 py-6 scroll-thin sm:px-8 sm:py-8" aria-live="polite" aria-relevant="additions text">
+              <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6">
+                {messages.length === 1 && messages[0].id === 'welcome' ? (
+                  <div className="flex flex-1 flex-col items-center justify-center px-3 py-12 text-center sm:py-16">
+                    <span className="mb-6 flex h-[68px] w-[68px] items-center justify-center rounded-[24px] border border-indigo-300/15 bg-gradient-to-br from-indigo-400/15 to-cyan-300/[0.06] text-indigo-200 shadow-[0_12px_50px_rgba(99,102,241,0.12)]">
+                      <Icon name="Sparkles" size={27} />
+                    </span>
+                    <p className="mb-3 text-[10px] font-semibold uppercase tracking-[0.22em] text-indigo-200/70">مساعدك الشخصي للكمبيوتر</p>
+                    <h2 className="text-balance text-[25px] font-semibold tracking-tight text-white sm:text-[32px]">ماذا تريد أن تنجز؟</h2>
+                    <p className="mt-4 max-w-xl text-[13px] leading-7 text-slate-400 sm:text-[14px]">
+                      اكتب طلبك بطريقتك. سأفهم هدفك وأحدد الخطوات المناسبة، ثم أعرضها عليك للمراجعة قبل أن أبدأ.
+                    </p>
+                    <div className="mt-7 inline-flex items-center gap-2 rounded-full border border-white/[0.07] bg-white/[0.025] px-3.5 py-2 text-[10.5px] text-slate-400">
+                      <Icon name="ShieldCheck" size={14} className="text-emerald-300" /> أنت تتحكم دائماً في الموافقة على التنفيذ
+                    </div>
+                  </div>
+                ) : (
+                  messages.filter((message) => message.id !== 'welcome').map((message) => (
+                    <div key={message.id} className={`flex items-start gap-3 ${message.role === 'user' ? 'justify-start' : 'justify-end'}`}>
+                      {message.role !== 'user' && (
+                        <span className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-indigo-300/10 bg-indigo-400/10 text-indigo-200">
+                          <Icon name="Sparkles" size={15} />
+                        </span>
+                      )}
+                      <div className={`max-w-[88%] rounded-2xl px-4 py-3 sm:max-w-[78%] ${message.role === 'user' ? 'rounded-tr-md bg-indigo-500 text-white shadow-[0_8px_24px_rgba(79,70,229,0.18)]' : 'rounded-tl-md border border-white/[0.07] bg-white/[0.035] text-slate-200'}`}>
+                        <p dir="auto" className="whitespace-pre-wrap break-words text-[13.5px] leading-7 sm:text-[14px]">{message.text}</p>
+                        {message.retryText && (
+                          <button type="button" disabled={planBusy || running || !!plan} onClick={() => makePlan(message.retryText, true)} className="mt-3 inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.04] px-2.5 text-[10.5px] font-semibold text-slate-300 transition hover:bg-white/[0.08] disabled:opacity-50">
+                            <Icon name="RefreshCw" size={12} /> إعادة المحاولة
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+                {conversationOnly && shot && (
+                  <div className="mx-auto w-full max-w-3xl overflow-hidden rounded-2xl border border-emerald-300/15 bg-emerald-300/[0.025]">
+                    <p className="border-b border-white/[0.06] px-3 py-2 text-[10px] text-emerald-100/80">آخر لقطة تحقق محلية — لم تُرسل إلى النموذج</p>
+                    <img src={shot} alt="لقطة تحقق محلية بعد آخر خطوة" className="block max-h-[300px] w-full bg-black/40 object-contain" />
+                  </div>
+                )}
+                {planBusy && (
+                  <div className="flex items-start justify-end gap-3">
+                    <span className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-indigo-300/10 bg-indigo-400/10 text-indigo-200"><Icon name="Sparkles" size={15} /></span>
+                    <div className="flex items-center gap-2 rounded-2xl rounded-tl-md border border-white/[0.07] bg-white/[0.035] px-4 py-3 text-[12px] text-slate-400">
+                      <Icon name="Loader2" size={15} className="animate-spin text-indigo-300" /> أفهم طلبك وأجهز خطة مناسبة…
+                    </div>
+                  </div>
+                )}
+                <div ref={chatEndRef} />
+              </div>
+            </div>
+
+            {plan && (
+              <div className="mx-4 mb-3 overflow-hidden rounded-2xl border border-indigo-300/15 bg-[#111a28] shadow-[0_14px_40px_rgba(0,0,0,0.18)] sm:mx-auto sm:w-full sm:max-w-3xl">
+                <div className="flex items-start gap-3 border-b border-white/[0.07] bg-white/[0.025] px-4 py-4 sm:px-5">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-indigo-300/10 bg-indigo-400/10 text-indigo-200"><Icon name="ClipboardList" size={19} /></span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13px] font-semibold text-white">خطة التنفيذ</p>
+                  <p className="mt-1 text-[11px] leading-relaxed text-slate-400">{plan.title} · {plan.ops.length} خطوات للمراجعة. ستُطلب موافقتك منفصلة قبل كل خطوة.</p>
+                  </div>
+                  <span className="hidden rounded-full border border-amber-300/15 bg-amber-300/[0.06] px-2.5 py-1 text-[10px] font-semibold text-amber-200 sm:inline-flex">بانتظارك</span>
+                </div>
+                <ol className="max-h-[300px] space-y-2 overflow-y-auto p-3 scroll-thin sm:p-4">
+                  {plan.ops.map((op, i) => (
+                    <li key={i} className="flex items-start gap-3 rounded-xl border border-white/[0.06] bg-white/[0.025] p-3 sm:p-3.5">
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-indigo-300/10 bg-indigo-400/[0.08] text-[11px] font-bold text-indigo-200">{i + 1}</span>
+                      <div className="min-w-0 flex-1 pt-0.5">
+                        <p className="text-[12px] font-medium leading-relaxed text-slate-200">{describeOperation(op)}</p>
+                        {describeOperationDetails(op, info?.cwd) && <pre dir="auto" className="mt-2 whitespace-pre-wrap break-words rounded-lg border border-white/[0.06] bg-black/20 p-3 text-[10.5px] leading-6 text-slate-400">{describeOperationDetails(op, info?.cwd)}</pre>}
+                        {op.wait > 0 && <p className="mt-2 text-[10px] text-slate-500">انتظار بعد الخطوة: {op.wait} مللي ثانية</p>}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+                {!conversationOnly && info?.caps?.screenshot && (
+                  <label className="mx-3 mb-3 flex cursor-pointer items-start gap-2 rounded-xl border border-white/[0.06] bg-white/[0.025] p-3 text-[10.5px] leading-relaxed text-slate-300 sm:mx-4">
+                    <input type="checkbox" checked={planCapture} onChange={(event) => setPlanCapture(event.target.checked)} disabled={running} className="mt-0.5 accent-indigo-400" />
+                    <span>التقط معاينة شاشة محلية بعد كل خطوة مكتملة للتحقق البصري. تُعرض آخر لقطة في تبويب «الشاشة» ولا تُرسل إلى السحابة.</span>
+                  </label>
+                )}
+                {!conversationOnly && !info?.caps?.screenshot && (
+                  <p className="mx-3 mb-3 rounded-xl border border-white/[0.06] bg-white/[0.025] p-3 text-[10px] leading-relaxed text-slate-500 sm:mx-4">
+                    المعاينة بعد الخطوات غير متاحة: الجسر المتصل لا يعلن دعم التقاط الشاشة.
+                  </p>
+                )}
+                <div className="border-t border-white/[0.07] p-3 sm:p-4">
+                  {approvalRequest ? (
+                    <div role="group" aria-labelledby="pc-step-approval-title" aria-live="assertive" className="rounded-xl border border-amber-300/20 bg-amber-300/[0.05] p-4">
+                      <div className="flex items-start gap-3">
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-300/15 bg-amber-300/[0.08] text-amber-200"><Icon name="ShieldAlert" size={17} /></span>
+                        <div className="min-w-0 flex-1">
+                          <p id="pc-step-approval-title" className="text-[12px] font-semibold text-amber-100">موافقتك مطلوبة قبل هذه الخطوة</p>
+                          <p className="mt-1 text-[10px] text-amber-100/65">الخطوة {approvalRequest.index + 1} من {approvalRequest.total}. لن يُنفّذ الإجراء حتى تضغط موافقة. بعد التنفيذ ستُلتقط لقطة تحقق محلية لا تُرسل إلى النموذج.</p>
+                          <p className="mt-3 text-[12px] leading-relaxed text-slate-100">{describeOperation(approvalRequest.op)}</p>
+                          {describeOperationDetails(approvalRequest.op, info?.cwd) && <pre dir="auto" className="mt-2 max-h-36 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-white/[0.07] bg-black/20 p-3 text-[10px] leading-5 text-slate-400">{describeOperationDetails(approvalRequest.op, info?.cwd)}</pre>}
+                        </div>
+                      </div>
+                      <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                        <button type="button" onClick={() => answerStepApproval(false)} className="min-h-[42px] rounded-xl border border-white/[0.1] px-4 text-[11px] font-semibold text-slate-300 hover:bg-white/[0.05]">رفض وإيقاف بقية الخطة</button>
+                        <button type="button" onClick={() => answerStepApproval(true)} className="flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 text-[11px] font-semibold text-white hover:bg-emerald-400"><Icon name="Check" size={14} /> موافقة على هذه الخطوة</button>
+                      </div>
+                    </div>
+                  ) : running ? (
+                    <>
+                      <button type="button" onClick={() => { abortRef.current = true }} className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-rose-400/20 bg-rose-400/[0.08] text-[12px] font-semibold text-rose-200">
+                        <Icon name="Square" size={14} /> إيقاف قبل الخطوة التالية
+                      </button>
+                      <p className="mt-2 text-center text-[9.5px] leading-relaxed text-amber-200/75">قد تكتمل العملية الجارية أولاً. الإيقاف لا يعكس آثار الأوامر السابقة ولا يضمن التراجع عن shell أو تغييرات الملفات.</p>
+                    </>
+                  ) : (
+                    <div className="flex flex-col-reverse gap-2 sm:flex-row">
+                      <button type="button" onClick={() => setPlan(null)} className="min-h-[44px] rounded-xl border border-white/[0.09] px-5 text-[11px] font-semibold text-slate-300 transition hover:bg-white/[0.05]">إلغاء الخطة</button>
+                      {online ? (
+                          <button type="button" onClick={executePlan} className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-indigo-500 px-5 text-[12px] font-semibold text-white transition hover:bg-indigo-400">
+                          <Icon name="Play" size={14} /> عرض أول خطوة للموافقة
+                        </button>
+                      ) : (
+                        <button type="button" onClick={() => onConnect?.()} className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-indigo-500 px-5 text-[12px] font-semibold text-white transition hover:bg-indigo-400">
+                          <Icon name="Link2" size={14} /> ربط الكمبيوتر للمتابعة
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="border-t border-white/[0.07] bg-[#0b111b]/90 px-4 pb-4 pt-3 backdrop-blur-xl sm:px-8 sm:pb-5">
+              <div className="mx-auto max-w-3xl">
+                <div className="rounded-2xl border border-white/[0.11] bg-[#121b29]/90 p-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.18)] transition focus-within:border-indigo-300/35 focus-within:shadow-[0_0_0_3px_rgba(129,140,248,0.08)]">
+                  <label htmlFor="pc-assistant-prompt" className="sr-only">اكتب رسالة لمساعد الكمبيوتر</label>
+                  <textarea
+                    id="pc-assistant-prompt"
+                    value={taskText}
+                    onChange={(e) => setTaskText(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); makePlan() } }}
+                    rows={2}
+                    disabled={planBusy || running || !!plan}
+                    placeholder={plan ? 'راجع الخطة أعلاه ثم وافق أو ألغِها…' : 'اكتب ما تريد فعله على الكمبيوتر…'}
+                    aria-label="اكتب طلبك للتحكم بالكمبيوتر"
+                    className="min-h-[66px] w-full resize-none border-0 bg-transparent px-2.5 py-2 text-[14px] leading-7 text-slate-100 outline-none placeholder:text-slate-500 focus:ring-0 disabled:opacity-60"
+                  />
+                  <div className="flex items-center justify-between gap-3 border-t border-white/[0.06] px-1 pt-2">
+                    <div className="flex min-w-0 flex-col gap-1.5">
+                      <p className="flex items-center gap-1.5 text-[10px] leading-relaxed text-slate-500"><Icon name="ShieldCheck" size={13} className="shrink-0 text-emerald-300/80" /> موافقتك مطلوبة منفصلة قبل كل خطوة ولا يمكن تعطيلها</p>
+                    </div>
+                    <button type="button" onClick={() => makePlan()} disabled={planBusy || running || !!plan || !taskText.trim()} aria-label="إرسال الرسالة" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-500 text-white shadow-[0_5px_16px_rgba(99,102,241,0.25)] transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:bg-white/[0.07] disabled:text-slate-600 disabled:shadow-none">
+                      {planBusy ? <Icon name="Loader2" size={16} className="animate-spin" /> : <Icon name="ArrowUpRight" size={17} />}
+                    </button>
+                  </div>
+                </div>
+                <p className="mt-2.5 text-center text-[10px] text-slate-500">Enter للإرسال <span className="mx-1 text-slate-700">·</span> Shift+Enter لسطر جديد</p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {!conversationOnly && log.length > 0 && (
+          <div className="border-t border-slate-200 px-4 py-4 sm:px-6">
+            <div className="flex items-center gap-1.5 mb-1">
+              <span className="flex-1 text-[11px] font-semibold text-slate-600">سجل العمليات</span>
+              <button onClick={() => setLog([])} className="text-[10px] text-slate-500 hover:text-slate-700">تفريغ</button>
+            </div>
+            <div className="space-y-1 max-h-[150px] overflow-y-auto scroll-thin">
+              {log.map((item) => <LogRow key={item.id} item={item} />)}
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
+  )
+}

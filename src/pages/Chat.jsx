@@ -1,0 +1,1164 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import Icon from '../components/Icon'
+import Markdown from '../components/Markdown'
+import ThinkingPanel from '../components/ThinkingPanel'
+import { useApp } from '../hooks/useAppState'
+import { findCapability, routeCapabilities, needsFreshInfo, capabilitySystem, ALL_CAPABILITIES } from '../capabilities'
+import {
+  ollamaChat, ollamaUnload, comfyGenerate, comfyPing, translateImagePrompt, cloudChat, cloudVision, cloudImage, fileToBase64, webLookup, keyedCloudChat,
+} from '../engine'
+import { storage } from '../lib/storage'
+import { useRecognition, useSpeaking } from '../hooks/useSpeech'
+import { saveGeneratedImage } from '../fileExport'
+
+function uid() {
+  try { return crypto.randomUUID() } catch { return `m_${Date.now()}_${Math.random().toString(16).slice(2)}` }
+}
+
+const SUGGESTIONS = [
+  { icon: 'CloudSun', title: 'ما الطقس اليوم؟', desc: 'بحث ويب حقيقي بمصادره', text: 'ما حالة الطقس اليوم في القدس؟ واذكر المصدر.', cap: 'web-search' },
+  { icon: 'LayoutTemplate', title: 'ابنِ لي تطبيقاً', desc: 'صفحة كاملة جاهزة للعمل', text: 'ابنِ لي تطبيق ويب كامل لإدارة المهام اليومية بواجهة عربية أنيقة.', cap: 'web-app' },
+  { icon: 'ListChecks', title: 'اختبرني', desc: 'اختبار تفاعلي بدرجة وشرح', text: 'اصنع لي اختباراً تفاعلياً من 6 أسئلة في أساسيات JavaScript.', cap: 'quiz-maker' },
+  { icon: 'Image', title: 'ولّد صورة', desc: 'من وصف نصي إلى صورة', text: 'مدينة عربية مستقبلية عند الغروب، إضاءة نيون، تفاصيل سينمائية', cap: 'image-gen' },
+]
+
+const SLASH = [
+  { cmd: '/بحث', cap: 'web-search', label: 'بحث ويب حقيقي', icon: 'Globe' },
+  { cmd: '/صورة', cap: 'image-gen', label: 'توليد صورة', icon: 'Image' },
+  { cmd: '/اختبار', cap: 'quiz-maker', label: 'اختبار تفاعلي', icon: 'ListChecks' },
+  { cmd: '/بطاقات', cap: 'flashcards', label: 'بطاقات حفظ', icon: 'Layers' },
+  { cmd: '/كود', cap: 'web-app', label: 'بناء تطبيق', icon: 'Code2' },
+  { cmd: '/تلخيص', cap: 'book-summary', label: 'تلخيص نص', icon: 'Book' },
+  { cmd: '/ترجمة', cap: 'translate', label: 'ترجمة احترافية', icon: 'Languages' },
+  { cmd: '/درس', cap: 'learn-mistakes', label: 'استخراج درس من خطأ', icon: 'Brain' },
+]
+
+const STAGE_LABEL = {
+  search: 'بحث في الويب',
+  vision: 'قراءة الصورة',
+  image: 'توليد الصورة',
+  think: 'التوليد',
+}
+
+const MAX_ATTACHMENTS = 10
+const MAX_TEXT_CHARS = 20000
+const LEGENDARY_ROUTE_ID = '__legendary_all__'
+
+const SUPER_CAPS = ALL_CAPABILITIES.filter((c) => c.super)
+
+export default function Chat({ capabilityId, setCapabilityId, onOpenCapabilities }) {
+  const {
+    settings, ollama, conversations, activeId, createConversation, updateConversation,
+    pushToast, localReady, lessons, addLesson, recordActivity,
+  } = useApp()
+
+  const conv = conversations.find((c) => c.id === activeId) || null
+  const explicitCap = findCapability(capabilityId)
+  const legendaryMode = capabilityId === LEGENDARY_ROUTE_ID
+  const toggleLegendary = () => {
+    const enabled = !legendaryMode
+    setCapabilityId(enabled ? LEGENDARY_ROUTE_ID : null)
+    pushToast(enabled ? 'الحزمة الأسطورية مفعّلة — سيختار التوجيه المحلي القدرات المناسبة من المكتبة كلها' : 'تم إيقاف الحزمة الأسطورية', enabled ? 'ok' : 'info')
+  }
+
+  const [messages, setMessages] = useState(conv?.messages || [])
+  const [draft, setDraft] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [attachments, setAttachments] = useState([])
+  const [uploading, setUploading] = useState(false)
+  const [dragging, setDragging] = useState(false)
+  const [feedbackFor, setFeedbackFor] = useState(null)
+  const [feedbackText, setFeedbackText] = useState('')
+  const [editingId, setEditingId] = useState(null)
+  const [editText, setEditText] = useState('')
+
+  const skipSync = useRef(null)
+  const scrollRef = useRef(null)
+  const messagesRef = useRef(messages)
+  const convIdRef = useRef(activeId)
+  const abortRef = useRef(null)
+  const cancelRef = useRef(false)
+  const fileRef = useRef(null)
+
+  const { speaking, say, stop: stopSpeak } = useSpeaking()
+  const recognition = useRecognition('ar-SA')
+
+  /* اكتشاف عدة قدرات أثناء الكتابة — محلي وفوري، بلا إرسال للنص إلى خدمة تصنيف خارجية. */
+  const suggestedCaps = useMemo(() => {
+    if (explicitCap || (settings.autoRoute === false && !legendaryMode)) return []
+    return routeCapabilities(draft, legendaryMode ? 5 : 3, legendaryMode)
+  }, [draft, explicitCap, legendaryMode, settings.autoRoute])
+
+  const shownCaps = explicitCap ? [explicitCap] : suggestedCaps
+  const webArmed = !!settings.webSearch && (shownCaps.some((c) => c.id === 'web-search' || c.mode === 'web') || needsFreshInfo(draft))
+  const slashMatches = useMemo(() => {
+    const d = draft.trim()
+    if (!d.startsWith('/')) return []
+    return SLASH.filter((s) => s.cmd.startsWith(d) || d === '/')
+  }, [draft])
+
+  useEffect(() => { convIdRef.current = activeId }, [activeId])
+  useEffect(() => { messagesRef.current = messages }, [messages])
+
+  useEffect(() => {
+    if (skipSync.current && skipSync.current === activeId) {
+      skipSync.current = null
+      return
+    }
+    const next = conv?.messages || []
+    messagesRef.current = next
+    setMessages(next)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeId, conv?.id])
+
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    el.scrollTop = el.scrollHeight
+  }, [messages])
+
+  useEffect(() => {
+    const handler = () => fileRef.current?.click()
+    window.addEventListener('aios:attach', handler)
+    return () => window.removeEventListener('aios:attach', handler)
+  }, [])
+
+  /* استقبال أمر جاهز من مكتبة الأوامر أو لوحة القيادة */
+  useEffect(() => {
+    const handler = (e) => {
+      const text = e.detail?.text
+      if (typeof text === 'string' && text) setDraft(text)
+      if (e.detail?.capabilityId) setCapabilityId(e.detail.capabilityId)
+    }
+    window.addEventListener('aios:prompt', handler)
+    return () => window.removeEventListener('aios:prompt', handler)
+  }, [setCapabilityId])
+
+  /* Esc يوقف التوليد */
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape' && busy) { cancelRef.current = true; try { abortRef.current?.abort() } catch { /* ignore */ } }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [busy])
+
+  const mutate = useCallback((fn) => {
+    messagesRef.current = fn(messagesRef.current)
+    setMessages(messagesRef.current)
+  }, [])
+
+  const patchAssistant = useCallback((convId, msgId, patch) => {
+    if (convIdRef.current !== convId) return
+    mutate((prev) => prev.map((m) => (m.id === msgId ? { ...m, ...patch } : m)))
+  }, [mutate])
+
+  const appendAssistant = useCallback((convId, msgId, piece) => {
+    if (convIdRef.current !== convId) return
+    mutate((prev) => prev.map((m) => (m.id === msgId ? { ...m, content: (m.content || '') + piece } : m)))
+  }, [mutate])
+
+  const appendThinking = useCallback((convId, msgId, piece) => {
+    if (convIdRef.current !== convId) return
+    mutate((prev) => prev.map((m) => (m.id === msgId ? { ...m, thinking: (m.thinking || '') + piece } : m)))
+  }, [mutate])
+
+  const setStage = useCallback((convId, msgId, label, status) => {
+    if (convIdRef.current !== convId) return
+    mutate((prev) => prev.map((m) => {
+      if (m.id !== msgId) return m
+      const stages = [...(m.stages || [])]
+      const i = stages.findIndex((s) => s.label === label)
+      if (i === -1) stages.push({ label, status })
+      else stages[i] = { label, status }
+      return { ...m, stages }
+    }))
+  }, [mutate])
+
+  const buildSystem = (cap) => {
+    let base = `أنت "AI OS" — مساعد ذكي داخل مساحة عمل عربية متكاملة. أجب بالعربية الفصحى المبسطة دائماً إلا إذا طلب المستخدم غير ذلك. نسّق ردودك بـ Markdown (عناوين، قوائم، جداول). ضع أي كود داخل كتلة مسيّجة مع اسم اللغة. كن دقيقاً وصريحاً، ولا تخترع مصادر أو أرقاماً، ونبّه عند وجود شك.`
+    const who = String(settings.userName || '').trim()
+    if (who) base += `\n\nاسم المستخدم الذي تخاطبه الآن: ${who}. خاطبه باسمه عند المناسبة ولا تسأله عن اسمه مرة أخرى.`
+    if (cap) base += `\n\n${capabilitySystem(cap)}`
+    if (settings.webSearch) base += `\n\nعندما تُرفق معلومات حديثة من الويب في الرسالة، اعتمدها أولاً واذكر مصدرها وتاريخها.`
+    const learned = (lessons || []).slice(0, 6).filter((l) => l.lesson)
+    if (learned.length) {
+      base += `\n\n[دروس مستفادة — لا تكرّر هذه الأخطاء]\n${learned.map((l, i) => `${i + 1}. ${l.lesson}`).join('\n')}`
+    }
+    return base
+  }
+
+  const handleFiles = async (files) => {
+    if (!files?.length) return
+    if (uploading) { pushToast('انتظر اكتمال معالجة المرفقات الحالية', 'warn'); return }
+    const incoming = Array.from(files)
+    const available = Math.max(0, MAX_ATTACHMENTS - attachments.length)
+    if (incoming.length > available) pushToast(`الحد الأقصى ${MAX_ATTACHMENTS} مرفقات للرسالة`, 'warn')
+    if (!available) return
+    setUploading(true)
+    try {
+      for (const file of incoming.slice(0, available)) {
+        if (file.type.startsWith('image/')) {
+          const uploadApproved = window.confirm(`لإرفاق «${file.name || 'الصورة'}» سيُرفع الملف إلى مساحة تخزين خاصة بحسابك في Supabase، وسيكون الوصول إليه محصوراً بحسابك. لن تُرسل الصورة إلى نموذج الذكاء الاصطناعي إلا بعد موافقة منفصلة عند الإرسال السحابي. هل توافق على رفعها؟`)
+          if (!uploadApproved) continue
+          const uploaded = await storage.upload(file, file.name || 'image.png')
+          setAttachments((a) => [...a, { id: uid(), kind: 'image', url: uploaded.url, bucket: uploaded.bucket, path: uploaded.path, name: file.name, size: file.size }])
+        } else if (/\.(txt|md|json|csv|js|jsx|ts|tsx|py|html|css|sql|yaml|yml|xml|log)$/i.test(file.name) || file.type.startsWith('text/')) {
+          const text = await file.text()
+          setAttachments((a) => [...a, { id: uid(), kind: 'text', name: file.name, size: file.size, text: text.slice(0, MAX_TEXT_CHARS) }])
+          if (text.length > MAX_TEXT_CHARS) pushToast(`${file.name}: اقتُصر النص المقروء على ${MAX_TEXT_CHARS.toLocaleString('ar')} حرف`, 'info')
+        } else {
+          pushToast(`نوع الملف ${file.name} غير مدعوم — الصور والملفات النصية فقط`, 'warn')
+        }
+      }
+    } catch (err) {
+      pushToast(err?.say || 'تعذّر رفع الملف', 'error')
+    } finally {
+      setUploading(false)
+      if (fileRef.current) fileRef.current.value = ''
+    }
+  }
+
+  const confirmCloudTransfer = (atts, fallback = false, imageMode = false) => {
+    const detail = atts.length
+      ? `\nالمرفقات: ${atts.map((a) => `${a.name || 'مرفق'} (${a.kind === 'image' ? 'صورة' : 'نص'}${a.size ? `، ${(a.size / (1024 * 1024)).toFixed(1)} MB` : ''})`).join('، ')}.`
+      : ''
+    const scope = fallback
+      ? 'سيُرسل طلبك وسياق المحادثة والنصوص المرفقة إلى المحرّك السحابي للاحتياط. لن تُرسل الصور في هذا الاحتياط.'
+      : imageMode
+        ? `سيُرسل وصفك والنصوص المرفقة إلى خدمة توليد الصور السحابية. الصورة المرفقة نفسها وسجل المحادثة لا يُرسلان في هذا المسار.${atts.some((a) => a.kind === 'text') ? detail : ''}`
+        : `سيُرسل طلبك${atts.some((a) => a.kind === 'text') ? ' ومحتوى الملفات النصية المرفقة' : ''}${atts.some((a) => a.kind === 'image') ? ' والصور المرفقة للتحليل' : ''} إلى المحرّك السحابي؛ وقد يُرسل سياق المحادثة النصي بحسب نوع الطلب.${detail}`
+    return window.confirm(`${scope}\n\nهل توافق على هذا الإرسال؟`)
+  }
+
+  const send = async (overrideText, capOverride, attachmentOverride) => {
+    const activeCaps = capOverride
+      ? [findCapability(typeof capOverride === 'string' ? capOverride : capOverride.id)].filter(Boolean)
+      : explicitCap
+        ? [explicitCap]
+        : (settings.autoRoute !== false || legendaryMode
+          ? routeCapabilities((overrideText ?? draft).trim(), legendaryMode ? 5 : 3, legendaryMode)
+          : [])
+    const activeCap = activeCaps[0] || null
+    const capMode = capOverride || explicitCap ? 'manual' : legendaryMode ? 'legendary' : settings.autoRoute !== false ? 'auto' : 'none'
+    const typed = (overrideText ?? draft).trim()
+    if (!typed || busy) return
+    if (settings.provider === 'local' && !settings.localModel) {
+      pushToast('اختر نموذجاً محلياً أولاً', 'warn')
+      return
+    }
+    if (settings.provider === 'cloudkey' && !settings.cloudModel) {
+      pushToast('اختر مزوّداً ونموذجاً سحابياً من الإعدادات أولاً', 'warn')
+      return
+    }
+    if (settings.provider === 'cloud' && !settings.cloudModel) {
+      pushToast('اختر نموذج Manus من إعدادات النماذج أولاً', 'warn')
+      return
+    }
+
+    const atts = attachmentOverride || attachments
+    if (settings.provider !== 'local' && !confirmCloudTransfer(atts, false, activeCaps.some((c) => c.mode === 'image'))) return
+    const imageAtts = atts.filter((a) => a.kind === 'image')
+    const textAtts = atts.filter((a) => a.kind === 'text')
+
+    let fullPrompt = typed
+    for (const t of textAtts) {
+      fullPrompt += `\n\n--- ملف مرفق: ${t.name} ---\n${t.text}`
+    }
+
+    let convId = activeId
+    const currentConv = conversations.find((c) => c.id === convId)
+    const isNewConversation = !convId || !currentConv
+    if (isNewConversation) {
+      convId = createConversation({ title: typed.slice(0, 48), capabilityId: activeCap?.id || null })
+      convIdRef.current = convId
+      skipSync.current = convId
+    }
+
+    const baseMessages = activeId === convId ? messagesRef.current : (currentConv?.messages || [])
+    const userMsg = {
+      id: uid(), role: 'user', content: typed,
+      attachments: atts.map((a) => ({ kind: a.kind, name: a.name, size: a.size, url: a.url, ...(a.kind === 'text' ? { text: a.text } : {}) })),
+    }
+    const assistantMsg = { id: uid(), role: 'assistant', content: '', streaming: true, stages: [], cap: activeCap?.id || null, caps: activeCaps.map((c) => c.id), capMode }
+    const nextMessages = [...baseMessages, userMsg, assistantMsg]
+
+    messagesRef.current = nextMessages
+    setMessages(nextMessages)
+    setDraft('')
+    setAttachments([])
+    setFeedbackFor(null)
+    setBusy(true)
+    cancelRef.current = false
+    const startedAt = Date.now()
+    let activityStatus = 'success'
+    recordActivity({ title: 'ردّ محادثة', area: 'المحادثة', status: 'info', detail: settings.provider === 'local' ? 'محلي' : 'سحابي' })
+
+    const isImageMode = activeCaps.some((c) => c.mode === 'image')
+    let finalText = ''
+
+    try {
+      abortRef.current = new AbortController()
+      const throwIfStopped = () => {
+        if (cancelRef.current || abortRef.current?.signal?.aborted) {
+          const stopped = new Error('تم الإيقاف')
+          stopped.name = 'AbortError'
+          throw stopped
+        }
+      }
+
+      /* بحث ويب حقيقي قبل التوليد — يعمل مع النموذج المحلي أيضاً */
+      let notes = ''
+      let sources = []
+      const wantWeb = !!settings.webSearch && (activeCaps.some((c) => c.id === 'web-search' || c.mode === 'web') || needsFreshInfo(typed))
+      if (wantWeb) {
+        setStage(convId, assistantMsg.id, STAGE_LABEL.search, 'active')
+        /* القدرة الخارقة «الباحث المعمّق» تُجري جولتي بحث حقيقيتين بزوايا مختلفة */
+        const deep = activeCap?.pipeline === 'deep-research'
+        const queries = deep
+          ? [typed, `${typed} — أرقام وتفاصيل رسمية وأحدث التطورات ووجهات نظر متعارضة`]
+          : [typed]
+        const collected = []
+        const mergedSources = []
+        let searchFailed = false
+        for (let r = 0; r < queries.length; r += 1) {
+          if (abortRef.current?.signal?.aborted) break
+          try {
+            // eslint-disable-next-line no-await-in-loop
+            const look = await webLookup(queries[r], { signal: abortRef.current.signal })
+            if (look.notes) collected.push(queries.length > 1 ? `[جولة ${r + 1}] ${look.notes}` : look.notes)
+            for (const s of look.sources) {
+              if (!mergedSources.some((x) => x.host === s.host)) mergedSources.push(s)
+            }
+            notes = collected.join('\n\n')
+            sources = mergedSources.slice(0, 8)
+            patchAssistant(convId, assistantMsg.id, { sources })
+          } catch (err) {
+            if (cancelRef.current || abortRef.current?.signal?.aborted) throw err
+            searchFailed = true
+            if (r === queries.length - 1 && !collected.length) {
+              setStage(convId, assistantMsg.id, STAGE_LABEL.search, 'fail')
+              patchAssistant(convId, assistantMsg.id, { searchWarning: `تعذّر البحث في الويب (${err?.say || err?.message || 'خطأ غير معروف'}). لم تُستخدم نتائج ويب؛ سأجيب من معرفتي.` })
+              pushToast(`تعذّر البحث في الويب: ${err?.say || err?.message || 'خطأ'} — سأجيب من معرفتي`, 'warn')
+            } else if (collected.length) {
+              pushToast('أكملت الجولة الأولى من البحث فقط — النتائج أدناه من المصادر المتاحة', 'warn')
+            }
+          }
+        }
+        if (collected.length) {
+          setStage(convId, assistantMsg.id, STAGE_LABEL.search, 'done')
+          if (searchFailed) {
+            patchAssistant(convId, assistantMsg.id, { searchWarning: 'تعذّر إكمال كل جولات البحث؛ الرد يستند فقط إلى نتائج البحث التي جُمعت.' })
+            pushToast('تعذّر إكمال كل جولات البحث — سأستخدم النتائج المتاحة فقط', 'warn')
+          } else {
+            pushToast(deep ? `بحث من ${collected.length} جولة — ${sources.length} مصدراً` : `بحث ويب — ${sources.length} مصدراً`, 'ok')
+          }
+        } else if (!searchFailed && !cancelRef.current) {
+          setStage(convId, assistantMsg.id, STAGE_LABEL.search, 'fail')
+          patchAssistant(convId, assistantMsg.id, { searchWarning: 'لم يُرجع البحث نتائج قابلة للاستخدام؛ لم تُستخدم مصادر ويب وسأجيب من معرفتي.' })
+          pushToast('لم يُرجع بحث الويب نتائج قابلة للاستخدام — سأجيب من معرفتي', 'warn')
+        }
+      }
+
+      throwIfStopped()
+      if (isImageMode) {
+        setStage(convId, assistantMsg.id, STAGE_LABEL.image, 'active')
+        let url = ''
+        let note = ''
+        const sourcePrompt = notes ? `${fullPrompt}\n\n[معلومات جُمعت من البحث لاستخدامها في تنفيذ الطلب]\n${notes}` : fullPrompt
+        const translated = await translateImagePrompt(sourcePrompt, settings.localModel, abortRef.current.signal)
+        const imagePrompt = translated.prompt
+        const translationNote = translated.translated
+          ? `تُرجم الوصف إلى الإنجليزية محلياً عبر ${settings.localModel}.`
+          : translated.warning
+        const comfyAvailable = settings.provider === 'local' ? await comfyPing(abortRef.current.signal) : false
+        throwIfStopped()
+        if (settings.provider === 'local' && comfyAvailable) {
+          try {
+            url = await comfyGenerate(imagePrompt, { signal: abortRef.current.signal })
+            note = 'تم التوليد عبر ComfyUI المحلي (Flux Schnell).'
+          } catch (err) {
+            if (cancelRef.current || abortRef.current?.signal?.aborted) throw err
+            url = await cloudImage(imagePrompt)
+            note = `تعذّر إكمال التوليد المحلي عبر ComfyUI؛ استُخدم Pollinations كبديل، وأُرسل إليه وصف الصورة.`
+          }
+        } else {
+          url = await cloudImage(imagePrompt)
+          note = settings.provider === 'local'
+            ? 'ComfyUI غير متصل؛ استُخدم Pollinations كبديل، وأُرسل إليه وصف الصورة.'
+            : 'تم طلب الصورة من Pollinations، وهي خدمة خارجية، وأُرسل إليها وصف الصورة.'
+        }
+        if (translationNote) note = `${note} ${translationNote}`
+        throwIfStopped()
+        setStage(convId, assistantMsg.id, STAGE_LABEL.image, 'done')
+        finalText = `### الصورة جاهزة\n\n**الوصف:** ${typed}\n\n${note}`
+        patchAssistant(convId, assistantMsg.id, { content: finalText, images: [url], streaming: false })
+      } else if (settings.provider === 'local') {
+        setStage(convId, assistantMsg.id, STAGE_LABEL.think, 'active')
+        const history = nextMessages
+          .filter((m) => m.id !== assistantMsg.id)
+          .filter((m) => m.role === 'user' || (m.role === 'assistant' && m.content))
+          .slice(-18)
+          .map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.content }))
+
+        if (history.length && history[history.length - 1].role === 'user') {
+          const extra = notes ? `\n\n[معلومات حديثة من الويب — اعتمدها كمصدر موثوق واذكر تاريخها]\n${notes}` : ''
+          history[history.length - 1] = { ...history[history.length - 1], content: fullPrompt + extra }
+        }
+
+        if (imageAtts.length) {
+          try {
+            const b64 = await fileToBase64(imageAtts[0].url)
+            throwIfStopped()
+            history[history.length - 1] = { ...history[history.length - 1], images: [b64] }
+          } catch {
+            pushToast('تعذّر قراءة الصورة المرفقة محلياً', 'warn')
+          }
+        }
+
+        const ollamaMessages = [{ role: 'system', content: buildSystem(activeCaps) }, ...history]
+        finalText = await ollamaChat({
+          model: settings.localModel,
+          messages: ollamaMessages,
+          temperature: settings.temperature,
+          numCtx: settings.numCtx,
+          signal: abortRef.current.signal,
+          onToken: (piece) => {
+            if (cancelRef.current) return
+            appendAssistant(convId, assistantMsg.id, piece)
+          },
+          onThinking: (piece) => {
+            if (cancelRef.current || settings.showThinking === false) return
+            appendThinking(convId, assistantMsg.id, piece)
+          },
+        })
+        setStage(convId, assistantMsg.id, STAGE_LABEL.think, 'done')
+        if (cancelRef.current) {
+          mutate((prev) => {
+            const m = prev.find((x) => x.id === assistantMsg.id)
+            return prev.map((x) => (x.id === assistantMsg.id ? { ...x, streaming: false, content: `${m?.content || ''}\n\n_(تم الإيقاف)_` } : x))
+          })
+        } else {
+          patchAssistant(convId, assistantMsg.id, { content: finalText, streaming: false })
+        }
+      } else {
+        const history = nextMessages
+          .filter((m) => m.id !== assistantMsg.id)
+          .map((m) => ({ role: m.role, content: m.content }))
+          .filter((m) => m.content && m.content.trim())
+
+        if (history.length && history[history.length - 1].role === 'user') {
+          const extra = notes ? `\n\n[معلومات حديثة من الويب — اعتمدها كمصدر موثوق واذكر تاريخها]\n${notes}` : ''
+          history[history.length - 1] = { ...history[history.length - 1], content: fullPrompt + extra }
+        }
+
+        if (imageAtts.length) {
+          setStage(convId, assistantMsg.id, STAGE_LABEL.vision, 'active')
+          const vision = await cloudVision({
+            prompt: `${fullPrompt}\n\n(صورة مرفقة من المستخدم — حلّلها بدقة ثم أجب)`,
+            imageUrls: imageAtts.map((a) => a.url),
+          })
+          throwIfStopped()
+          setStage(convId, assistantMsg.id, STAGE_LABEL.vision, 'done')
+          finalText = vision
+          patchAssistant(convId, assistantMsg.id, { content: finalText, streaming: false })
+        } else {
+          setStage(convId, assistantMsg.id, STAGE_LABEL.think, 'active')
+          finalText = settings.provider === 'cloudkey'
+            ? await keyedCloudChat({
+              provider: settings.cloudProvider,
+              model: settings.cloudModel,
+              system: buildSystem(activeCaps),
+              messages: history,
+              signal: abortRef.current.signal,
+            })
+            : await cloudChat({ model: settings.cloudModel, system: buildSystem(activeCaps), messages: history, profile: settings.cloudProfile, onToken: () => {}, signal: abortRef.current.signal })
+          setStage(convId, assistantMsg.id, STAGE_LABEL.think, 'done')
+          if (cancelRef.current) {
+            const partial = messagesRef.current.find((m) => m.id === assistantMsg.id)?.content || ''
+            patchAssistant(convId, assistantMsg.id, { content: `${partial}${partial ? '\n\n' : ''}_(تم الإيقاف)_`, streaming: false })
+          } else {
+            const chunk = Math.max(18, Math.ceil(finalText.length / 70))
+            for (let i = 0; i < finalText.length; i += chunk) {
+              if (cancelRef.current) break
+              appendAssistant(convId, assistantMsg.id, finalText.slice(i, i + chunk))
+              // eslint-disable-next-line no-await-in-loop
+              await new Promise((r) => setTimeout(r, 10))
+            }
+            if (cancelRef.current) {
+              const partial = messagesRef.current.find((m) => m.id === assistantMsg.id)?.content || ''
+              patchAssistant(convId, assistantMsg.id, { content: `${partial}${partial ? '\n\n' : ''}_(تم الإيقاف)_`, streaming: false })
+            } else {
+              patchAssistant(convId, assistantMsg.id, { content: finalText, streaming: false })
+            }
+          }
+        }
+      }
+
+      patchAssistant(convId, assistantMsg.id, {
+        ms: Date.now() - startedAt,
+        model: settings.provider === 'local'
+          ? (settings.localModel || 'local')
+          : (settings.cloudModel || 'cloud'),
+        provider: settings.provider,
+      })
+      if (settings.autoSpeak && finalText && !isImageMode && !cancelRef.current) say(finalText)
+    } catch (err) {
+      activityStatus = 'error'
+      /* سلسلة الاحتياط: إن فشل النموذج المحلي أكمل الرد سحابياً بدل إظهار خطأ */
+      let recovered = ''
+      let fallbackDeclined = false
+      const canFallback = settings.provider === 'local' && settings.fallbackToCloud === true && !!settings.cloudModel && !isImageMode && !cancelRef.current && !abortRef.current?.signal?.aborted
+      if (canFallback) {
+        try {
+          if (!confirmCloudTransfer(atts, true)) {
+            fallbackDeclined = true
+            throw Object.assign(new Error('رفض المستخدم الإرسال السحابي الاحتياطي'), { consentDeclined: true })
+          }
+          if (cancelRef.current || abortRef.current?.signal?.aborted) throw Object.assign(new Error('تم الإيقاف'), { name: 'AbortError' })
+          setStage(convId, assistantMsg.id, 'احتياطي سحابي', 'active')
+          const hist = nextMessages
+            .filter((m) => m.id !== assistantMsg.id)
+            .map((m) => ({ role: m.role, content: m.content }))
+            .filter((m) => m.content && m.content.trim())
+          if (hist.length) hist[hist.length - 1] = { ...hist[hist.length - 1], content: fullPrompt }
+          recovered = await cloudChat({ model: settings.cloudModel, system: buildSystem(activeCaps), messages: hist, profile: settings.cloudProfile, signal: abortRef.current.signal })
+          if (cancelRef.current || abortRef.current?.signal?.aborted) recovered = ''
+          setStage(convId, assistantMsg.id, 'احتياطي سحابي', 'done')
+        } catch (fallbackError) {
+          if (fallbackError?.consentDeclined) setStage(convId, assistantMsg.id, 'احتياطي سحابي', 'fail')
+          recovered = ''
+        }
+      }
+
+      if (cancelRef.current || abortRef.current?.signal?.aborted) {
+        activityStatus = 'info'
+        const partial = messagesRef.current.find((m) => m.id === assistantMsg.id)?.content || ''
+        patchAssistant(convId, assistantMsg.id, { content: `${partial}${partial ? '\n\n' : ''}_(تم الإيقاف)_`, streaming: false })
+      } else if (recovered) {
+        activityStatus = 'success'
+        const note = `> أُكمل الرد عبر المحرّك السحابي لأن النموذج المحلي لم يستجب (${err?.message || 'خطأ'}).\n\n`
+        finalText = note + recovered
+        patchAssistant(convId, assistantMsg.id, {
+          content: finalText, streaming: false, model: 'cloud-fallback', provider: 'cloud', ms: Date.now() - startedAt,
+        })
+        pushToast('فشل النموذج المحلي — أُكمل الرد عبر السحابة بعد موافقتك', 'warn')
+      } else {
+        const hint = err?.hint ? `\n\n**كيف تحلّها:** ${err.hint}` : ''
+        const msg = fallbackDeclined
+          ? 'تعذّر إكمال الرد محلياً. لم يُرسل الطلب إلى السحابة لأنك لم توافق على الاحتياط السحابي.'
+          : isImageMode
+          ? `تعذّر توليد الصورة من خدمة الصور المحددة.\n\n**السبب:** ${err?.message || 'الخدمة غير متاحة'}`
+          : settings.provider === 'local'
+          ? `تعذّر إكمال الرد من Ollama.\n\n**السبب:** ${err?.message || 'خطأ غير معروف'}${hint}`
+          : `تعذّر إكمال الرد السحابي.\n\n**السبب:** ${err?.say || err?.message || 'خطأ غير معروف'}`
+        patchAssistant(convId, assistantMsg.id, { content: msg, streaming: false, error: true })
+        finalText = msg
+      }
+    } finally {
+      setBusy(false)
+      abortRef.current = null
+      /* تحرير النموذج من الذاكرة بعد الرد (توفير رام) */
+      if (settings.autoUnloadAfter && settings.provider === 'local' && settings.localModel) {
+        ollamaUnload(settings.localModel).catch(() => {})
+      }
+      const finalMessages = messagesRef.current.map((m) => ({ ...m, streaming: false }))
+      recordActivity({ title: 'انتهى ردّ المحادثة', area: 'المحادثة', status: cancelRef.current ? 'info' : activityStatus, detail: cancelRef.current ? 'أُوقف الطلب' : activityStatus === 'error' ? 'تعذّر الإكمال' : 'اكتمل' })
+      const patch = { messages: finalMessages }
+      if (isNewConversation) patch.title = typed.slice(0, 48)
+      updateConversation(convId, patch)
+    }
+  }
+
+  const stop = () => {
+    cancelRef.current = true
+    try { abortRef.current?.abort() } catch { /* ignore */ }
+  }
+
+  const regenerate = () => {
+    if (busy) return
+    const list = [...messages]
+    let lastUser = -1
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (list[i].role === 'user') { lastUser = i; break }
+    }
+    if (lastUser === -1) return
+    const text = list[lastUser].content
+    const previousAttachments = list[lastUser].attachments || []
+    const trimmed = list.slice(0, lastUser)
+    messagesRef.current = trimmed
+    setMessages(trimmed)
+    if (activeId) updateConversation(activeId, { messages: trimmed })
+    send(text, undefined, previousAttachments)
+  }
+
+  const startEdit = (m) => {
+    setEditingId(m.id)
+    setEditText(m.content)
+  }
+
+  const commitEdit = (m) => {
+    const idx = messages.findIndex((x) => x.id === m.id)
+    const text = editText.trim()
+    setEditingId(null)
+    if (!text || idx === -1) return
+    const trimmed = messages.slice(0, idx)
+    const previousAttachments = m.attachments || []
+    messagesRef.current = trimmed
+    setMessages(trimmed)
+    if (activeId) updateConversation(activeId, { messages: trimmed })
+    send(text, undefined, previousAttachments)
+  }
+
+  const fork = (m) => {
+    const idx = messages.findIndex((x) => x.id === m.id)
+    if (idx === -1) return
+    const slice = messages.slice(0, idx + 1)
+    createConversation({ title: `${conv?.title || 'محادثة'} — فرع`, messages: slice })
+    pushToast('تم إنشاء فرع جديد من هذه النقطة', 'ok')
+  }
+
+  const saveLesson = async (m) => {
+    const idx = messages.findIndex((x) => x.id === m.id)
+    const question = [...messages.slice(0, idx)].reverse().find((x) => x.role === 'user')?.content || ''
+    if (!feedbackText.trim()) { pushToast('اكتب ما كان الخطأ أولاً', 'warn'); return }
+    const ok = await addLesson({
+      mistake: question.slice(0, 200),
+      lesson: feedbackText.trim(),
+      source: 'feedback',
+    })
+    setFeedbackFor(null)
+    setFeedbackText('')
+    pushToast(ok ? 'حُفظ الدرس — سأطبّقه في كل رد قادم' : 'تعذّر حفظ الدرس', ok ? 'ok' : 'error')
+  }
+
+  const startMic = () => {
+    if (recognition.listening) { recognition.stop(); return }
+    recognition.start(({ final }) => {
+      if (final) setDraft((d) => `${d} ${final}`.trim())
+    })
+  }
+
+  const runSlash = (s) => {
+    setCapabilityId(s.cap)
+    setDraft('')
+    pushToast(`وضع ${s.label} مفعّل — اكتب طلبك`, 'info')
+  }
+
+  const showWelcome = messages.length === 0
+
+  return (
+    <div
+      className="h-full flex flex-col min-h-0 relative"
+      onDragOver={(e) => { e.preventDefault(); if (!dragging) setDragging(true) }}
+      onDragLeave={(e) => { if (e.currentTarget.contains(e.relatedTarget)) return; setDragging(false) }}
+      onDrop={(e) => {
+        e.preventDefault()
+        setDragging(false)
+        if (e.dataTransfer?.files?.length) handleFiles(e.dataTransfer.files)
+      }}
+    >
+      {dragging && (
+        <div className="absolute inset-0 z-20 bg-indigo-500/10 border-2 border-dashed border-indigo-400/50 rounded-2xl m-2 flex items-center justify-center pointer-events-none backdrop-blur-sm">
+          <div className="text-center">
+            <Icon name="UploadCloud" size={26} className="mx-auto text-indigo-300 mb-1.5" />
+            <p className="text-[12px] font-semibold text-indigo-100">أفلت الملفات هنا لإرفاقها</p>
+          </div>
+        </div>
+      )}
+
+      {/* شريط السياق: القدرة والبحث */}
+      <div className="shrink-0 px-3 md:px-5 pt-2">
+          <div className="max-w-3xl mx-auto flex items-center gap-1.5 flex-wrap">
+            <button type="button" onClick={toggleLegendary} aria-pressed={legendaryMode} title={`تفعيل التوجيه المحلي عبر كتالوج يضم ${ALL_CAPABILITIES.length} قدرة`} className={`flex items-center gap-1 rounded-xl border px-2 py-1.5 text-[9.5px] font-semibold transition-colors ${legendaryMode ? 'border-fuchsia-300/35 bg-fuchsia-400/10 text-fuchsia-200' : 'border-white/[0.08] bg-white/[0.025] text-slate-400 hover:border-fuchsia-300/25 hover:text-fuchsia-200'}`}>
+              <Icon name="Sparkles" size={11} /> {legendaryMode ? 'الحزمة الأسطورية مفعّلة' : 'الحزمة الأسطورية'}
+            </button>
+            {legendaryMode && <span className="text-[9px] text-fuchsia-200/75">يختار ما يلزم من {ALL_CAPABILITIES.length} قدرة محلياً</span>}
+            {shownCaps.map((cap, index) => (
+              <div key={cap.id} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-indigo-400/25 bg-indigo-500/[0.09] min-w-0" aria-label={`قدرة ${cap.title}`}>
+                <Icon name={cap.icon} size={12} className="text-indigo-300 shrink-0" />
+                <span className="text-[11px] text-indigo-100 font-semibold truncate max-w-[170px]">{cap.title}</span>
+                <span className="text-[9px] px-1 py-0.5 rounded bg-indigo-500/25 text-indigo-200 shrink-0">
+                  {explicitCap ? 'يدوية' : legendaryMode ? 'أسطورية' : shownCaps.length > 1 ? `${index + 1}/${shownCaps.length}` : 'تلقائي'}
+                </span>
+                {explicitCap && index === 0 && (
+                  <button onClick={() => setCapabilityId(null)} className="p-0.5 rounded text-indigo-300 hover:bg-indigo-500/20 shrink-0" title="إيقاف القدرة المحددة" aria-label="إيقاف القدرة المحددة">
+                    <Icon name="X" size={11} />
+                  </button>
+                )}
+              </div>
+            ))}
+            {webArmed && (
+              <span className="flex items-center gap-1 px-2 py-1.5 rounded-xl border border-emerald-400/25 bg-emerald-400/[0.08] text-[10px] text-emerald-300">
+                <Icon name="Globe" size={11} /> بحث ويب جاهز
+              </span>
+            )}
+            {legendaryMode && !shownCaps.length && <span className="text-[9px] text-slate-500">اكتب طلبك لاقتراح القدرات المناسبة.</span>}
+            <button onClick={onOpenCapabilities} className="ms-auto text-[9.5px] text-slate-500 hover:text-slate-300 px-1.5">
+              المزيد من الأدوات
+            </button>
+          </div>
+      </div>
+
+      {/* الرسائل */}
+      <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto scroll-thin">
+        {showWelcome ? (
+          <div className="max-w-3xl mx-auto px-4 md:px-6 py-6 md:py-12">
+            <div className="anim-fade-up">
+              <div className="relative overflow-hidden rounded-3xl border border-white/[0.08] mb-3">
+                <img
+                  src="https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=1200&q=70"
+                  alt=""
+                  className="absolute inset-0 w-full h-full object-cover opacity-40"
+                  onError={(e) => { e.currentTarget.style.display = 'none' }}
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#070A12] via-[#070A12]/85 to-[#070A12]/35" />
+                <div className="relative p-4 md:p-6">
+                  <div className="flex items-center gap-2 mb-2">
+                    <span className="w-10 h-10 rounded-2xl grad-primary flex items-center justify-center shadow-[0_12px_30px_-12px_rgba(99,102,241,.9)]">
+                      <Icon name="Zap" size={19} className="text-white" strokeWidth={2.4} />
+                    </span>
+                    <span className="text-[10px] tracking-widest text-indigo-300/80 font-bold uppercase ltr">AI Operating System</span>
+                  </div>
+                  <h1 className="text-lg md:text-2xl font-extrabold text-white leading-tight">اسأل فقط — والباقي علينا</h1>
+                  <p className="text-[11.5px] md:text-[12.5px] text-slate-300/90 mt-1.5 max-w-lg leading-relaxed">
+                    اكتب هدفك بطريقتك؛ ستختار المحادثة القدرات المناسبة وتدمجها في سير عمل واحد، مثل البحث والتلخيص أو الترجمة والتدقيق.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5 mt-3 mb-4">                <span className={`flex items-center gap-1.5 text-[10px] px-2 py-1 rounded-lg border ${localReady ? 'border-emerald-400/30 bg-emerald-400/10 text-emerald-300' : 'border-white/10 bg-white/[0.03] text-slate-400'}`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${localReady ? 'bg-emerald-400' : 'bg-slate-500'}`} />
+                  {localReady ? `${ollama.models.length} نموذج محلي` : 'Ollama غير متصل'}
+                </span>
+                <span className="flex items-center gap-1.5 text-[10px] px-2 py-1 rounded-lg border border-sky-400/25 bg-sky-400/10 text-sky-300">
+                  <span className="w-1.5 h-1.5 rounded-full bg-sky-400" /> المحرّك السحابي
+                </span>
+                <span className={`flex items-center gap-1.5 text-[10px] px-2 py-1 rounded-lg border ${settings.webSearch ? 'border-emerald-400/25 bg-emerald-400/10 text-emerald-300' : 'border-white/10 text-slate-400'}`}>
+                  <Icon name="Globe" size={10} /> {settings.webSearch ? 'بحث ويب فعّال' : 'بحث ويب متوقف'}
+                </span>
+                <span className="flex items-center gap-1.5 text-[10px] px-2 py-1 rounded-lg border border-violet-400/25 bg-violet-400/10 text-violet-300">
+                  <Icon name="Brain" size={10} /> {lessons.length ? `${lessons.length} درس محفوظ` : 'يتعلّم من أخطائه'}
+                </span>
+              </div>
+
+              {!!SUPER_CAPS.length && (
+                <div className="mb-3">
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="text-[10.5px] font-bold text-amber-200/90 flex items-center gap-1">
+                      <Icon name="Flame" size={12} /> الحزم الخارقة + الحزمة الأسطورية
+                    </span>
+                    <button onClick={onOpenCapabilities} className="text-[9.5px] text-slate-500 hover:text-slate-300">كل القدرات</button>
+                  </div>
+                  <div className="flex gap-1.5 overflow-x-auto scroll-thin pb-1">
+                    <button
+                      type="button"
+                      aria-pressed={legendaryMode}
+                      onClick={toggleLegendary}
+                      className={`shrink-0 w-[230px] text-right p-2.5 rounded-xl border transition-all ${legendaryMode ? 'border-fuchsia-300/45 bg-fuchsia-400/[0.12]' : 'border-fuchsia-300/20 bg-fuchsia-400/[0.035] hover:bg-fuchsia-400/[0.08]'}`}
+                    >
+                      <div className="flex items-center gap-1.5 mb-1">
+                        <Icon name="Sparkles" size={12} className="text-fuchsia-300 shrink-0" />
+                        <span className="text-[11px] font-bold text-slate-100 truncate">الحزمة الأسطورية</span>
+                        <span className="ms-auto text-[9px] rounded bg-fuchsia-400/10 px-1.5 py-0.5 text-fuchsia-200">{ALL_CAPABILITIES.length}</span>
+                      </div>
+                      <p className="text-[9.5px] text-slate-400 leading-relaxed line-clamp-2">كل المكتبة متاحة؛ يختار التوجيه المحلي القدرات اللازمة فقط، حتى 5 قدرات متخصصة في الطلب.</p>
+                    </button>
+                    {SUPER_CAPS.map((c) => (
+                      <button
+                        key={c.id}
+                        onClick={() => {
+                          setCapabilityId(c.id)
+                          pushToast(`الحزمة مفعّلة: ${c.title} — اكتب طلبك الآن`, 'ok')
+                        }}
+                        className={`shrink-0 w-[172px] text-right p-2.5 rounded-xl border transition-all ${
+                          capabilityId === c.id
+                            ? 'border-amber-300/40 bg-amber-400/[0.12]'
+                            : 'border-white/[0.07] bg-white/[0.025] hover:bg-white/[0.055] hover:border-amber-300/25'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 mb-1">
+                          <Icon name={c.icon} size={12} className="text-amber-300 shrink-0" />
+                          <span className="text-[11px] font-bold text-slate-100 truncate">{c.title}</span>
+                        </div>
+                        <p className="text-[9.5px] text-slate-400 leading-relaxed line-clamp-2">{c.desc}</p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {SUGGESTIONS.map((s, i) => (
+                  <button
+                    key={s.title}
+                    onClick={() => { if (s.cap) setCapabilityId(s.cap); send(s.text, s.cap) }}
+                    className="group text-right p-3 rounded-2xl glass-soft glass-hover anim-fade-up"
+                    style={{ animationDelay: `${80 + i * 70}ms` }}
+                  >
+                    <div className="flex items-center gap-2 mb-1">
+                      <span className="w-7 h-7 rounded-lg bg-indigo-500/15 border border-indigo-400/20 flex items-center justify-center text-indigo-300 group-hover:bg-indigo-500/25 transition-colors">
+                        <Icon name={s.icon} size={13} />
+                      </span>
+                      <span className="text-[12px] font-bold text-slate-100">{s.title}</span>
+                      <Icon name="ChevronLeft" size={12} className="ms-auto text-slate-600 group-hover:text-indigo-300 transition-colors" />
+                    </div>
+                    <p className="text-[10.5px] text-slate-400 leading-relaxed">{s.desc}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="max-w-3xl mx-auto px-3 md:px-6 py-4 space-y-4">
+            {messages.map((m) => (
+              <div key={m.id} className="anim-fade-up">
+                {m.role === 'user' ? (
+                  <div className="flex justify-start">
+                    <div className="max-w-[88%] rounded-2xl rounded-tr-md bg-indigo-500/[0.14] border border-indigo-400/20 px-3.5 py-2.5">
+                      {editingId === m.id ? (
+                        <div>
+                          <textarea
+                            value={editText}
+                            onChange={(e) => setEditText(e.target.value)}
+                            rows={3}
+                            className="w-full bg-black/25 rounded-lg p-2 text-[13px] text-slate-100 outline-none resize-none scroll-thin"
+                          />
+                          <div className="flex gap-1.5 mt-1.5 justify-end">
+                            <button onClick={() => setEditingId(null)} className="px-2 py-1 rounded-lg text-[10.5px] text-slate-400 hover:bg-white/10">إلغاء</button>
+                            <button onClick={() => commitEdit(m)} className="px-2 py-1 rounded-lg text-[10.5px] text-white btn-primary">أعد الإرسال</button>
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="text-[13.5px] text-slate-100 leading-relaxed whitespace-pre-wrap">{m.content}</p>
+                      )}
+                      {!!m.attachments?.length && (
+                        <div className="flex flex-wrap gap-1.5 mt-2">
+                          {m.attachments.map((a, i) => (
+                            <span key={i} className="flex items-center gap-1 text-[10px] text-indigo-200 bg-indigo-500/15 border border-indigo-400/20 px-1.5 py-0.5 rounded-md">
+                              <Icon name={a.kind === 'image' ? 'Image' : 'FileText'} size={10} /> {a.name || 'مرفق'}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {!busy && editingId !== m.id && (
+                        <div className="flex justify-end mt-1 -mb-0.5">
+                          <button
+                            onClick={() => startEdit(m)}
+                            className="p-1 rounded text-slate-500 hover:text-slate-200 hover:bg-white/10"
+                            title="تعديل وإعادة الإرسال"
+                          >
+                            <Icon name="Pencil" size={11} />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex gap-2.5">
+                    <span className={`w-7 h-7 rounded-xl shrink-0 flex items-center justify-center mt-0.5 ${m.error ? 'bg-rose-500/20 border border-rose-400/30' : 'grad-primary'} shadow-lg shadow-indigo-950/40`}>
+                      <Icon name={m.error ? 'AlertTriangle' : 'Zap'} size={13} className="text-white" strokeWidth={2.4} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      {(m.capMode === 'legendary' || m.caps?.length > 0) && (
+                        <div className="mb-1.5 flex flex-wrap items-center gap-1 text-[9px] text-fuchsia-200/80" aria-label="القدرات التي اختارها التوجيه">
+                          <Icon name={m.capMode === 'legendary' ? 'Sparkles' : 'Zap'} size={10} />
+                          <span>{m.capMode === 'legendary' ? 'الحزمة الأسطورية:' : 'القدرات:'}</span>
+                          {(m.caps || []).map((id) => {
+                            const selected = findCapability(id)
+                            return <span key={id} className="rounded-md border border-white/[0.07] bg-white/[0.03] px-1.5 py-0.5">{selected?.title || id}{selected?.super ? ' · حزمة مدمجة' : ''}</span>
+                          })}
+                          {m.capMode === 'legendary' && !m.caps?.length && <span>رد عام؛ لا توجد قدرة تخصصية لازمة</span>}
+                        </div>
+                      )}
+                      {!!m.stages?.length && (m.streaming || m.stages.some((s) => s.status === 'fail')) && (
+                        <div className="flex flex-wrap gap-1 mb-1.5" role="status" aria-live="polite">
+                          {m.stages.map((s) => (
+                            <span
+                              key={s.label}
+                              className={`flex items-center gap-1 text-[9.5px] px-1.5 py-0.5 rounded-md border ${
+                                s.status === 'done' ? 'border-emerald-400/25 bg-emerald-400/10 text-emerald-300'
+                                  : s.status === 'fail' ? 'border-amber-400/25 bg-amber-400/10 text-amber-300'
+                                    : 'border-indigo-400/25 bg-indigo-400/10 text-indigo-200'
+                              }`}
+                            >
+                              <Icon
+                                name={s.status === 'done' ? 'Check' : s.status === 'fail' ? 'AlertTriangle' : 'Loader2'}
+                                size={9}
+                                className={s.status === 'active' ? 'animate-spin' : ''}
+                              />
+                              {s.label}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      {!!m.thinking && settings.showThinking !== false && (
+                        <ThinkingPanel text={m.thinking} streaming={!!m.streaming} />
+                      )}
+
+                      {!!m.searchWarning && (
+                        <p className="mt-1.5 text-[10.5px] text-amber-300" role="status" aria-live="polite">{m.searchWarning}</p>
+                      )}
+
+                      {m.content ? (
+                        <div className={m.error ? 'text-rose-200' : ''}>
+                          <Markdown text={m.content} streaming={!!m.streaming} />
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2 py-1.5">
+                          <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-bounce" style={{ animationDelay: '0ms' }} />
+                          <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-bounce" style={{ animationDelay: '140ms' }} />
+                          <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-bounce" style={{ animationDelay: '280ms' }} />
+                          <span className="text-[10.5px] text-slate-500 ms-1" role="status" aria-live="polite">
+                            {settings.provider === 'local' ? `${settings.localModel} يفكّر…` : 'المحرّك السحابي يفكّر…'}
+                          </span>
+                        </div>
+                      )}
+
+                      {!!m.images?.length && (
+                        <div className="mt-2.5 space-y-2">
+                          {m.images.map((url, i) => (
+                            <div key={i} className="rounded-2xl overflow-hidden border border-white/10 max-w-md group relative">
+                              <img
+                                src={url}
+                                alt={m.content?.slice(0, 40) || 'صورة مولّدة'}
+                                className="w-full block"
+                                loading="lazy"
+                                onError={(e) => { e.currentTarget.style.minHeight = '120px'; e.currentTarget.style.background = '#0b1220' }}
+                              />
+                              <button
+                                onClick={async () => {
+                                  const ok = await saveGeneratedImage(url, `ai-image-${Date.now()}.png`)
+                                  pushToast(ok ? 'تم حفظ الصورة' : 'افتح الصورة واضغط مطولاً لحفظها', ok ? 'ok' : 'warn')
+                                }}
+                                className="absolute bottom-2 left-2 flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-black/65 backdrop-blur text-white text-[11px] font-semibold hover:bg-black/80 transition-colors"
+                              >
+                                <Icon name="Download" size={12} /> تحميل
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {!!m.sources?.length && (
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          <span className="text-[9.5px] text-slate-500 flex items-center gap-1"><Icon name="Link2" size={10} /> المصادر:</span>
+                          {m.sources.map((s) => (
+                            <a
+                              key={s.url}
+                              href={s.url}
+                              target="_blank"
+                              rel="noreferrer noopener"
+                              className="text-[9.5px] px-1.5 py-0.5 rounded-md border border-white/10 bg-white/[0.04] text-sky-300 hover:bg-sky-400/10 ltr"
+                              dir="ltr"
+                            >
+                              {s.host}
+                            </a>
+                          ))}
+                        </div>
+                      )}
+
+                      {!m.streaming && m.content && (
+                        <div className="flex items-center gap-0.5 mt-1.5 -ms-1.5 flex-wrap">
+                          <button
+                            onClick={() => { navigator.clipboard.writeText(m.content); pushToast('تم نسخ الرد', 'ok') }}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06] transition-colors"
+                            title="نسخ"
+                            aria-label="نسخ الرد"
+                          >
+                            <Icon name="Copy" size={12.5} />
+                          </button>
+                          <button
+                            onClick={() => (speaking ? stopSpeak() : say(m.content))}
+                            className={`p-1.5 rounded-lg transition-colors ${speaking ? 'text-sky-300 bg-sky-400/10' : 'text-slate-500 hover:text-slate-200 hover:bg-white/[0.06]'}`}
+                            title="قراءة صوتية"
+                            aria-label={speaking ? 'إيقاف القراءة الصوتية' : 'قراءة الرد صوتياً'}
+                            aria-pressed={speaking}
+                          >
+                            <Icon name={speaking ? 'VolumeX' : 'Volume2'} size={12.5} />
+                          </button>
+                          {!m.error && (
+                            <>
+                              <button
+                                onClick={() => { setFeedbackFor(feedbackFor === m.id ? null : m.id); setFeedbackText('') }}
+                                className={`p-1.5 rounded-lg transition-colors ${feedbackFor === m.id ? 'bg-amber-400/10 text-amber-300' : 'text-slate-500 hover:text-slate-200 hover:bg-white/[0.06]'}`}
+                                title="ما الخطأ في هذا الرد؟"
+                              >
+                                <Icon name="ThumbsDown" size={12.5} />
+                              </button>
+                              <button
+                                onClick={() => fork(m)}
+                                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06] transition-colors"
+                                title="فرع من هنا"
+                              >
+                                <Icon name="GitBranch" size={12.5} />
+                              </button>
+                            </>
+                          )}
+                          <span className="text-[9px] text-slate-600 ms-1 ltr" dir="ltr">
+                            {settings.provider === 'local' ? (settings.localModel || 'local') : 'cloud'}
+                            {m.ms ? ` · ${(m.ms / 1000).toFixed(1)}s` : ''}
+                            {m.content ? ` · ~${Math.round(m.content.length / 4)}t` : ''}
+                          </span>
+                        </div>
+                      )}
+
+                      {feedbackFor === m.id && (
+                        <div className="mt-1.5 rounded-xl border border-amber-400/25 bg-amber-400/[0.06] p-2">
+                          <p className="text-[10px] text-amber-200 mb-1.5 flex items-center gap-1">
+                            <Icon name="Brain" size={10} /> اكتب الخطأ باختصار — سيُحفظ كدرس دائم ويُحقن في كل رد قادم
+                          </p>
+                          <div className="flex gap-1.5">
+                            <input
+                              value={feedbackText}
+                              onChange={(e) => setFeedbackText(e.target.value)}
+                              placeholder="مثال: استخدم مكتبة قديمة، أو تجاهل شرط المستخدم"
+                              className="flex-1 bg-black/25 rounded-lg px-2 py-1.5 text-[11px] text-slate-100 outline-none"
+                              onKeyDown={(e) => { if (e.key === 'Enter') saveLesson(m) }}
+                            />
+                            <button onClick={() => saveLesson(m)} className="px-2.5 py-1.5 rounded-lg btn-primary text-white text-[10.5px]">حفظ</button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+            {!busy && messages.some((m) => m.role === 'user') && (
+              <div className="flex justify-center pt-1">
+                <button
+                  onClick={regenerate}
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/10 text-slate-400 hover:text-slate-100 hover:bg-white/[0.05] text-[10.5px]"
+                >
+                  <Icon name="RefreshCw" size={11} /> أعد توليد الرد الأخير
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* المرسل */}
+      <div className="shrink-0 border-t border-white/[0.06] bg-[#070A12]/85 backdrop-blur-xl px-3 md:px-5 pt-2.5 pb-[calc(env(safe-area-inset-bottom,0px)+12px)]">
+        <div className="max-w-3xl mx-auto relative">
+          {!!slashMatches.length && (
+            <div className="absolute bottom-[calc(100%+6px)] right-0 left-0 glass rounded-xl overflow-hidden anim-pop z-30">
+              {slashMatches.map((s) => (
+                <button
+                  key={s.cmd}
+                  onClick={() => runSlash(s)}
+                  className="w-full flex items-center gap-2 px-3 py-2 text-right hover:bg-white/[0.06] border-b border-white/[0.05] last:border-0"
+                >
+                  <Icon name={s.icon} size={12} className="text-indigo-300" />
+                  <span className="text-[11.5px] font-semibold text-slate-100 ltr" dir="ltr">{s.cmd}</span>
+                  <span className="text-[10.5px] text-slate-400">{s.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {!!attachments.length && (
+            <div className="flex flex-wrap gap-1.5 mb-2">
+              {attachments.map((a) => (
+                <span key={a.id} className="flex items-center gap-1.5 text-[10.5px] text-slate-200 bg-white/[0.06] border border-white/10 px-2 py-1 rounded-lg">
+                  {a.kind === 'image' ? (
+                    <img src={a.url} alt="" className="w-5 h-5 rounded object-cover" />
+                  ) : (
+                    <Icon name="FileText" size={11} className="text-indigo-300" />
+                  )}
+                  <span className="max-w-[120px] truncate">{a.name}{a.size ? ` · ${(a.size / (1024 * 1024)).toFixed(1)} MB` : ''}</span>
+                  <button onClick={() => setAttachments((prev) => prev.filter((x) => x.id !== a.id))} className="text-slate-500 hover:text-rose-300">
+                    <Icon name="X" size={11} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+
+          {recognition.error && <p className="text-[10px] text-amber-300 mb-1.5" role="alert" aria-live="assertive">تعذّر الإدخال الصوتي: {recognition.error}</p>}
+
+          <div className="field rounded-2xl px-2 py-1.5 flex items-end gap-1">
+            <button
+              onClick={() => fileRef.current?.click()}
+              disabled={uploading}
+              className="p-2 rounded-xl text-slate-400 hover:text-slate-200 hover:bg-white/[0.06] transition-colors shrink-0"
+              title="إرفاق ملف أو صورة"
+              aria-label="إرفاق ملف أو صورة (حتى 3 مرفقات؛ الصورة 10 ميغابايت والملف النصي 1 ميغابايت كحد أقصى)"
+            >
+              <Icon name={uploading ? 'Loader2' : 'Paperclip'} size={17} className={uploading ? 'animate-spin' : ''} />
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              multiple
+              accept="image/*,.txt,.md,.json,.csv,.js,.jsx,.ts,.tsx,.py,.html,.css,.sql,.yaml,.yml,.xml,.log"
+              className="hidden"
+              onChange={(e) => handleFiles(e.target.files)}
+              aria-label="اختيار صور أو ملفات نصية، الحد الأقصى ثلاثة مرفقات"
+            />
+            <button
+              onClick={startMic}
+              className={`p-2 rounded-xl transition-colors shrink-0 ${recognition.listening ? 'text-rose-300 bg-rose-500/15' : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.06]'}`}
+              title={recognition.listening ? 'إيقاف التسجيل' : 'إدخال صوتي'}
+              aria-label={recognition.listening ? 'إيقاف الإدخال الصوتي' : 'بدء الإدخال الصوتي بالعربية'}
+              aria-pressed={recognition.listening}
+            >
+              <Icon name={recognition.listening ? 'MicOff' : 'Mic'} size={17} className={recognition.listening ? 'animate-pulse' : ''} />
+            </button>
+
+            <textarea
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onPaste={(e) => {
+                const files = Array.from(e.clipboardData?.files || [])
+                if (files.length) { e.preventDefault(); handleFiles(files) }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() }
+                if (e.key === 'Escape') { setDraft(''); e.currentTarget.blur() }
+              }}
+              rows={1}
+              placeholder={explicitCap ? `وضع «${explicitCap.title}» مفعّل…` : 'اكتب سؤالك — سأختار الأداة المناسبة بنفسي…'}
+              aria-label="اكتب رسالتك"
+              className="flex-1 bg-transparent outline-none resize-none text-[16px] sm:text-[13.5px] text-slate-100 placeholder:text-slate-500 py-1.5 max-h-[136px] scroll-thin"
+              style={{ minHeight: 36 }}
+              onInput={(e) => {
+                e.target.style.height = 'auto'
+                e.target.style.height = `${Math.min(e.target.scrollHeight, 136)}px`
+              }}
+            />
+
+            {busy ? (
+              <button onClick={stop} className="p-2.5 rounded-xl bg-rose-500/20 border border-rose-400/30 text-rose-300 shrink-0" title="إيقاف" aria-label="إيقاف التوليد والبحث والاحتياط">
+                <Icon name="Square" size={15} />
+              </button>
+            ) : (
+              <button
+                onClick={() => send()}
+                disabled={!draft.trim()}
+                className="btn-primary p-2.5 rounded-xl text-white shrink-0"
+                title="إرسال"
+                aria-label="إرسال الرسالة"
+              >
+                <Icon name="Send" size={16} />
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between mt-1.5 px-1 gap-2">
+            <span className="text-[9.5px] text-slate-600 truncate">
+              {settings.provider === 'local' ? `محلي · ${settings.localModel || 'لا نموذج'}` : 'سحابي'}
+              {settings.webSearch ? ' · بحث ويب' : ''}
+              {suggestedCaps.length ? ` · دمج تلقائي: ${suggestedCaps.map((c) => c.title).join(' + ')}` : ''}
+            </span>
+            <span className="text-[9.5px] text-slate-600 shrink-0" aria-live="polite">
+              {attachments.length ? `${attachments.length}/${MAX_ATTACHMENTS} مرفق · رفع الصور إلى تخزين خاص · قراءة النص حتى 20,000 حرف بسبب سياق النموذج` : `حتى ${MAX_ATTACHMENTS} مرفقات · تخزين خاص للصور · قراءة النص حتى 20,000 حرف · / لأوامر سريعة`}
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}

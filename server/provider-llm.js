@@ -1,0 +1,173 @@
+const PROVIDERS = {
+  openrouter: {
+    name: 'OpenRouter',
+    modelsUrl: 'https://openrouter.ai/api/v1/models?output_modalities=text&endpoints=%2Fapi%2Fv1%2Fchat%2Fcompletions&limit=200',
+    chatUrl: 'https://openrouter.ai/api/v1/chat/completions',
+    family: 'openai',
+  },
+  groq: {
+    name: 'Groq',
+    modelsUrl: 'https://api.groq.com/openai/v1/models',
+    chatUrl: 'https://api.groq.com/openai/v1/chat/completions',
+    family: 'openai',
+  },
+  gemini: {
+    name: 'Google Gemini',
+    modelsUrl: 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000',
+    family: 'gemini',
+  },
+}
+
+const MAX_KEY_LENGTH = 4096
+const MAX_RESPONSE_LENGTH = 1_000_000
+
+export class ProviderError extends Error {
+  constructor(message, code, status = 400) {
+    super(message)
+    this.name = 'ProviderError'
+    this.code = code
+    this.status = status
+  }
+}
+
+function credentials(providerId, apiKey) {
+  const provider = PROVIDERS[providerId]
+  const key = typeof apiKey === 'string' ? apiKey.trim() : ''
+  if (!provider) throw new ProviderError('المزوّد المحدد غير مدعوم.', 'PROVIDER_NOT_ALLOWED', 400)
+  if (!key || key.length > MAX_KEY_LENGTH) throw new ProviderError('أدخل مفتاحاً صالحاً للمزوّد.', 'KEY_REQUIRED', 400)
+  return { provider, key }
+}
+
+async function requestJson(url, init, provider, timeoutMs = 20_000) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const response = await fetch(url, { ...init, signal: controller.signal, cache: 'no-store' })
+    const raw = await response.text()
+    if (raw.length > MAX_RESPONSE_LENGTH) throw new ProviderError('رد المزوّد أكبر من الحد المسموح.', 'PROVIDER_RESPONSE_TOO_LARGE', 502)
+    let data = {}
+    try { data = raw ? JSON.parse(raw) : {} } catch {
+      throw new ProviderError('أعاد المزوّد استجابة غير صالحة.', 'PROVIDER_BAD_RESPONSE', 502)
+    }
+    if (!response.ok || data?.error) {
+      const status = response.status === 401 || response.status === 403 ? 401
+        : response.status === 429 ? 429
+          : response.status >= 500 ? 502 : 400
+      const message = status === 401 ? 'رفض المزوّد المفتاح أو الصلاحيات.'
+        : status === 429 ? 'فرض المزوّد حداً مؤقتاً للطلبات.'
+          : 'رفض المزوّد الطلب؛ تحقق من المفتاح والنموذج.'
+      throw new ProviderError(message, 'PROVIDER_REJECTED', status)
+    }
+    return data
+  } catch (error) {
+    if (error instanceof ProviderError) throw error
+    if (error?.name === 'AbortError') throw new ProviderError('انتهت مهلة الاتصال بالمزوّد.', 'PROVIDER_TIMEOUT', 504)
+    throw new ProviderError('تعذّر الاتصال بالمزوّد من الخادم.', 'PROVIDER_UNREACHABLE', 502)
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+export async function listUserKeyModels({ provider: providerId, apiKey, origin = '' }) {
+  const { provider, key } = credentials(providerId, apiKey)
+  const headers = provider.family === 'gemini'
+    ? { 'x-goog-api-key': key, Accept: 'application/json' }
+    : { Authorization: `Bearer ${key}`, Accept: 'application/json' }
+  if (providerId === 'openrouter' && origin) {
+    headers['HTTP-Referer'] = origin
+    headers['X-Title'] = 'AI Operating System'
+  }
+  const data = await requestJson(provider.modelsUrl, { headers }, provider.name)
+  if (provider.family === 'gemini') {
+    return (data?.models || [])
+      .filter((model) => (model.supportedGenerationMethods || []).includes('generateContent'))
+      .map((model) => ({ id: String(model.name || '').replace(/^models\//, ''), name: model.displayName || model.name || '' }))
+      .filter((model) => model.id)
+      .slice(0, 200)
+  }
+  const raw = Array.isArray(data?.data) ? data.data : []
+  return raw
+    .filter((model) => {
+      if (!model?.id) return false
+      if (providerId === 'groq' && /(whisper|speech|audio|tts|transcri|embed|orpheus|guard|safeguard)/i.test(model.id)) return false
+      const modalities = model?.architecture?.output_modalities
+      return !Array.isArray(modalities) || modalities.includes('text')
+    })
+    .map((model) => ({ id: String(model.id), name: String(model.name || model.id), pricing: model.pricing || null }))
+    .slice(0, 200)
+}
+
+function cleanMessages(system, input) {
+  if (!Array.isArray(input) || input.length < 1 || input.length > 24) {
+    throw new ProviderError('أرسل من رسالة واحدة إلى 24 رسالة.', 'BAD_MESSAGES', 400)
+  }
+  const messages = []
+  let totalChars = 0
+  if (system != null && system !== '') {
+    if (typeof system !== 'string' || system.length > 14_000) throw new ProviderError('تعليمات النظام أكبر من الحد المسموح.', 'MESSAGE_LIMIT', 400)
+    messages.push({ role: 'system', content: system })
+    totalChars += system.length
+  }
+  for (const item of input) {
+    if (!item || !['user', 'assistant'].includes(item.role) || typeof item.content !== 'string') {
+      throw new ProviderError('صيغة الرسائل غير مدعومة؛ يُقبل نص عادي فقط.', 'BAD_MESSAGES', 400)
+    }
+    const content = item.content.trim()
+    totalChars += content.length
+    if (!content || content.length > 24_000 || totalChars > 48_000) throw new ProviderError('تجاوزت المحادثة حدّ الحجم المسموح.', 'MESSAGE_LIMIT', 400)
+    messages.push({ role: item.role, content })
+  }
+  if (!messages.some((message) => message.role === 'user')) throw new ProviderError('تتطلب المحادثة رسالة مستخدم واحدة على الأقل.', 'BAD_MESSAGES', 400)
+  return messages
+}
+
+function extractOpenAIText(data) {
+  const content = data?.choices?.[0]?.message?.content
+  if (typeof content === 'string') return content
+  if (Array.isArray(content)) return content.map((part) => part?.text || '').join('')
+  return ''
+}
+
+export async function completeWithUserKey({ provider: providerId, apiKey, model, system, messages, origin = '' }) {
+  const { provider, key } = credentials(providerId, apiKey)
+  if (typeof model !== 'string' || !model.trim() || model.length > 250) throw new ProviderError('اختر نموذجاً صالحاً.', 'MODEL_REQUIRED', 400)
+  const clean = cleanMessages(system, messages)
+  let data
+  if (provider.family === 'gemini') {
+    const contents = clean
+      .filter((message) => message.role !== 'system')
+      .map((message) => ({ role: message.role === 'assistant' ? 'model' : 'user', parts: [{ text: message.content }] }))
+    const systemText = clean.find((message) => message.role === 'system')?.content
+    data = await requestJson(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key, Accept: 'application/json' },
+        body: JSON.stringify({
+          ...(systemText ? { systemInstruction: { parts: [{ text: systemText }] } } : {}),
+          contents,
+          generationConfig: { maxOutputTokens: 2048 },
+        }),
+      },
+      provider.name,
+      90_000,
+    )
+    const text = (data?.candidates?.[0]?.content?.parts || []).map((part) => part?.text || '').join('')
+    if (!text.trim()) throw new ProviderError('لم يُرجع المزوّد إجابة نصية.', 'EMPTY_REPLY', 502)
+    return { text }
+  }
+
+  const headers = { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', Accept: 'application/json' }
+  if (providerId === 'openrouter' && origin) {
+    headers['HTTP-Referer'] = origin
+    headers['X-Title'] = 'AI Operating System'
+  }
+  data = await requestJson(provider.chatUrl, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ model, messages: clean, stream: false, max_tokens: 2048 }),
+  }, provider.name, 90_000)
+  const text = extractOpenAIText(data)
+  if (!text.trim()) throw new ProviderError('لم يُرجع المزوّد إجابة نصية.', 'EMPTY_REPLY', 502)
+  return { text }
+}

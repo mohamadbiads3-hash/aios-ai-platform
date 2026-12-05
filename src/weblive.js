@@ -1,0 +1,222 @@
+/**
+ * بحث ويب حقيقي — يجلب معلومات من الشبكة فعلياً (لا توليد تخميني).
+ *
+ * المصادر كلها عامة وبلا مفاتيح:
+ *   • ويكيبيديا العربية/الإنجليزية — ملخصات مقالات كمصادر نصية.
+ *   • Open-Meteo — طقس حقيقي لأي مدينة (تحديد الموقع ثم التوقّع).
+ *
+ * كل نداء يُرجع أيضاً روابط حقيقية تُعرض للمستخدم كمصادر قابلة للنقر.
+ * عند تعذّر الوصول (منشأ غير موافَق عليه أو انقطاع) نُرجع null ليتحول
+ * المحرّك إلى البديل، ولا نخترع نتيجة.
+ */
+import { http } from './lib/http'
+
+const DIACRITICS = /[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g
+
+export function normAr(s) {
+  return String(s || '')
+    .replace(DIACRITICS, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .toLowerCase()
+    .trim()
+}
+
+const WEATHER_RE = /(طقس|الجو|حراره|حرارة|مطر|امطار|رياح|رطوبه|رطوبة|ثلج|صقيع|شمس|weather|forecast|temperature)/
+
+const DROP = new Set([
+  'ما', 'ماذا', 'هل', 'كيف', 'كم', 'هو', 'هي', 'الجو', 'جو', 'الطقس', 'طقس', 'حاله', 'حالة',
+  'اليوم', 'غدا', 'غداً', 'بكره', 'بكرة', 'الان', 'الآن', 'حاليا', 'حالياً', 'درجه', 'درجة',
+  'حراره', 'حرارة', 'الرطوبه', 'الرطوبة', 'في', 'فى', 'ب', 'عند', 'مدينه', 'مدينة', 'منطقه', 'منطقة',
+  'الليله', 'الليلة', 'صباحا', 'صباحاً', 'مساء', 'الاسبوع', 'الأسبوع', 'بمئويه', 'مئويه', 'مئوية',
+  'what', 'is', 'the', 'weather', 'today', 'now', 'in', 'temperature', 'forecast', 'tomorrow', 'like',
+])
+
+/** يستخرج أسماء أماكن محتملة من سؤال عربي/إنجليزي. */
+export function placeCandidates(query) {
+  let s = normAr(query)
+  s = s.replace(WEATHER_RE, ' ')
+  s = s.replace(/[?؟،,.!:؛"'()]/g, ' ')
+  const words = s.split(/\s+/).filter(Boolean)
+  const kept = []
+  for (const w of words) {
+    if (DROP.has(w)) continue
+    const stripped = w.replace(/^(بال|ب|فى|في|ل|ال)/, '') || w
+    if (DROP.has(stripped)) continue
+    kept.push(stripped)
+  }
+  const out = []
+  if (kept.length) out.push(kept.join(' '))
+  for (let i = kept.length - 1; i >= 0; i--) out.push(kept[i])
+  const seen = new Set()
+  return out.filter((x) => {
+    if (!x || seen.has(x)) return false
+    seen.add(x)
+    return true
+  })
+}
+
+const WEATHER_CODES = {
+  0: 'سماء صافية', 1: 'صافٍ غالباً', 2: 'غائم جزئياً', 3: 'غائم',
+  45: 'ضباب', 48: 'ضباب متجمّد', 51: 'رذاذ خفيف', 53: 'رذاذ', 55: 'رذاذ كثيف',
+  56: 'رذاذ متجمّد', 57: 'رذاذ متجمّد كثيف', 61: 'مطر خفيف', 63: 'مطر', 65: 'مطر غزير',
+  66: 'مطر متجمّد', 67: 'مطر متجمّد غزير', 71: 'ثلج خفيف', 73: 'ثلج', 75: 'ثلج كثيف',
+  77: 'حبيبات ثلج', 80: 'زخّات مطر خفيفة', 81: 'زخّات مطر', 82: 'زخّات غزيرة',
+  85: 'زخّات ثلج', 86: 'زخّات ثلج كثيفة', 95: 'عاصفة رعدية', 96: 'عاصفة رعدية مع برَد',
+  99: 'عاصفة رعدية شديدة مع برَد',
+}
+
+function codeText(c) {
+  return WEATHER_CODES[c] || `حالة جوية رقم ${c}`
+}
+
+function round(n) {
+  return Math.round(Number(n))
+}
+
+/** طقس حقيقي لمدينة مذكورة في السؤال. يعيد null إن لم يجد المدينة. */
+export async function weatherLookup(query) {
+  const places = placeCandidates(query).slice(0, 4)
+  if (!places.length) return null
+  let lastErr = null
+  for (const place of places) {
+    try {
+      const geo = await http.getJSON(
+        `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(place)}&count=1&language=ar&format=json`,
+      )
+      const city = geo?.results?.[0]
+      if (!city) continue
+      const data = await http.getJSON(
+        `https://api.open-meteo.com/v1/forecast?latitude=${city.latitude}&longitude=${city.longitude}` +
+          '&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m' +
+          '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max' +
+          '&timezone=auto&forecast_days=3',
+      )
+      const cur = data?.current
+      if (!cur) continue
+      const label = [city.name, city.admin1, city.country].filter(Boolean).join('، ')
+      const lines = [
+        `- المدينة: ${label} (${round(city.latitude)}°، ${round(city.longitude)}°)`,
+        `- الآن: ${codeText(cur.weather_code)} · الحرارة ${round(cur.temperature_2m)}°م (محسوسة ${round(cur.apparent_temperature)}°م)`,
+        `- الرطوبة ${round(cur.relative_humidity_2m)}% · الرياح ${round(cur.wind_speed_10m)} كم/س`,
+      ]
+      const daily = data?.daily
+      if (daily?.time?.length) {
+        for (let i = 0; i < Math.min(3, daily.time.length); i++) {
+          const day = i === 0 ? 'اليوم' : i === 1 ? 'غداً' : 'بعد غد'
+          lines.push(
+            `- ${day} (${daily.time[i]}): من ${round(daily.temperature_2m_min[i])}° إلى ${round(daily.temperature_2m_max[i])}° · احتمال المطر ${round(daily.precipitation_probability_max?.[i] ?? 0)}%`,
+          )
+        }
+      }
+      lines.push(`- وقت القياس: ${cur.time || new Date().toISOString()} (توقيت ${data.timezone || 'المدينة'})`)
+      return {
+        kind: 'weather',
+        title: `الطقس — ${city.name}`,
+        notes: lines.join('\n'),
+        sources: [
+          { title: `توقّعات Open-Meteo لـ${city.name}`, url: 'https://open-meteo.com/', host: 'open-meteo.com' },
+          { title: `ويكيبيديا: ${city.name}`, url: `https://ar.wikipedia.org/wiki/${encodeURIComponent(city.name)}`, host: 'ar.wikipedia.org' },
+        ],
+      }
+    } catch (err) {
+      lastErr = err
+      if (err?.code === 'HOST_NOT_APPROVED' || err?.code === 'SECRET_MISSING' || err?.code === 'QUOTA_EXCEEDED') throw err
+    }
+  }
+  if (lastErr && lastErr?.code) {
+    // مشكلة شبكة/منشأ: نُعلم الأعلى ليتحول إلى البديل أو يعرض السبب
+    throw lastErr
+  }
+  return null
+}
+
+/** ملخصات ويكيبيديا — مصادر نصية حقيقية. */
+export async function wikiLookup(query, lang = 'ar') {
+  const api = `https://${lang}.wikipedia.org/w/api.php`
+  const search = await http.getJSON(
+    `${api}?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=3&srprop=snippet&format=json&origin=*`,
+  )
+  const hits = search?.query?.search || []
+  if (!hits.length) return null
+  const titles = hits.map((h) => h.title).slice(0, 3).join('|')
+  const body = await http.getJSON(
+    `${api}?action=query&prop=extracts&exintro=1&explaintext=1&exlimit=3&titles=${encodeURIComponent(titles)}&format=json&origin=*`,
+  )
+  const pages = Object.values(body?.query?.pages || {})
+  const lines = []
+  const sources = []
+  for (const p of pages) {
+    const extract = String(p.extract || '').trim()
+    if (!extract) continue
+    const first = extract.split(/\n\n/)[0].slice(0, 420)
+    lines.push(`- [${p.title}] ${first}`)
+    sources.push({
+      title: `ويكيبيديا: ${p.title}`,
+      url: `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(String(p.title).replace(/ /g, '_'))}`,
+      host: `${lang}.wikipedia.org`,
+    })
+    if (lines.length >= 3) break
+  }
+  if (!lines.length) return null
+  return { kind: 'encyclopedia', title: query, notes: lines.join('\n'), sources }
+}
+
+/** هل السؤال يحتاج معلومة حديثة؟ */
+export function needsLiveInfo(text) {
+  const q = normAr(text)
+  if (q.length < 4) return false
+  return (
+    /(طقس|الجو|حراره|حرارة|امطار|مطر|رياح|رطوبه|رطوبة)/.test(q) ||
+    /(اليوم|الان|حاليا|هذا الاسبوع|هذا الشهر|سعر|اسعار|سهم|عمله|دولار|يورو|ذهب|نتيجه|مباراه|اخبار|خبر|من هو|من هي|ما هي عاصمه|كم عدد|متى|اين تقع|تعريف|بحث عن|حدث|زلزال|انتخابات|اسمنت)/.test(q) ||
+    /(price|weather|news|score|who is|what is|when did|latest|current)/.test(q)
+  )
+}
+
+/**
+ * بحث ويب عام: يجرّب الطقس إن كان السؤال عنه، ثم ويكيبيديا عربية ثم إنجليزية.
+ * يعيد { kind, title, notes, sources } أو null.
+ */
+export async function liveSearch(query) {
+  const q = String(query || '').trim()
+  if (!q) return null
+  const wantsWeather = WEATHER_RE.test(normAr(q))
+
+  if (wantsWeather) {
+    try {
+      const w = await weatherLookup(q)
+      if (w) return w
+    } catch (err) {
+      if (err?.code === 'HOST_NOT_APPROVED' || err?.code === 'SECRET_MISSING' || err?.code === 'QUOTA_EXCEEDED') throw err
+    }
+  }
+
+  const attempts = [['ar', q]]
+  if (wantsWeather) {
+    const places = placeCandidates(q)
+    if (places[0]) attempts.push(['ar', places[0]])
+  }
+  for (const [lang, term] of attempts) {
+    try {
+      const res = await wikiLookup(term, lang)
+      if (res) return res
+    } catch (err) {
+      if (err?.code === 'HOST_NOT_APPROVED' || err?.code === 'SECRET_MISSING' || err?.code === 'QUOTA_EXCEEDED') throw err
+    }
+  }
+  try {
+    const en = await wikiLookup(q, 'en')
+    if (en) return en
+  } catch (err) {
+    if (err?.code === 'HOST_NOT_APPROVED' || err?.code === 'SECRET_MISSING' || err?.code === 'QUOTA_EXCEEDED') throw err
+  }
+  return null
+}
+
+/** نص مرجعي جاهز للضخّ في سياق النموذج المحلي. */
+export function contextBlock(result) {
+  if (!result?.notes) return ''
+  const sources = (result.sources || []).map((s) => `${s.title}: ${s.url}`).join('\n')
+  return `[معلومات حقيقية من الويب — ${new Date().toLocaleString('ar-EG-u-nu-latn')}]\n${result.notes}${sources ? `\nالمصادر:\n${sources}` : ''}\n[/معلومات من الويب]`
+}

@@ -1,0 +1,197 @@
+import express from 'express'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { authenticateRequest } from './auth.js'
+import { completeChat, listAllowedModels } from './llm.js'
+import { completeWithUserKey, listUserKeyModels, ProviderError } from './provider-llm.js'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const appRoot = path.resolve(here, '..')
+const app = express()
+const port = Number.parseInt(process.env.PORT || '8787', 10)
+const isProduction = process.env.NODE_ENV === 'production'
+const allowedOrigins = new Set(
+  String(process.env.APP_ORIGINS || '')
+    .split(',')
+    .map((value) => value.trim().replace(/\/$/, ''))
+    .filter(Boolean),
+)
+
+app.disable('x-powered-by')
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('Referrer-Policy', 'no-referrer')
+  res.setHeader('Cache-Control', 'no-store')
+  const origin = req.get('Origin')
+  if (origin) {
+    const devOrigins = !isProduction && new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:4173'])
+    if (!allowedOrigins.has(origin) && !(devOrigins && devOrigins.has(origin))) {
+      return res.status(403).json({ error: { code: 'ORIGIN_DENIED', message: 'هذا النطاق غير مصرح له بالاتصال بالخادم.' } })
+    }
+    res.setHeader('Access-Control-Allow-Origin', origin)
+    res.setHeader('Vary', 'Origin')
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type')
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+    res.setHeader('Access-Control-Max-Age', '600')
+  }
+  if (req.method === 'OPTIONS') return res.status(204).end()
+  next()
+})
+
+app.use(express.json({ limit: '96kb', strict: true }))
+
+// Health reveals no key, model list, issuer, or deployment configuration.
+app.get('/healthz', (_req, res) => res.status(200).json({ ok: true }))
+
+const minuteBuckets = new Map()
+const dailyBuckets = new Map()
+const ipBuckets = new Map()
+const minuteLimit = Math.max(1, Math.min(Number.parseInt(process.env.LLM_USER_MINUTE_LIMIT || '8', 10) || 8, 30))
+const dailyLimit = Math.max(1, Math.min(Number.parseInt(process.env.LLM_USER_DAILY_LIMIT || '40', 10) || 40, 200))
+const ipMinuteLimit = Math.max(1, Math.min(Number.parseInt(process.env.LLM_IP_MINUTE_LIMIT || '20', 10) || 20, 60))
+
+function consume(bucket, key, windowMs, limit) {
+  const now = Date.now()
+  const current = bucket.get(key)
+  if (!current || now - current.startedAt >= windowMs) {
+    bucket.set(key, { startedAt: now, count: 1 })
+    return true
+  }
+  if (current.count >= limit) return false
+  current.count += 1
+  return true
+}
+
+function cleanupBuckets() {
+  if (minuteBuckets.size + dailyBuckets.size + ipBuckets.size < 5000) return
+  const now = Date.now()
+  for (const [key, value] of minuteBuckets) if (now - value.startedAt > 60_000) minuteBuckets.delete(key)
+  for (const [key, value] of dailyBuckets) if (now - value.startedAt > 86_400_000) dailyBuckets.delete(key)
+  for (const [key, value] of ipBuckets) if (now - value.startedAt > 60_000) ipBuckets.delete(key)
+}
+
+function rateLimit(req, res, next) {
+  cleanupBuckets()
+  const minuteKey = `${req.llmUser}:${Math.floor(Date.now() / 60_000)}`
+  const dayKey = `${req.llmUser}:${new Date().toISOString().slice(0, 10)}`
+  // Do not trust X-Forwarded-For unless the deployment explicitly configures
+  // Express's trusted proxy count. req.ip is used as a secondary coarse guard.
+  const ipKey = String(req.ip || req.socket.remoteAddress || 'unknown')
+  if (!consume(ipBuckets, ipKey, 60_000, ipMinuteLimit)) {
+    return res.status(429).json({ error: { code: 'RATE_LIMITED', message: 'تجاوزت حد الطلبات القصير؛ انتظر دقيقة ثم أعد المحاولة.' } })
+  }
+  if (!consume(minuteBuckets, minuteKey, 60_000, minuteLimit)) {
+    return res.status(429).json({ error: { code: 'RATE_LIMITED', message: 'تجاوزت حد الطلبات القصير لهذا الحساب.' } })
+  }
+  if (!consume(dailyBuckets, dayKey, 86_400_000, dailyLimit)) {
+    return res.status(429).json({ error: { code: 'DAILY_LIMIT', message: 'وصل هذا الحساب إلى الحد اليومي لطلبات Manus.' } })
+  }
+  next()
+}
+
+function providerRateLimit(req, res, next) {
+  cleanupBuckets()
+  const ipKey = `provider:${String(req.ip || req.socket.remoteAddress || 'unknown')}`
+  if (!consume(ipBuckets, ipKey, 60_000, 20)) {
+    return res.status(429).json({ error: { code: 'RATE_LIMITED', message: 'تجاوزت الحد القصير لطلبات المزوّد؛ انتظر دقيقة ثم أعد المحاولة.' } })
+  }
+  next()
+}
+
+function sendSafeError(res, error) {
+  const code = error?.code || 'MANUS_UPSTREAM_ERROR'
+  if (code === 'MANUS_NOT_CONFIGURED') return res.status(503).json({ error: { code, message: 'لم يكتمل إعداد خدمة Manus أو قائمة النماذج في الخادم.' } })
+  if (code === 'MANUS_USAGE_EXHAUSTED') return res.status(402).json({ error: { code, message: 'توقفت خدمة Manus بسبب حد الاستخدام أو الرصيد؛ راجع رصيد المشروع قبل المتابعة.' } })
+  if (['BAD_MESSAGES', 'MESSAGE_LIMIT', 'MODEL_REQUIRED', 'MODEL_NOT_ALLOWED'].includes(code)) {
+    const status = code === 'MODEL_NOT_ALLOWED' ? 403 : 400
+    return res.status(status).json({ error: { code, message: error.message } })
+  }
+  if (code === 'MANUS_TIMEOUT') return res.status(504).json({ error: { code, message: error.message } })
+  if (code === 'EMPTY_COMPLETION') return res.status(502).json({ error: { code, message: error.message } })
+  // Never return upstream bodies or log headers: provider responses can contain
+  // deployment details, and Authorization values must never enter logs.
+  console.error('[llm] upstream request failed', { code, status: error?.status || 0 })
+  return res.status(502).json({ error: { code: 'MANUS_UPSTREAM_ERROR', message: 'تعذّر إكمال الطلب عبر Manus؛ حاول لاحقاً أو راجع إعداد الخادم.' } })
+}
+
+app.get('/api/llm/models', authenticateRequest, async (_req, res) => {
+  try {
+    const models = await listAllowedModels()
+    if (!models.length) return res.status(503).json({ error: { code: 'NO_ALLOWED_MODELS', message: 'لم يتم تفعيل أي نموذج مسموح على الخادم.' } })
+    return res.json({ models })
+  } catch (error) {
+    return sendSafeError(res, error)
+  }
+})
+
+app.post('/api/llm/chat', authenticateRequest, rateLimit, async (req, res) => {
+  try {
+    const result = await completeChat({ model: req.body?.model, messages: req.body?.messages })
+    return res.json(result)
+  } catch (error) {
+    return sendSafeError(res, error)
+  }
+})
+
+function sendProviderError(res, error) {
+  if (error instanceof ProviderError) {
+    return res.status(error.status).json({ error: { code: error.code, message: error.message } })
+  }
+  console.error('[provider] request failed', { code: error?.code || 'PROVIDER_INTERNAL_ERROR' })
+  return res.status(502).json({ error: { code: 'PROVIDER_UPSTREAM_ERROR', message: 'تعذّر إكمال طلب المزوّد؛ لم تُسجّل بيانات المفتاح.' } })
+}
+
+// User-supplied provider keys are accepted only in the request body, used for
+// this upstream call, and never stored or included in logs or error responses.
+app.post('/api/llm/provider/models', providerRateLimit, async (req, res) => {
+  try {
+    const models = await listUserKeyModels({ provider: req.body?.provider, apiKey: req.body?.apiKey, origin: req.get('Origin') || '' })
+    return res.json({ models })
+  } catch (error) {
+    return sendProviderError(res, error)
+  }
+})
+
+app.post('/api/llm/provider/chat', providerRateLimit, async (req, res) => {
+  try {
+    const result = await completeWithUserKey({
+      provider: req.body?.provider,
+      apiKey: req.body?.apiKey,
+      model: req.body?.model,
+      system: req.body?.system,
+      messages: req.body?.messages,
+      origin: req.get('Origin') || '',
+    })
+    return res.json(result)
+  } catch (error) {
+    return sendProviderError(res, error)
+  }
+})
+
+app.use('/api/llm', (_req, res) => res.status(404).json({ error: { code: 'NOT_FOUND', message: 'مسار خدمة النماذج غير معروف.' } }))
+
+// A single Node deployment can serve the built Vite app and its API under one
+// origin. For split hosting, serve `dist/` separately and route `/api/llm/*`
+// to this service; do not copy runtime secrets into Vite build-time variables.
+const distDir = path.join(appRoot, 'dist')
+app.use(express.static(distDir, { index: false, dotfiles: 'deny', fallthrough: true }))
+app.use((req, res, next) => {
+  if (req.method !== 'GET') return next()
+  if (req.path.startsWith('/api/')) return next()
+  return res.sendFile(path.join(distDir, 'index.html'), (error) => error && next(error))
+})
+
+app.use((error, _req, res, _next) => {
+  if (error?.type === 'entity.too.large') {
+    return res.status(413).json({ error: { code: 'BODY_TOO_LARGE', message: 'حجم الطلب أكبر من الحد المسموح.' } })
+  }
+  if (error instanceof SyntaxError && Object.hasOwn(error, 'body')) {
+    return res.status(400).json({ error: { code: 'INVALID_JSON', message: 'صيغة الطلب غير صالحة.' } })
+  }
+  console.error('[server] request failed', { name: error?.name || 'Error' })
+  return res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'حدث خطأ داخلي في الخادم.' } })
+})
+
+app.listen(port, '0.0.0.0', () => {
+  console.log(`[server] listening on ${port}; Manus credentials remain server-side`)
+})

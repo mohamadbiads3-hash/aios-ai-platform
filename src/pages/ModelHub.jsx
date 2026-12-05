@@ -1,0 +1,733 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import Icon from '../components/Icon'
+import QuickConnect from '../components/QuickConnect'
+import { useApp } from '../hooks/useAppState'
+import {
+  ollamaPull, ollamaDelete, ollamaPs, ollamaUnload, ollamaVersion,
+  formatBytes, formatSpeed, formatEta, getEndpoints, CLOUD_ENGINE,
+  diagnose, relayState,
+} from '../engine'
+
+const CATALOG = [
+  { name: 'qwen2.5:0.5b', title: 'Qwen 2.5 نصف مليار', gb: 0.4, tag: 'خفيف', ram: '٢ ج.ب', desc: 'نموذج محادثة بالغ الخفة للأجهزة محدودة الموارد.' },
+  { name: 'llama3.2:1b', title: 'Llama 3.2 صغير', gb: 1.3, tag: 'خفيف', ram: '٤ ج.ب', desc: 'نموذج ميتا الخفيف — توازن جيد بين السرعة والفهم.' },
+  { name: 'gemma3:1b', title: 'Gemma 3 صغير', gb: 0.8, tag: 'خفيف', ram: '٣ ج.ب', desc: 'نموذج جوجل الاقتصادي للمهام اليومية.' },
+  { name: 'tinyllama', title: 'TinyLlama', gb: 0.6, tag: 'خفيف', ram: '٣ ج.ب', desc: 'استجابة خفيفة للأجهزة ذات الذاكرة المحدودة.' },
+  { name: 'qwen2.5-coder:7b', title: 'Qwen 2.5 Coder', gb: 4.7, tag: 'برمجة', ram: '8 ج.ب', desc: 'أقوى نموذج برمجة بحجم صغير — سريع على الأجهزة المتوسطة.' },
+  { name: 'qwen2.5-coder:1.5b', title: 'Qwen 2.5 Coder Tiny', gb: 1.0, tag: 'برمجة', ram: '4 ج.ب', desc: 'أخفّ نموذج للبرمجة — يعمل على الأجهزة الضعيفة.' },
+  { name: 'qwen3:8b', title: 'Qwen 3', gb: 5.2, tag: 'عام', ram: '10 ج.ب', desc: 'نموذج عربي/إنجليزي متوازن مع تفكير منطقي جيد.' },
+  { name: 'qwen3-coder:30b', title: 'Qwen 3 Coder', gb: 19, tag: 'برمجة', ram: '24 ج.ب', desc: 'للمشاريع الكبيرة وإعادة الهيكلة — يحتاج ذاكرة وفيرة.' },
+  { name: 'gemma3:27b', title: 'Gemma 3', gb: 17, tag: 'عام', ram: '22 ج.ب', desc: 'نموذج جوجل المفتوح بفهم قوي للسياق الطويل.' },
+  { name: 'gemma3:4b', title: 'Gemma 3 صغير', gb: 3.3, tag: 'عام', ram: '6 ج.ب', desc: 'اقتصادي وسريع، مناسب للحاسوب المحمول.' },
+  { name: 'llama3.3:70b', title: 'Llama 3.3', gb: 43, tag: 'متقدم', ram: '64 ج.ب', desc: 'أعلى جودة محلية — يتطلب جهازاً قوياً أو كرت شاشة كبير.' },
+  { name: 'llama3.2:3b', title: 'Llama 3.2', gb: 2.0, tag: 'عام', ram: '6 ج.ب', desc: 'خفيف جداً — أفضل بداية لجهاز بذاكرة ٨ ج.ب.' },
+  { name: 'deepseek-r1:8b', title: 'DeepSeek R1', gb: 4.9, tag: 'تفكير', ram: '10 ج.ب', desc: 'يشرح خطوات استنتاجه — ممتاز للرياضيات والتحليل.' },
+  { name: 'deepseek-r1:1.5b', title: 'DeepSeek R1 صغير', gb: 1.1, tag: 'تفكير', ram: '4 ج.ب', desc: 'نسخة خفيفة تعرض التفكير أيضاً — بداية ممتازة.' },
+  { name: 'llava:7b', title: 'LLaVA', gb: 4.7, tag: 'صور', ram: '10 ج.ب', desc: 'يقرأ الصور المرفقة ويصفها — رؤية حاسوبية محلياً.' },
+  { name: 'phi4:14b', title: 'Phi-4', gb: 9.1, tag: 'عام', ram: '16 ج.ب', desc: 'نموذج مايكروسوفت المكثّف — دقيق واقتصادي.' },
+  { name: 'nomic-embed-text', title: 'Nomic Embed', gb: 0.3, tag: 'تضمين', ram: '2 ج.ب', desc: 'نموذج تضمين للبحث الدلالي داخل التطبيقات.' },
+]
+
+const TAGS = ['الكل', 'خفيف', 'برمجة', 'عام', 'تفكير', 'صور', 'متقدم', 'تضمين']
+const MAX_CONCURRENT_PULLS = 2
+
+function Card({ children, className = '' }) {
+  return <section className={`rounded-2xl glass p-3.5 ${className}`}>{children}</section>
+}
+
+export default function ModelHub() {
+  const {
+    ollama, refreshOllama, settings, setSettings, pushToast, services,
+  } = useApp()
+  const navigate = useNavigate()
+  const [refreshing, setRefreshing] = useState(false)
+  const [version, setVersion] = useState('')
+  const [loaded, setLoaded] = useState([])
+  const [query, setQuery] = useState('')
+  const [catalogQuery, setCatalogQuery] = useState('')
+  const [sort, setSort] = useState('name')
+  const [tag, setTag] = useState('الكل')
+  const [pulls, setPulls] = useState({})
+  const [confirmDelete, setConfirmDelete] = useState(null)
+  const [customName, setCustomName] = useState('')
+  const [diag, setDiag] = useState(null)
+  const [diagBusy, setDiagBusy] = useState(false)
+  const controllers = useRef({})
+  const stats = useRef({})
+  const ollamaConnected = ollama.status === 'online'
+
+  const refresh = useCallback(async (silent) => {
+    setRefreshing(true)
+    const models = await refreshOllama(silent)
+    const [ps, v] = await Promise.all([ollamaPs().catch(() => []), ollamaVersion()])
+    setLoaded(ps)
+    setVersion(v)
+    setRefreshing(false)
+    return models
+  }, [refreshOllama])
+
+  useEffect(() => { refresh() }, [refresh])
+
+  const installedMap = useMemo(() => {
+    const m = new Map()
+    for (const x of ollama.models) m.set(x.name, x)
+    return m
+  }, [ollama.models])
+
+  const totalSize = useMemo(() => ollama.models.reduce((s, m) => s + (m.size || 0), 0), [ollama.models])
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    let list = ollama.models.filter((m) => !q || m.name.toLowerCase().includes(q))
+    if (sort === 'size') list = [...list].sort((a, b) => b.size - a.size)
+    else if (sort === 'recent') list = [...list].sort((a, b) => String(b.modified || '').localeCompare(String(a.modified || '')))
+    else list = [...list].sort((a, b) => a.name.localeCompare(b.name))
+    return list
+  }, [ollama.models, query, sort])
+
+  const catalog = useMemo(() => {
+    const q = catalogQuery.trim().toLowerCase()
+    return CATALOG.filter((c) => (tag === 'الكل' || c.tag === tag)
+      && (!q || `${c.name} ${c.title} ${c.desc} ${c.tag}`.toLowerCase().includes(q)))
+  }, [tag, catalogQuery])
+
+  const isInstalled = (name) => {
+    if (installedMap.has(name)) return true
+    const base = name.split(':')[0]
+    return [...installedMap.keys()].some((k) => k.split(':')[0] === base && k === name)
+  }
+
+  const startPull = async (name, meta = {}) => {
+    const clean = String(name || '').trim()
+    if (!clean) { pushToast('اكتب اسم النموذج أولاً', 'warn'); return }
+    if (pulls[clean]?.active) return
+    if (Object.keys(controllers.current).length >= MAX_CONCURRENT_PULLS) {
+      pushToast(`يمكن تنزيل نموذجين بالتزامن كحد أقصى`, 'warn')
+      return
+    }
+    const ctrl = new AbortController()
+    controllers.current[clean] = ctrl
+    stats.current[clean] = { lastAt: Date.now(), lastDone: 0, speed: 0 }
+    setPulls((p) => ({
+      ...p,
+      [clean]: { active: true, percent: 0, status: 'بدء التنزيل…', completed: 0, total: 0, speed: 0, eta: 0, title: meta.title || clean },
+    }))
+    try {
+      await ollamaPull({
+        name: clean,
+        signal: ctrl.signal,
+        onProgress: (info) => {
+          const st = stats.current[clean] || { lastAt: Date.now(), lastDone: 0, speed: 0 }
+          const now = Date.now()
+          const dt = (now - st.lastAt) / 1000
+          if (dt >= 0.7 && info.completed > st.lastDone) {
+            const inst = (info.completed - st.lastDone) / dt
+            st.speed = st.speed ? st.speed * 0.6 + inst * 0.4 : inst
+            st.lastAt = now
+            st.lastDone = info.completed
+          }
+          const remaining = info.total ? Math.max(0, info.total - info.completed) : 0
+          const eta = st.speed > 0 && remaining ? remaining / st.speed : 0
+          setPulls((p) => ({
+            ...p,
+            [clean]: {
+              active: info.status !== 'success',
+              percent: info.percent || 0,
+              status: info.status,
+              completed: info.completed || 0,
+              total: info.total || 0,
+              speed: st.speed || 0,
+              eta,
+              title: meta.title || clean,
+            },
+          }))
+        },
+      })
+      setPulls((p) => ({ ...p, [clean]: { ...(p[clean] || {}), active: false, percent: 100, status: 'success', done: true } }))
+      await refresh(true)
+      pushToast(`تم تنزيل ${clean} — أُضيف لقائمة الاستخدام`, 'ok')
+      if (meta.autoSelect) setSettings({ provider: 'local', localModel: clean })
+      setTimeout(() => setPulls((p) => { const n = { ...p }; delete n[clean]; return n }), 5000)
+    } catch (err) {
+      const aborted = err?.name === 'AbortError' || /abort/i.test(err?.message || '')
+      setPulls((p) => ({
+        ...p,
+        [clean]: {
+          ...(p[clean] || {}), active: false, percent: aborted ? (p[clean]?.percent || 0) : 0,
+          status: aborted ? 'ملغى' : 'فشل', cancelled: aborted,
+          error: aborted ? '' : (err?.message || 'فشل التنزيل'),
+          hint: aborted ? '' : (err?.hint || ''),
+        },
+      }))
+      const message = err?.hint ? `${err?.message || 'فشل التنزيل'} — ${err.hint}` : (err?.message || 'فشل التنزيل')
+      pushToast(aborted ? 'تم إلغاء التنزيل' : message, aborted ? 'info' : 'error')
+    } finally {
+      delete controllers.current[clean]
+    }
+  }
+
+  const cancelPull = (name) => {
+    try { controllers.current[name]?.abort() } catch { /* ignore */ }
+  }
+
+  const removeModel = async (name) => {
+    try {
+      await ollamaDelete(name)
+      pushToast(`تم حذف ${name}`, 'ok')
+      setConfirmDelete(null)
+      if (settings.localModel === name) setSettings({ localModel: '' })
+      await refresh(true)
+    } catch (err) {
+      pushToast(err?.message || 'تعذّر حذف النموذج', 'error')
+    }
+  }
+
+  const unload = async (name) => {
+    const ok = await ollamaUnload(name)
+    pushToast(ok ? `تم تحرير ${name} من الذاكرة` : 'تعذّر تحرير النموذج — قد يكون Ollama قديماً', ok ? 'ok' : 'warn')
+    refresh(true)
+  }
+
+  const runDiag = async () => {
+    setDiagBusy(true)
+    try {
+      const d = await diagnose('ollama')
+      setDiag(d)
+      if (d.ok) {
+        pushToast(d.viaBridge ? 'نجح الاتصال عبر الجسر — سيُستخدم تلقائياً' : 'Ollama يعمل بشكل مباشر', 'ok')
+        await refresh(true)
+      } else {
+        pushToast('وجدت سبب المشكلة — التفاصيل أدناه', 'warn')
+      }
+    } catch (err) {
+      pushToast(err?.message || 'تعذّر التشخيص', 'error')
+    } finally {
+      setDiagBusy(false)
+    }
+  }
+
+  const retryPull = (name, meta = {}) => {
+    setPulls((p) => { const n = { ...p }; delete n[name]; return n })
+    setTimeout(() => startPull(name, meta), 30)
+  }
+
+  const activePulls = Object.entries(pulls).filter(([, v]) => v.active)
+  const failedPulls = Object.entries(pulls).filter(([, v]) => !v.active && v.error)
+  const cancelledPulls = Object.entries(pulls).filter(([, v]) => !v.active && v.cancelled)
+  const deviceMem = Number(typeof navigator !== 'undefined' ? (navigator.deviceMemory || 0) : 0)
+  const cancelAll = () => {
+    for (const key of Object.keys(controllers.current)) {
+      try { controllers.current[key].abort() } catch { /* تجاهل */ }
+    }
+  }
+  const fitLabel = (gb) => {
+    if (!deviceMem || !gb) return null
+    if (gb <= deviceMem * 0.4) return { text: 'خفيف', tone: 'chip-on' }
+    if (gb <= deviceMem * 0.65) return { text: 'مناسب لجهازك', tone: 'chip-accent' }
+    return { text: 'ثقيل على جهازك', tone: '' }
+  }
+
+  return (
+    <div className="h-full overflow-y-auto scroll-thin">
+      <div className="max-w-6xl mx-auto px-3 md:px-6 py-4 pb-[calc(env(safe-area-inset-bottom,0px)+30px)]">
+        {/* رأس */}
+        <div className="flex items-start justify-between gap-3 mb-3">
+          <div className="min-w-0">
+            <h1 className="text-lg md:text-xl font-extrabold text-white flex items-center gap-2">
+              <span className="w-8 h-8 rounded-xl grad-primary flex items-center justify-center shrink-0">
+                <Icon name="HardDrive" size={16} className="text-white" />
+              </span>
+              مركز النماذج المحلية
+            </h1>
+            <p className="text-[11px] text-slate-400 mt-1.5">
+              يدير النماذج على مضيف Ollama المتصل؛ وعند استخدام الهاتف لا يعني ذلك تنزيل ملف النموذج مباشرة إلى الهاتف من المتصفح.
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              onClick={() => refresh()}
+              className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-[10.5px] font-semibold text-slate-300 transition-all"
+            >
+              <Icon name="RefreshCw" size={12} className={refreshing ? 'animate-spin' : ''} /> فحص
+            </button>
+            <button
+              onClick={() => navigate('/status')}
+              className="p-2 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-slate-300"
+              title="مركز الاتصال والتشخيص"
+            >
+              <Icon name="Sliders" size={13} />
+            </button>
+            <button
+              onClick={() => navigate('/lab')}
+              className="p-2 rounded-xl border border-violet-400/25 bg-violet-500/10 hover:bg-violet-500/20 text-violet-200"
+              title="مختبر النماذج — قياس ومقارنة"
+            >
+              <Icon name="FlaskConical" size={13} />
+            </button>
+          </div>
+        </div>
+
+        {/* بطاقات الحالة */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">
+          {[
+            { label: 'النماذج المثبّتة', value: ollama.models.length, icon: 'Layers', tone: 'text-indigo-300' },
+            { label: 'المساحة المستخدمة', value: formatBytes(totalSize), icon: 'HardDrive', tone: 'text-sky-300' },
+            { label: 'محمّل في الذاكرة', value: loaded.length, icon: 'Cpu', tone: 'text-emerald-300' },
+            { label: 'تنزيلات جارية', value: activePulls.length, icon: 'Download', tone: 'text-amber-300' },
+          ].map((k) => (
+            <div key={k.label} className="rounded-xl border border-white/[0.07] bg-white/[0.025] px-2.5 py-2">
+              <div className="flex items-center gap-1.5 mb-1">
+                <Icon name={k.icon} size={11} className={k.tone} />
+                <span className="text-[9.5px] text-slate-500">{k.label}</span>
+              </div>
+              <p className="text-[15px] font-extrabold text-slate-100 leading-none">{k.value}</p>
+            </div>
+          ))}
+        </div>
+
+        {/* الحالة */}
+        <div role="status" aria-live="polite" className={`rounded-2xl border p-3.5 mb-3 ${ollamaConnected ? 'border-emerald-400/25 bg-emerald-400/[0.06]' : 'border-amber-400/25 bg-amber-400/[0.06]'}`}>
+          <div className="flex items-center gap-2.5">
+            <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${ollamaConnected ? 'bg-emerald-400 dot-live' : 'bg-amber-400'}`} />
+            <div className="flex-1 min-w-0">
+              <p className="text-[12px] font-bold text-slate-100">
+                {ollamaConnected
+                  ? `Ollama متصل${version ? ` · v${version}` : ''} — ${ollama.models.length ? `${ollama.models.length} نموذج مثبّت` : 'لا توجد نماذج مثبّتة بعد'}`
+                  : ollama.status === 'checking' ? 'جارٍ فحص Ollama…' : 'Ollama غير متصل على هذا الجهاز'}
+              </p>
+              <p className="text-[10px] text-slate-400 mt-0.5 leading-relaxed">
+                {ollamaConnected
+                  ? `${ollama.models.length ? 'قائمة النماذج منفصلة عن حالة الاتصال.' : 'الاتصال يعمل ويمكنك تنزيل نموذج للبدء.'} يُقرأ مباشرة من ${getEndpoints().ollamaEffective}${getEndpoints().relay ? ' (عبر الجسر)' : ''}`
+                  : ollama.error || 'شغّل Ollama واسمح بمنشأ هذا الموقع — التفاصيل في مركز الاتصال.'}
+              </p>
+            </div>
+            {!ollamaConnected && (
+              <button onClick={() => navigate('/status')} className="shrink-0 text-[10.5px] font-semibold px-2.5 py-1.5 rounded-lg btn-primary text-white flex items-center gap-1">
+                <Icon name="Wrench" size={11} /> حلّها
+              </button>
+            )}
+          </div>
+            {!ollamaConnected && (
+              <div className="mt-2.5 grid sm:grid-cols-3 gap-1.5">
+              { [`set OLLAMA_ORIGINS=${window.location.origin}`, 'ollama serve', 'ollama pull llama3.2:3b'].map((c) => (
+                <button
+                  key={c}
+                  onClick={() => { navigator.clipboard.writeText(c); pushToast('تم النسخ', 'ok') }}
+                  className="codeblock text-[10px] text-indigo-200 bg-[#060A13] border border-white/[0.07] rounded-lg px-2 py-1.5 hover:border-indigo-400/40 transition-colors text-left ltr"
+                  dir="ltr"
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+            <button
+              onClick={runDiag}
+              disabled={diagBusy}
+              className="text-[10.5px] px-2.5 py-1.5 rounded-lg border border-indigo-400/30 bg-indigo-500/10 text-indigo-200 hover:bg-indigo-500/20 flex items-center gap-1.5 disabled:opacity-50"
+            >
+              {diagBusy ? <Icon name="Loader2" size={11} className="animate-spin" /> : <Icon name="Stethoscope" size={11} />}
+              تشخيص دقيق للمشكلة
+            </button>
+            <span className="text-[9.5px] text-slate-500">
+              يكشف: الخدمة مغلقة؟ أم المتصفح يمنع القراءة؟ أم الجسر يحلّها؟
+            </span>
+          </div>
+
+          {diag && (
+            <div className="mt-2 rounded-xl border border-white/[0.08] bg-[#060A13]/80 p-2.5">
+              <div className="flex items-center gap-1.5 mb-1.5">
+                <Icon name={diag.ok ? 'CheckCircle2' : 'AlertTriangle'} size={12} className={diag.ok ? 'text-emerald-400' : 'text-amber-400'} />
+                <span className="text-[11px] font-bold text-slate-100">
+                  {diag.ok
+                    ? (diag.viaBridge ? 'تم الحل عبر جسر التحكم — كل شيء جاهز' : 'الاتصال المباشر يعمل')
+                    : diag.corsBlocked ? 'Ollama يعمل، لكن المتصفح يمنع قراءة رده' : 'لم أجد Ollama على هذا الجهاز'}
+                </span>
+              </div>
+              <div className="space-y-1">
+                {diag.steps.map((s, i) => (
+                  <div key={i} className="flex gap-1.5 text-[10px]">
+                    <Icon name={s.ok ? 'Check' : 'X'} size={9} className={`shrink-0 mt-0.5 ${s.ok ? 'text-emerald-400' : 'text-rose-400'}`} />
+                    <span className="text-slate-400"><span className="text-slate-300">{s.label}: </span>{s.detail}</span>
+                  </div>
+                ))}
+              </div>
+              {!diag.ok && diag.hints.length > 0 && (
+                <div className="mt-2 space-y-1">
+                  <p className="text-[9.5px] text-slate-500">نفّذ أحد هذه الأوامر ثم أعد الفحص:</p>
+                  {diag.hints.map((h) => (
+                    <button
+                      key={h}
+                      onClick={() => { navigator.clipboard.writeText(h); pushToast('تم النسخ', 'ok') }}
+                      dir="ltr"
+                      className="codeblock w-full text-left text-[10px] text-indigo-200 bg-[#04060C] border border-white/[0.07] rounded-lg px-2 py-1.5 hover:border-indigo-400/40 ltr"
+                    >
+                      {h}
+                    </button>
+                  ))}
+                  <p className="text-[9.5px] text-emerald-300/80 leading-relaxed">
+                    الأسهل: شغّل جسر التحكم من مركز التحكم بالكمبيوتر مرة واحدة — يمرّر Ollama تلقائياً بلا أي أمر إضافي.
+                  </p>
+                </div>
+              )}
+              {relayState() === 'active' && (
+                <p className="text-[9.5px] text-emerald-300/80 mt-1.5">التمرير التلقائي عبر الجسر مُفعّل الآن.</p>
+              )}
+            </div>
+          )}
+        </div>
+
+        {(activePulls.length > 0 || failedPulls.length > 0 || cancelledPulls.length > 0) && (
+          <Card className="mb-3">
+            <div className="flex flex-wrap items-center gap-2 mb-2">
+              <Icon name="Download" size={13} className="text-amber-300" />
+              <h2 className="text-[12px] font-bold text-slate-100">طابور التنزيلات</h2>
+              <span className="chip">{activePulls.length} جارٍ · {failedPulls.length} فشل · {cancelledPulls.length} ملغى</span>
+              <div className="flex-1" />
+              {activePulls.length > 0 && (
+                <button onClick={cancelAll} className="text-[10px] text-rose-300 hover:text-rose-200 border border-rose-400/25 bg-rose-500/10 px-2 py-1 rounded-lg">
+                  إلغاء الكل
+                </button>
+              )}
+              {failedPulls.length + cancelledPulls.length > 0 && (
+                <button
+                  onClick={() => [...failedPulls, ...cancelledPulls].forEach(([name, p]) => retryPull(name, { title: p.title }))}
+                  className="text-[10px] text-indigo-300 hover:text-indigo-200 border border-indigo-400/25 bg-indigo-500/10 px-2 py-1 rounded-lg"
+                >
+                  إعادة المحاولة للمتوقف
+                </button>
+              )}
+            </div>
+            <div className="space-y-2">
+              {[...activePulls, ...failedPulls, ...cancelledPulls].map(([name, p]) => (
+                <div key={name}>
+                  <div className="flex items-center gap-1.5 mb-0.5">
+                    <span className="text-[10px] text-slate-300 truncate ltr flex-1 text-right" dir="ltr">{name}</span>
+                    <span className="text-[9px] text-slate-500 shrink-0">{p.active ? `${p.percent || 0}%` : p.cancelled ? 'ملغى' : 'فشل'}</span>
+                  </div>
+                  <PullBar pull={p} onCancel={() => cancelPull(name)} onRetry={() => retryPull(name, { title: p.title })} />
+                </div>
+              ))}
+            </div>
+          </Card>
+        )}
+
+        <div className="mb-3">
+          <QuickConnect onDone={() => refresh(true)} />
+        </div>
+
+        {/* تنزيل بنموذج مخصص */}
+        <Card className="mb-3">
+          <div className="flex items-center gap-2 mb-2">
+            <Icon name="Download" size={13} className="text-indigo-300" />
+            <h2 className="text-[12px] font-bold text-slate-100">تنزيل أي نموذج بالاسم</h2>
+            <span className="text-[9.5px] text-slate-500 ms-auto">من مكتبة Ollama</span>
+          </div>
+          <div className="flex gap-1.5">
+            <input
+              value={customName}
+              aria-label="اسم نموذج Ollama المراد تنزيله"
+              onChange={(e) => setCustomName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') startPull(customName, { autoSelect: true }) }}
+              placeholder="mistral:7b أو qwen2.5:14b أو أي اسم بالوسم"
+              dir="ltr"
+              className="field rounded-lg flex-1 px-2.5 py-2 text-[11.5px] text-slate-100 outline-none ltr text-left"
+            />
+            <button
+              onClick={() => startPull(customName, { autoSelect: true })}
+              disabled={!customName.trim() || (activePulls.length >= MAX_CONCURRENT_PULLS && !pulls[customName.trim()]?.active)}
+              className="btn-primary text-white text-[11px] font-semibold px-3 rounded-lg flex items-center gap-1 disabled:opacity-40"
+            >
+              <Icon name="Download" size={11} /> تنزيل
+            </button>
+          </div>
+          {pulls[customName.trim()] && (
+            <PullBar
+              pull={pulls[customName.trim()]}
+              onCancel={() => cancelPull(customName.trim())}
+              onRetry={() => retryPull(customName.trim(), { autoSelect: true })}
+            />
+          )}
+        </Card>
+
+        {/* المثبّتة */}
+        <Card className="mb-3">
+          <div className="flex flex-wrap items-center gap-2 mb-2">
+            <h2 className="text-[12px] font-bold text-slate-100 flex items-center gap-1.5">
+              <Icon name="Check" size={13} className="text-emerald-300" /> النماذج المثبّتة
+            </h2>
+            <span className="chip">{ollama.models.length}</span>
+            <div className="flex-1" />
+            <div className="field rounded-lg flex items-center gap-1.5 px-2 py-1 w-[140px] sm:w-[180px]">
+              <Icon name="Search" size={11} className="text-slate-500 shrink-0" />
+              <input
+                value={query}
+                aria-label="البحث في النماذج المثبّتة"
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="بحث…"
+                className="bg-transparent outline-none w-full text-[11px] text-slate-200 placeholder:text-slate-500"
+              />
+            </div>
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value)}
+              className="field rounded-lg px-1.5 py-1 text-[10.5px] text-slate-300 bg-[#060A13] outline-none"
+            >
+              <option value="name">بالاسم</option>
+              <option value="size">بالحجم</option>
+              <option value="recent">الأحدث</option>
+            </select>
+          </div>
+
+          {ollama.models.length === 0 ? (
+            <div className="text-center py-7">
+              <div className="w-12 h-12 rounded-2xl border border-white/10 bg-white/[0.03] flex items-center justify-center mx-auto mb-2">
+                <Icon name="Cpu" size={20} className="text-slate-600" />
+              </div>
+              <p className="text-[11.5px] text-slate-300 font-semibold">لا نماذج مثبّتة بعد</p>
+              <p className="text-[10px] text-slate-500 mt-1 max-w-[300px] mx-auto leading-relaxed">
+                ابدأ بنموذج خفيف مثل <span dir="ltr" className="ltr text-indigo-300">llama3.2:3b</span> — أقل من ٢ ج.ب ويعمل على معظم الأجهزة.
+              </p>
+              <button onClick={() => startPull('llama3.2:3b', { autoSelect: true })} className="mt-2.5 btn-primary text-white text-[11px] font-semibold px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5">
+                <Icon name="Download" size={11} /> تنزيل نموذج البداية
+              </button>
+            </div>
+          ) : visible.length === 0 ? (
+            <p className="text-[11px] text-slate-500 text-center py-5">لا نتائج للبحث</p>
+          ) : (
+            <div className="space-y-1.5">
+              {visible.map((m) => {
+                const isActive = settings.localModel === m.name && settings.provider === 'local'
+                const inRam = loaded.find((l) => l.name === m.name)
+                return (
+                  <div key={m.name} className="group flex items-center gap-2 px-2.5 py-2 rounded-xl border border-white/[0.06] bg-white/[0.02] hover:bg-white/[0.04] transition-colors">
+                    <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border ${isActive ? 'bg-indigo-500/20 border-indigo-400/30 text-indigo-300' : 'bg-white/[0.04] border-white/[0.07] text-slate-400'}`}>
+                      <Icon name="Cpu" size={13} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[11.5px] font-semibold text-slate-100 truncate ltr text-right" dir="ltr">{m.name}</p>
+                      <p className="text-[9.5px] text-slate-500">
+                        {formatBytes(m.size)}
+                        {m.params ? ` · ${m.params}` : ''}
+                        {m.quant ? ` · ${m.quant}` : ''}
+                        {inRam ? ` · في الذاكرة${inRam.size ? ` · محمّل ${formatBytes(inRam.size)}` : ''}${inRam.vram ? ` · VRAM ${formatBytes(inRam.vram)}` : ''}${inRam.until && Number.isFinite(Date.parse(inRam.until)) ? ` · حتى ${new Date(inRam.until).toLocaleTimeString()}` : ''}` : ''}
+                      </p>
+                    </div>
+                    {isActive && <span className="chip chip-accent">نشط</span>}
+                    {inRam && (
+                      <button onClick={() => unload(m.name)} className="p-1.5 rounded-lg text-slate-500 hover:text-amber-300 hover:bg-amber-500/10" title="تحرير من الذاكرة" aria-label={`تحرير ${m.name} من الذاكرة`}>
+                        <Icon name="Power" size={12} />
+                      </button>
+                    )}
+                    <button
+                      onClick={() => { navigator.clipboard.writeText(m.name); pushToast('نُسخ اسم النموذج', 'ok') }}
+                      className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.07] opacity-0 group-hover:opacity-100"
+                      title="نسخ الاسم"
+                      aria-label={`نسخ اسم ${m.name}`}
+                    >
+                      <Icon name="Copy" size={12} />
+                    </button>
+                    <button
+                      onClick={() => { setSettings({ provider: 'local', localModel: m.name }); pushToast(`تم اختيار ${m.name}`, 'ok') }}
+                      disabled={isActive}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-300 hover:bg-indigo-500/10 disabled:opacity-30"
+                      title="استخدام"
+                      aria-label={`استخدام ${m.name}`}
+                    >
+                      <Icon name="Play" size={12} />
+                    </button>
+                    {confirmDelete === m.name ? (
+                      <div role="group" aria-label={`تأكيد حذف ${m.name}`} className="flex items-center gap-1">
+                        <span className="sr-only">سيُحذف النموذج نهائياً من القرص: {m.name}</span>
+                        <button onClick={() => removeModel(m.name)} className="text-[9.5px] px-1.5 py-1 rounded bg-rose-500/25 text-rose-200 hover:bg-rose-500/40" aria-label={`تأكيد حذف ${m.name} من القرص`}>حذف</button>
+                        <button onClick={() => setConfirmDelete(null)} className="text-[9.5px] px-1.5 py-1 rounded bg-white/10 text-slate-300">إلغاء</button>
+                      </div>
+                    ) : (
+                      <button
+                        onClick={() => setConfirmDelete(m.name)}
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-rose-300 hover:bg-rose-500/10"
+                        title="حذف من القرص"
+                        aria-label={`حذف ${m.name} من القرص`}
+                      >
+                        <Icon name="Trash2" size={12} />
+                      </button>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </Card>
+
+        {/* الكتالوج */}
+        <Card>
+          <div className="flex flex-wrap items-center gap-1.5 mb-2">
+            <h2 className="text-[12px] font-bold text-slate-100 flex items-center gap-1.5">
+              <Icon name="Download" size={13} className="text-indigo-300" /> كتالوج النماذج
+            </h2>
+            <div className="field rounded-lg flex items-center gap-1.5 px-2 py-1 w-[140px] sm:w-[180px]">
+              <Icon name="Search" size={11} className="text-slate-500 shrink-0" />
+              <input
+                value={catalogQuery}
+                onChange={(e) => setCatalogQuery(e.target.value)}
+                aria-label="البحث في كتالوج النماذج"
+                placeholder="بحث في الكتالوج…"
+                className="bg-transparent outline-none w-full text-[11px] text-slate-200 placeholder:text-slate-500"
+              />
+            </div>
+            <div className="flex-1" />
+            <div className="flex gap-1 overflow-x-auto scroll-thin">
+              {TAGS.map((t) => (
+                <button
+                  key={t}
+                  onClick={() => setTag(t)}
+                  aria-pressed={tag === t}
+                  className={`shrink-0 text-[10px] px-2 py-1 rounded-lg border transition-colors ${tag === t ? 'border-indigo-400/40 bg-indigo-500/15 text-indigo-200' : 'border-white/[0.07] text-slate-400 hover:bg-white/[0.05]'}`}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {catalog.length === 0 ? (
+            <p className="text-[11px] text-slate-500 text-center py-5" role="status">لا نتائج في الكتالوج لهذا البحث أو التصنيف</p>
+          ) : <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            {catalog.map((c) => {
+              const pull = pulls[c.name]
+              const installed = isInstalled(c.name)
+              const fit = fitLabel(c.gb)
+              return (
+                <div key={c.name} className="rounded-xl border border-white/[0.07] bg-white/[0.025] p-2.5 flex flex-col">
+                  <div className="flex items-start gap-1.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[11.5px] font-bold text-slate-100">{c.title}</span>
+                        <span className="chip chip-accent">{c.tag}</span>
+                      </div>
+                      <p className="text-[9.5px] text-slate-500 mt-0.5 ltr text-right" dir="ltr">{c.name}</p>
+                    </div>
+                    {installed && <Icon name="Check" size={13} className="text-emerald-400 shrink-0" />}
+                  </div>
+                  <p className="text-[10px] text-slate-400 leading-relaxed mt-1.5 flex-1">{c.desc}</p>
+                  <div className="flex items-center gap-1.5 mt-1.5 mb-1.5">
+                    <span className="chip" title="حجم تقريبي للتنزيل"><Icon name="HardDrive" size={8} /> نحو {c.gb} ج.ب</span>
+                    <span className="chip" title="تقدير تقريبي لذاكرة التشغيل؛ يتغير بحسب التكميم والسياق"><Icon name="Cpu" size={8} /> RAM نحو {c.ram}</span>
+                    {fit && <span className={`chip ${fit.tone}`}>{fit.text}</span>}
+                  </div>
+
+                  {pull ? (
+                    <PullBar
+                      pull={pull}
+                      onCancel={() => cancelPull(c.name)}
+                      onRetry={() => retryPull(c.name, { title: c.title })}
+                    />
+                  ) : (
+                    <button
+                      onClick={() => startPull(c.name, { title: c.title })}
+                      disabled={installed || (activePulls.length >= MAX_CONCURRENT_PULLS && !pull?.active)}
+                      className={`w-full py-1.5 rounded-lg text-[10.5px] font-semibold flex items-center justify-center gap-1 transition-all ${installed ? 'bg-white/[0.04] text-slate-500 cursor-default' : 'btn-primary text-white'}`}
+                    >
+                      <Icon name={installed ? 'Check' : 'Download'} size={11} />
+                      {installed ? 'مثبّت' : 'تنزيل النموذج'}
+                    </button>
+                  )}
+                </div>
+              )
+            })}
+          </div>}
+          <p className="text-[9.5px] text-slate-500 mt-2.5 leading-relaxed">
+            التنزيل يجري عبر Ollama مباشرة على جهازك ببثّ حقيقي للتقدّم. تأكد من توفّر المساحة قبل تنزيل
+            النماذج الكبيرة. يمكنك إلغاء أي تنزيل في أي وقت. الحد الأقصى تنزيلان متزامنان.
+            تقدير الذاكرة المعروض تقريبي ويتغير بحسب التكميم وطول السياق والإعدادات؛ لا يضمن ملاءمة النموذج لكل جهاز.
+          </p>
+
+          <div className="mt-2.5 rounded-xl border border-white/[0.07] bg-[#060A13]/60 p-2.5">
+            <p className="text-[10.5px] font-bold text-slate-200 mb-1.5 flex items-center gap-1.5">
+              <Icon name="Info" size={11} className="text-amber-300" /> لماذا لا يتنزّل النموذج؟
+            </p>
+            <ul className="space-y-1">
+              {[
+                'المتصفح يمنع قراءة رد Ollama — شغّل جسر التحكم من البطاقة أعلاه وسيمرّر التنزيل تلقائياً.',
+                'النموذج أكبر من ذاكرة مضيف Ollama أو مساحة قرصه — ابدأ من النماذج الخفيفة (أقل من ٢ ج.ب).',
+                'Ollama مغلق — تحقق من ظهور أيقونته بجانب الساعة ثم أعد الفحص.',
+                'الشبكة تنقطع أثناء التنزيل الكبير — أعد المحاولة أو نزّل نموذجاً أصغر.',
+              ].map((t) => (
+                <li key={t} className="text-[9.5px] text-slate-400 leading-relaxed flex gap-1.5">
+                  <span className="text-indigo-400 shrink-0">•</span>
+                  <span className="flex-1">{t}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </Card>
+
+        {/* السحابة */}
+        <Card className="mt-3">
+          <h2 className="text-[12px] font-bold text-slate-100 mb-2 flex items-center gap-1.5">
+            <Icon name="Cloud" size={13} className="text-sky-300" /> النماذج السحابية
+          </h2>
+          <div className={`rounded-xl border p-2.5 flex items-center gap-2 ${settings.provider === 'cloud' ? 'border-sky-400/30 bg-sky-400/[0.08]' : 'border-white/[0.07] bg-white/[0.02]'}`}>
+            <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-sky-500/30 to-indigo-500/20 border border-white/10 flex items-center justify-center shrink-0">
+              <Icon name="Cloud" size={14} className="text-sky-300" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-[11.5px] font-bold text-slate-100">{CLOUD_ENGINE.name}</p>
+              <p className="text-[9.5px] text-slate-400">جاهز فوراً بلا تنزيل ولا يتطلب مفتاح API شخصياً. يعتمد Manus على تهيئة الخادم وقد تُستهلك اعتمادات الاستضافة؛ أما «مفتاحي» في الإعدادات فيستخدم مفتاحك الشخصي.</p>
+            </div>
+            {settings.provider === 'cloud' ? (
+              <span className="chip chip-on">نشط</span>
+            ) : (
+              <button onClick={() => setSettings({ provider: 'cloud' })} className="text-[10px] px-2 py-1 rounded-lg btn-primary text-white font-semibold">
+                استخدام
+              </button>
+            )}
+          </div>
+          {services.comfy === false && (
+            <p className="text-[9.5px] text-slate-500 mt-2 leading-relaxed">
+              ComfyUI غير متصل — توليد الصور سيعمل تلقائياً عبر Pollinations السحابي.
+            </p>
+          )}
+        </Card>
+      </div>
+    </div>
+  )
+}
+
+function PullBar({ pull, onCancel, onRetry }) {
+  const err = !!pull.error
+  const done = pull.status === 'success'
+  return (
+    <div className="mt-1" aria-live="polite">
+      <div className="flex items-center justify-between text-[9.5px] mb-1 gap-1">
+        <span className={`truncate ${err ? 'text-rose-300' : done ? 'text-emerald-300' : 'text-slate-400'}`}>
+          {pull.error || (pull.status === 'success' ? 'اكتمل' : pull.status)}
+          {pull.total ? ` — ${formatBytes(pull.completed)} / ${formatBytes(pull.total)}` : ''}
+        </span>
+        <span className="font-mono text-indigo-300 shrink-0">{pull.percent || 0}%</span>
+      </div>
+      {!!pull.hint && <p className="text-[9px] text-amber-200/80 leading-relaxed mb-1" role="alert">{pull.hint}</p>}
+      <div className="bar" role="progressbar" aria-label={`تقدم تنزيل ${pull.title || 'النموذج'}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.max(0, pull.percent || 0))}>
+        <span style={{ width: `${Math.max(pull.percent || 0, 2)}%`, backgroundImage: err ? 'none' : undefined, backgroundColor: err ? '#E11D48' : undefined }} />
+      </div>
+      <div className="flex items-center justify-between mt-1">
+        <span className="text-[9px] text-slate-500">
+          {pull.active && pull.speed ? `${formatSpeed(pull.speed)} · متبقٍ ${formatEta(pull.eta)}` : pull.active ? 'جارٍ الاتصال…' : ''}
+        </span>
+        {pull.active && (
+          <button onClick={onCancel} className="text-[9.5px] text-rose-300 hover:text-rose-200 flex items-center gap-1">
+            <Icon name="X" size={9} /> إلغاء
+          </button>
+        )}
+        {(err || pull.cancelled) && onRetry && (
+          <button onClick={onRetry} className="text-[9.5px] text-indigo-300 hover:text-indigo-200 flex items-center gap-1">
+            <Icon name="RefreshCw" size={9} /> إعادة المحاولة
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
