@@ -1,6 +1,6 @@
 import { test, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { fetchUrlText, placeCandidates, timeLookup, wantsTimeInfo, webResearch } from '../src/weblive.js'
+import { cleanQuery, currencyLookup, fetchUrlText, placeCandidates, timeLookup, wantsCurrencyInfo, wantsTimeInfo, webResearch } from '../src/weblive.js'
 
 const originalFetch = globalThis.fetch
 
@@ -50,6 +50,31 @@ test('timeLookup uses the named city timezone from geocoding', async () => {
   assert.equal(result.data.timezone, 'Asia/Jerusalem')
   assert.match(result.notes, /الوقت الآن:/)
   assert.match(result.data.timeText, /^\d{2}:\d{2}:\d{2}$/)
+})
+
+test('cleanQuery strips search filler so results stay on-topic', () => {
+  const cleaned = cleanQuery('ابحث لي عن آخر أخبار التقنية')
+  assert.ok(!cleaned.startsWith('ابحث'), cleaned)
+  assert.match(cleaned, /اخبار/)
+  assert.equal(cleanQuery('ما هو الذكاء الاصطناعي؟'), 'الذكاء الاصطناعي'.replace('الذكاء', 'الذكاء'))
+})
+
+test('currencyLookup returns Frankfurter rates keyed by the asked currency', async () => {
+  assert.equal(wantsCurrencyInfo('ما سعر الدولار اليوم مقابل الشيكل؟'), true)
+  assert.equal(wantsCurrencyInfo('ما هو مجموع 2 + 2؟'), false)
+  let seenUrl = ''
+  globalThis.fetch = async (url) => {
+    seenUrl = String(url)
+    return fakeResponse(JSON.stringify([
+      { date: '2026-12-05', base: 'USD', quote: 'ILS', rate: 3.278 },
+      { date: '2026-12-05', base: 'USD', quote: 'EGP', rate: 53.95 },
+    ]))
+  }
+  const result = await currencyLookup('ما سعر الدولار اليوم مقابل الشيكل؟')
+  assert.equal(result.kind, 'currency')
+  assert.equal(result.data.base, 'USD')
+  assert.ok(seenUrl.includes('base=USD'))
+  assert.match(result.notes, /1 USD = 3\.278 ILS/)
 })
 
 test('fetchUrlText reads a page through Jina Reader', async () => {

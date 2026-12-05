@@ -311,7 +311,7 @@ export default function Chat({ capabilityId, setCapabilityId }) {
       /* بحث ويب حقيقي قبل التوليد — يعمل مع النموذج المحلي أيضاً */
       let notes = ''
       let sources = []
-      let timeResult = null
+      let directResult = null
       const wantWeb = !!settings.webSearch && (activeCaps.some((c) => c.id === 'web-search' || c.mode === 'web') || needsFreshInfo(typed) || wantsTimeInfo(typed) || /https?:\/\//.test(typed) || /^\s*\/(بحث|search)\b/.test(typed))
       if (wantWeb) {
         setStage(convId, assistantMsg.id, STAGE_LABEL.search, 'active')
@@ -329,7 +329,7 @@ export default function Chat({ capabilityId, setCapabilityId }) {
             // eslint-disable-next-line no-await-in-loop
             const look = await webLookup(queries[r], { signal: abortRef.current.signal })
             if (look.notes) collected.push(queries.length > 1 ? `[جولة ${r + 1}] ${look.notes}` : look.notes)
-            if (look.via === 'time') timeResult = look
+            if (['time', 'weather', 'currency'].includes(look.via)) directResult = look
             for (const s of look.sources) {
               if (!mergedSources.some((x) => x.host === s.host)) mergedSources.push(s)
             }
@@ -370,10 +370,20 @@ export default function Chat({ capabilityId, setCapabilityId }) {
           ? `### نتائج بحث الويب\n\n**الموضوع:** ${typed}\n\n${notes}\n\n---\n_عُرضت نتائج البحث فقط لعدم اختيار نموذج بعد — اختر نموذجًا من الإعدادات للحصول على إجابة محلّلة من هذه النتائج._`
           : `### لم يُعثر على نتائج\n\nتعذّر جلب معلومات من الويب عن: ${typed}. أعد صياغة الطلب أو تحقق من الاتصال.`
         patchAssistant(convId, assistantMsg.id, { content: finalText, streaming: false })
-      } else if (timeResult) {
+      } else if (directResult?.via === 'time') {
         setStage(convId, assistantMsg.id, STAGE_LABEL.search, 'done')
-        const d = timeResult.data || {}
+        const d = directResult.data || {}
         finalText = `### 🕐 الوقت الآن\n\n- **المكان:** ${d.place || 'موقعك الحالي'}\n- **الوقت:** ${d.timeText || ''}\n- **التاريخ:** ${d.dateText || ''}\n- **المنطقة الزمنية:** ${d.timezone || ''}${d.offset ? ` (${d.offset})` : ''}`
+        patchAssistant(convId, assistantMsg.id, { content: finalText, streaming: false })
+      } else if (directResult?.via === 'currency') {
+        setStage(convId, assistantMsg.id, STAGE_LABEL.search, 'done')
+        const d = directResult.data || {}
+        const rows = (d.rates || []).map((r) => `| ${r.code} | ${r.rate} |`).join('\n')
+        finalText = `### 💱 أسعار الصرف\n\n**التاريخ:** ${d.date || ''} — **الأساس:** 1 ${d.base || ''}\n\n| العملة | مقابل 1 ${d.base || ''} |\n|---|---|\n${rows}\n\n_بيانات Frankfurter المرجعية اليومية (لا تشمل رسوم التحويل لدى البنوك/الصرافين)._`
+        patchAssistant(convId, assistantMsg.id, { content: finalText, streaming: false })
+      } else if (directResult?.via === 'weather') {
+        setStage(convId, assistantMsg.id, STAGE_LABEL.search, 'done')
+        finalText = `### 🌦️ الطقس\n\n${directResult.notes || ''}`
         patchAssistant(convId, assistantMsg.id, { content: finalText, streaming: false })
       } else if (isImageMode) {
         setStage(convId, assistantMsg.id, STAGE_LABEL.image, 'active')

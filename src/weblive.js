@@ -331,6 +331,65 @@ export async function ddgLookup(query, { signal } = {}) {
   }
 }
 
+/** ينظّف صياغة السؤال إلى كلمات بحث (يحذف «ابحث لي عن»، «ما هو»…) لتحسين صلة النتائج. */
+export function cleanQuery(text) {
+  let s = normAr(text).replace(/[?؟!.,:؛"«»()]/g, ' ').replace(/\s+/g, ' ').trim()
+  s = s.replace(/\s+(في الويب|في الانترنت|علي الويب|عبر الانترنت)\b/g, ' ')
+  const prefixes = ['ابحث لي عن', 'ابحث في الويب عن', 'ابحث في الانترنت عن', 'ابحث عن', 'ابحث لي', 'ابحث', 'بحث عن', 'بحث في الويب', 'اخبرني عن', 'أخبرني عن', 'ما هو', 'ما هي', 'من هو', 'من هي', 'ما', 'هل', 'عن']
+  let changed = true
+  while (changed && s) {
+    changed = false
+    for (const p of prefixes) {
+      const np = normAr(p)
+      if (s === np) { s = ''; changed = true; break }
+      if (s.startsWith(`${np} `)) { s = s.slice(np.length).trim(); changed = true; break }
+    }
+  }
+  return s.replace(/\s+/g, ' ').trim()
+}
+
+const CURRENCY_WORDS = [
+  ['جنيه مصري', 'EGP'], ['جنيه استرليني', 'GBP'], ['دولار امريكي', 'USD'], ['ريال سعودي', 'SAR'],
+  ['درهم اماراتي', 'AED'], ['دينار كويتي', 'KWD'], ['شيكل', 'ILS'], ['شيقل', 'ILS'],
+  ['دولار', 'USD'], ['يورو', 'EUR'], ['جنيه', 'EGP'], ['استرليني', 'GBP'], ['ريال', 'SAR'],
+  ['درهم', 'AED'], ['دينار', 'KWD'], ['ليره', 'TRY'], ['ين', 'JPY'], ['يوان', 'CNY'], ['فرنك', 'CHF'], ['كرونه', 'SEK'], ['روبل', 'RUB'],
+]
+
+export function wantsCurrencyInfo(text) {
+  const q = normAr(text)
+  const hasWord = CURRENCY_WORDS.some(([w]) => q.includes(normAr(w))) || /\b(usd|eur|gbp|egp|ils|sar|aed|jod|kwd)\b/i.test(String(text || ''))
+  return hasWord && /(سعر|اسعار|تحويل|صرف|مقابل|exchange|rate|convert)/.test(q)
+}
+
+/** أسعار صرف حقيقية عبر Frankfurter (بلا مفتاح): 1 أساس = أسعار العملات الأخرى. */
+export async function currencyLookup(query) {
+  const q = normAr(query)
+  const found = []
+  for (const [word, code] of CURRENCY_WORDS) {
+    const idx = q.indexOf(normAr(word))
+    if (idx >= 0 && !found.some((f) => f.code === code)) found.push({ code, idx })
+  }
+  found.sort((a, b) => a.idx - b.idx)
+  const base = found[0]?.code || 'USD'
+  const defaults = ['EGP', 'ILS', 'SAR', 'AED', 'JOD', 'KWD', 'EUR', 'USD', 'GBP']
+  const quotes = [...new Set([...found.slice(1).map((f) => f.code), ...defaults])].filter((c) => c !== base)
+  let data
+  try {
+    data = await http.getJSON(`https://api.frankfurter.dev/v2/rates?base=${base}&quotes=${quotes.join(',')}`)
+  } catch { return null }
+  const rows = (Array.isArray(data) ? data : []).map((r) => ({ code: r.quote, rate: r.rate, date: r.date })).filter((r) => r.code && Number.isFinite(Number(r.rate)))
+  if (!rows.length) return null
+  const date = rows[0].date || ''
+  const notes = rows.map((r) => `- 1 ${base} = ${r.rate} ${r.code}`).join('\n')
+  return {
+    kind: 'currency',
+    title: `أسعار الصرف — ${base} (${date})`,
+    notes,
+    data: { base, date, rates: rows.map((r) => ({ code: r.code, rate: r.rate })) },
+    sources: [{ title: `Frankfurter — أسعار الصرف ${date}`, url: 'https://www.frankfurter.dev', host: 'frankfurter.dev' }],
+  }
+}
+
 /**
  * بحث ويب عام للمنشئ والمحادثة: روابط صريحة عبر Jina، ثم DuckDuckGo،
  * ثم الموسوعات/الطقس عبر liveSearch. يعيد null عند عدم العثور على شيء.
@@ -347,10 +406,21 @@ export async function webResearch(query, { signal } = {}) {
     const time = await timeLookup(q)
     if (time) return time
   }
-  const ddg = await ddgLookup(q, { signal })
+  if (wantsCurrencyInfo(q)) {
+    const currency = await currencyLookup(q)
+    if (currency) return currency
+  }
+  if (WEATHER_RE.test(normAr(q))) {
+    try {
+      const weather = await weatherLookup(q)
+      if (weather) return weather
+    } catch { /* أكمل بالبحث العام */ }
+  }
+  const clean = cleanQuery(q) || q
+  const ddg = await ddgLookup(clean, { signal })
   if (ddg) return ddg
   try {
-    return await liveSearch(q)
+    return await liveSearch(clean)
   } catch {
     return null
   }

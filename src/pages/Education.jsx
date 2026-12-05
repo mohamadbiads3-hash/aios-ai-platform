@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '../components/Icon'
 import Markdown from '../components/Markdown'
 import { useApp } from '../hooks/useAppState'
@@ -113,6 +113,43 @@ ${qHtml}
 <div class="keypage"><h2>مفتاح الإجابة (لا يُطبع مع ورقة الامتحان للطلاب)</h2>
 <table><thead><tr><th>السؤال</th><th>الإجابة الصحيحة</th><th>التعليل</th></tr></thead><tbody>${keyHtml}</tbody></table></div>
 </body></html>`
+}
+
+function buildSlidesHtml(title, slides) {
+  const slidesHtml = slides.map((s, i) => `
+<section class="slide" data-slide>
+  <div class="num">${i + 1} / ${slides.length}</div>
+  <h1>${esc(s.title)}</h1>
+  <ul>${(s.bullets || []).map((b) => `<li>${esc(b)}</li>`).join('')}</ul>
+</section>`).join('')
+  return `<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(title)} — شرائح</title>
+<style>
+* { box-sizing: border-box; }
+body { margin:0; font-family: Tahoma, Arial, sans-serif; background:#070a12; color:#f1f5f9; }
+.deck { height:100vh; height:100dvh; overflow-y:auto; scroll-snap-type:y mandatory; }
+.slide { min-height:100vh; min-height:100dvh; scroll-snap-align:start; display:flex; flex-direction:column; justify-content:center; padding:6vh 8vw; background:radial-gradient(ellipse 700px 400px at 50% 0%, rgba(52,211,153,.18), transparent 70%), #0b0f16; border-bottom:1px solid rgba(255,255,255,.08); }
+.slide h1 { font-size:clamp(26px,5vw,52px); margin:0 0 22px; line-height:1.25; }
+.slide ul { font-size:clamp(16px,2.4vw,24px); line-height:1.9; margin:0; padding-right:22px; }
+.num { color:#34d399; font-size:13px; font-weight:bold; margin-bottom:14px; }
+.controls { position:fixed; bottom:14px; left:14px; display:flex; gap:8px; z-index:5; }
+.controls button { background:#10b981; color:#052e22; border:0; border-radius:10px; padding:8px 14px; font-weight:bold; cursor:pointer; font-family:inherit; }
+.hint { position:fixed; bottom:14px; right:14px; color:#94a3b8; font-size:12px; z-index:5; }
+@media print { .controls,.hint { display:none; } .slide { page-break-after:always; min-height:auto; } .deck { overflow:visible; height:auto; } }
+</style></head><body>
+<main class="deck" id="deck">${slidesHtml}</main>
+<div class="controls"><button onclick="nav(-1)">السابق</button><button onclick="nav(1)">التالي</button></div>
+<div class="hint">استخدم الأسهم أو مسافة للتنقل — وللطباعة PDF: Ctrl+P</div>
+<script>
+var slides = Array.prototype.slice.call(document.querySelectorAll('[data-slide]'));
+var idx = 0;
+function go(i){ idx = Math.max(0, Math.min(slides.length-1, i)); slides[idx].scrollIntoView({behavior:'smooth'}); }
+function nav(d){ go(idx+d); }
+document.addEventListener('keydown', function(e){ if(e.key==='ArrowLeft'||e.key===' '){ e.preventDefault(); nav(1);} if(e.key==='ArrowRight'){ nav(-1);} });
+var obs = new IntersectionObserver(function(es){ es.forEach(function(en){ if(en.isIntersecting) idx = slides.indexOf(en.target); }); }, {threshold:.55});
+slides.forEach(function(s){ obs.observe(s); });
+</script></body></html>`
 }
 
 export default function Education() {
@@ -358,6 +395,193 @@ export default function Education() {
     setCards(shuffled); setCardIndex(0); setCardFlipped(false)
   }
 
+  /* أدوات تعلم إضافية: ملخص صوتي، شرائح، خريطة ذهنية، مخطط بياني، تقارير (بلا فيديو) */
+  const [audioText, setAudioText] = useState('')
+  const [speaking, setSpeaking] = useState(false)
+  const [slides, setSlides] = useState([])
+  const [deckTitle, setDeckTitle] = useState('')
+  const [slideIndex, setSlideIndex] = useState(0)
+  const [mindmap, setMindmap] = useState(null)
+  const [chartBars, setChartBars] = useState([])
+  const [chartTitle, setChartTitle] = useState('')
+  const [chartUnit, setChartUnit] = useState('')
+  const [chartSource, setChartSource] = useState('ai')
+  const [chartRaw, setChartRaw] = useState('')
+  const [reportText, setReportText] = useState('')
+  const [reportTitle, setReportTitle] = useState('')
+  const [reportType, setReportType] = useState('بحثي')
+  const mindmapRef = useRef(null)
+  const chartRef = useRef(null)
+
+  useEffect(() => () => { try { window.speechSynthesis?.cancel() } catch { /* ignore */ } }, [])
+
+  const stopSpeech = () => {
+    try { window.speechSynthesis?.cancel() } catch { /* ignore */ }
+    setSpeaking(false)
+  }
+
+  const playAudio = () => {
+    if (!audioText || !('speechSynthesis' in window)) { pushToast('التلقيم الصوتي غير متاح في هذا المتصفح', 'warn'); return }
+    stopSpeech()
+    const utterance = new SpeechSynthesisUtterance(audioText)
+    utterance.lang = 'ar-SA'
+    utterance.rate = 0.95
+    const voice = window.speechSynthesis.getVoices().find((v) => String(v.lang || '').toLowerCase().startsWith('ar'))
+    if (voice) utterance.voice = voice
+    utterance.onend = () => setSpeaking(false)
+    utterance.onerror = () => setSpeaking(false)
+    setSpeaking(true)
+    window.speechSynthesis.speak(utterance)
+  }
+
+  const normalizeMind = (node, depth = 0) => {
+    if (!node || typeof node !== 'object' || depth > 3) return null
+    const title = String(node.title || node.label || '').trim()
+    if (!title) return null
+    const children = (Array.isArray(node.children) ? node.children : []).slice(0, 6).map((c) => normalizeMind(c, depth + 1)).filter(Boolean)
+    return { title, children }
+  }
+
+  const mindOutline = (node, depth = 0) => {
+    if (!node) return ''
+    const pad = '  '.repeat(depth)
+    return `${pad}- ${node.title}\n${(node.children || []).map((c) => mindOutline(c, depth + 1)).join('')}`
+  }
+
+  const mindLayout = useMemo(() => {
+    if (!mindmap) return null
+    const nodes = []
+    let leaf = 0
+    const walk = (node, depth, parent) => {
+      const idx = nodes.length
+      nodes.push({ title: node.title, depth, x: 24 + depth * 218, y: 0, parent })
+      const kids = node.children || []
+      if (!kids.length) {
+        nodes[idx].y = 34 + leaf * 48
+        leaf += 1
+      } else {
+        const ys = kids.map((k) => walk(k, depth + 1, idx))
+        nodes[idx].y = (ys[0] + ys[ys.length - 1]) / 2
+      }
+      return nodes[idx].y
+    }
+    walk(mindmap, 0, -1)
+    const links = []
+    nodes.forEach((n, i) => { if (n.parent >= 0) links.push({ x1: nodes[n.parent].x + 202, y1: nodes[n.parent].y, x2: n.x, y2: n.y }) })
+    const maxDepth = Math.max(0, ...nodes.map((n) => n.depth))
+    return { nodes, links, width: 250 + maxDepth * 218, height: Math.max(leaf * 48 + 70, 230), leafCount: leaf }
+  }, [mindmap])
+
+  const downloadSvg = async (ref, title) => {
+    const svg = ref.current?.querySelector('svg')
+    if (!svg) return
+    const clone = svg.cloneNode(true)
+    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    await saveTextFile(`<?xml version="1.0" encoding="UTF-8"?>\n${clone.outerHTML}`, fileName(title, 'svg'), 'image/svg+xml;charset=utf-8')
+    pushToast('نُزّل ملف SVG', 'ok')
+  }
+
+  const generateAudio = () => runGenerate('يُجهّز الملخص الصوتي…', async () => {
+    const topicText = topic.trim()
+    const source = sourceText.trim()
+    if (!topicText && !source) { pushToast('اكتب الموضوع أو الصق الدرس أولاً', 'warn'); return }
+    const text = await callAI(
+      'أنت مدرس يكتب ملخصًا صوتيًا يُقرأ بصوت مسموع. اكتب بالعربية الفصحى البسيطة فقرات قصيرة طبيعية (180-260 كلمة)، بلا Markdown ولا قوائم ولا علامات ترقيم غريبة، وقدم بجملة جذابة واختم بخلاصة سريعة.',
+      `الموضوع: ${topicText || '(من النص المرفق)'}\n\n${source ? `اعتمد على النص:\n${source.slice(0, 12000)}` : 'لخّص الموضوع العام بدقة.'}`,
+    )
+    if (!String(text || '').trim()) throw new Error('ردّ النموذج فارغًا — حاول مرة أخرى')
+    stopSpeech()
+    setAudioText(String(text).trim())
+    pushToast('جهز الملخص الصوتي — اضغط تشغيل للاستماع', 'ok')
+  })
+
+  const generateSlides = () => runGenerate('يُنشئ الشرائح…', async () => {
+    const topicText = topic.trim()
+    const source = sourceText.trim()
+    if (!topicText && !source) { pushToast('اكتب موضوع الشرائح أو الصق مصدرها أولاً', 'warn'); return }
+    const text = await callAI(
+      'أنت مصمم عروض تقديمية تعليمية. أعد JSON فقط بلا أي نص خارجي:\n{"title":"عنوان العرض","slides":[{"title":"عنوان الشريحة","bullets":["نقطة قصيرة","نقطة قصيرة"]}]}\nقواعد: 6 إلى 10 شرائح، أول شريحة عنوان وهدف العرض، كل شريحة 3-5 نقاط قصيرة واضحة، الأخيرة خلاصة وأسئلة نقاش.',
+      `الموضوع: ${topicText || '(من النص المرفق)'}\n\n${source ? `المصدر — ابنِ الشرائح منه:\n${source.slice(0, 12000)}` : ''}`,
+    )
+    const data = parseJsonObject(text)
+    const list = (Array.isArray(data?.slides) ? data.slides : [])
+      .map((s) => ({ title: String(s?.title || '').trim(), bullets: (Array.isArray(s?.bullets) ? s.bullets : []).map((b) => String(b).trim()).filter(Boolean).slice(0, 6) }))
+      .filter((s) => s.title)
+      .slice(0, 12)
+    if (!list.length) throw new Error(`لم تُنتج شرائح صالحة. ردّ النموذج بدأ بـ: ${String(text || '').slice(0, 180) || 'فارغ'}`)
+    setSlides(list)
+    setDeckTitle(String(data?.title || topicText || 'عرض تقديمي').slice(0, 90))
+    setSlideIndex(0)
+    pushToast(`أُنشئ عرض من ${list.length} شرائح`, 'ok')
+  })
+
+  const generateMindmap = () => runGenerate('يرسم الخريطة الذهنية…', async () => {
+    const topicText = topic.trim()
+    const source = sourceText.trim()
+    if (!topicText && !source) { pushToast('اكتب موضوع الخريطة أو الصق مصدرها أولاً', 'warn'); return }
+    const text = await callAI(
+      'أنت مدرس يرسم خرائط ذهنية. أعد JSON شجرة فقط بلا أي نص خارجي:\n{"title":"الموضوع الرئيسي","children":[{"title":"فرع","children":[{"title":"فرع فرعي"}]}]}\nقواعد: عمق 3 مستويات كحد أقصى، 4-6 فروع رئيسية، عناوين قصيرة جدًا بلا جمل كاملة.',
+      `الموضوع: ${topicText || '(من النص المرفق)'}\n\n${source ? `المصدر:\n${source.slice(0, 12000)}` : ''}`,
+    )
+    const tree = normalizeMind(parseJsonObject(text))
+    if (!tree) throw new Error(`لم تُنتج خريطة صالحة. ردّ النموذج بدأ بـ: ${String(text || '').slice(0, 180) || 'فارغ'}`)
+    setMindmap(tree)
+    pushToast('رُسمت الخريطة الذهنية', 'ok')
+  })
+
+  const generateChart = () => runGenerate('يُنشئ المخطط البياني…', async () => {
+    let bars = []
+    let title = chartTitle.trim() || topic.trim() || 'مخطط بياني'
+    let unit = chartUnit.trim()
+    if (chartSource === 'paste') {
+      bars = chartRaw.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+        const parts = l.split(/[,،:\t]/).map((x) => x.trim()).filter(Boolean)
+        const value = parseFloat(String(parts[parts.length - 1] || '').replace(/[^0-9.\-]/g, ''))
+        return { label: parts.slice(0, -1).join(' ') || l, value }
+      }).filter((b) => b.label && Number.isFinite(b.value))
+      if (bars.length < 2) { pushToast('الصق سطرين على الأقل بصيغة: التسمية، القيمة', 'warn'); return }
+    } else {
+      const topicText = topic.trim()
+      const source = sourceText.trim()
+      if (!topicText && !source) { pushToast('اكتب موضوع المخطط أو الصق بيانات/نصًا أولاً', 'warn'); return }
+      const text = await callAI(
+        'أنت محلل بيانات تعليمي. أعد JSON فقط بلا أي نص خارجي:\n{"title":"عنوان المخطط","unit":"الوحدة إن وُجدت","bars":[{"label":"فئة","value":12}]}\nقواعد: 3 إلى 8 أزواج (تسمية، قيمة رقمية) واقعية ومتسقة مع المصدر، بلا تكرار.',
+        `الموضوع: ${topicText || '(من النص المرفق)'}\n\n${source ? `المصدر/البيانات:\n${source.slice(0, 12000)}` : ''}`,
+      )
+      const data = parseJsonObject(text)
+      bars = (Array.isArray(data?.bars) ? data.bars : []).map((b) => ({ label: String(b?.label || '').trim(), value: Number(b?.value) })).filter((b) => b.label && Number.isFinite(b.value)).slice(0, 10)
+      title = String(data?.title || title).slice(0, 90)
+      unit = String(data?.unit || unit)
+      if (bars.length < 2) throw new Error(`لم تُنتج بيانات مخطط صالحة. ردّ النموذج بدأ بـ: ${String(text || '').slice(0, 180) || 'فارغ'}`)
+    }
+    setChartBars(bars)
+    setChartTitle(title)
+    setChartUnit(unit)
+    pushToast(`أُنشئ المخطط: ${bars.length} أعمدة`, 'ok')
+  })
+
+  const generateReport = () => runGenerate('يُنشئ التقرير…', async () => {
+    const topicText = topic.trim()
+    const source = sourceText.trim()
+    if (!topicText && !source) { pushToast('اكتب موضوع التقرير أو الصق مصدره أولاً', 'warn'); return }
+    const text = await callAI(
+      'أنت كاتب تقارير محترف بالعربية. اكتب تقريرًا منظمًا بتنسيق Markdown: عنوان رئيسي، ملخص تنفيذي قصير، مقدمة، تحليل بأقسام فرعية، جدول مقارنة إن ناسب الموضوع، ثم توصيات وخاتمة. استند إلى المصدر المرفق إن وُجد ولا تخترع أرقامًا.',
+      `نوع التقرير: ${reportType}\nالموضوع: ${topicText || '(من النص المرفق)'}\n\n${source ? `المصدر:\n${source.slice(0, 14000)}` : ''}`,
+    )
+    if (!String(text || '').trim()) throw new Error('ردّ النموذج فارغًا — حاول مرة أخرى')
+    setReportText(String(text).trim())
+    setReportTitle(`${reportType}: ${topicText || 'تقرير'}`.slice(0, 90))
+    pushToast('جهز التقرير', 'ok')
+  })
+
+  const chartMax = Math.max(1, ...chartBars.map((b) => Math.abs(b.value)))
+
+  const downloadSlidesHtml = async () => {
+    if (!slides.length) return
+    await saveTextFile(buildSlidesHtml(deckTitle || topic || 'شرائح', slides), fileName(deckTitle || topic || 'شرائح', 'html'), 'text/html;charset=utf-8')
+    pushToast('نُزّل ملف الشرائح (يُفتح في المتصفح للعرض، ويُطبع PDF من Ctrl+P)', 'ok')
+  }
+
   const fieldCls = 'field w-full rounded-xl px-3 py-2 text-[12px] text-slate-100 outline-none'
   const labelCls = 'mb-1 block text-[11px] font-bold text-slate-300'
   const primaryBtn = 'inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-4 py-2 text-[12px] font-extrabold text-[#052e22] shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-300 disabled:opacity-40'
@@ -380,14 +604,19 @@ export default function Education() {
           </span>
           <div className="min-w-0">
             <h1 className="text-[20px] font-black text-white">قسم التعليم</h1>
-            <p className="mt-0.5 text-[12px] leading-relaxed text-slate-400">اختبارات تفاعلية، امتحانات جاهزة للطباعة كملف، بطاقات حفظ، وتلخيص وشرح وخطط مذاكرة — بالنموذج الذي اخترته في الإعدادات.</p>
+            <p className="mt-0.5 text-[12px] leading-relaxed text-slate-400">اختبارات تفاعلية، امتحانات جاهزة للطباعة كملف، بطاقات تعليمية، ملخص صوتي، شرائح، خريطة ذهنية، مخطط بياني، تقارير، تلخيص وخطط — بالنموذج الذي اخترته في الإعدادات.</p>
           </div>
         </header>
 
         <div className="mt-4 flex flex-wrap gap-1.5" role="tablist" aria-label="أدوات التعليم">
           {[
             { id: 'exam', label: 'اختبارات وامتحانات', icon: 'ListChecks' },
-            { id: 'cards', label: 'بطاقات الحفظ', icon: 'Layers' },
+            { id: 'cards', label: 'بطاقات تعليمية', icon: 'Layers' },
+            { id: 'audio', label: 'ملخص صوتي', icon: 'Mic' },
+            { id: 'slides', label: 'مجموعة شرائح', icon: 'Presentation' },
+            { id: 'mindmap', label: 'خريطة ذهنية', icon: 'Brain' },
+            { id: 'chart', label: 'مخطط بياني', icon: 'BarChart3' },
+            { id: 'reports', label: 'تقارير', icon: 'FileText', badge: 'جديد' },
             { id: 'study', label: 'تلخيص وشرح وخطة', icon: 'BookOpen' },
           ].map((t) => (
             <button
@@ -399,6 +628,7 @@ export default function Education() {
               className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-[11.5px] font-bold transition ${tab === t.id ? 'bg-emerald-400 text-[#052e22] shadow-lg shadow-emerald-500/20' : 'border border-white/[0.09] bg-white/[0.03] text-slate-300 hover:text-white'}`}
             >
               <Icon name={t.icon} size={13} /> {t.label}
+              {t.badge && <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[8px] font-black text-white">{t.badge}</span>}
             </button>
           ))}
           {busy && (
@@ -734,6 +964,289 @@ export default function Education() {
                   </div>
                   <div className="mt-3 text-[12.5px] leading-7 text-slate-200">
                     <Markdown text={studyOutput} />
+                  </div>
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {tab === 'audio' && (
+          <div className="mt-4 grid gap-4 lg:grid-cols-[360px_1fr]">
+            <section className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4" aria-label="إعداد الملخص الصوتي">
+              <h2 className="text-[13px] font-extrabold text-white">ملخص صوتي يُسمَع</h2>
+              <div className="mt-3 space-y-3">
+                <div>
+                  <label htmlFor="edu-audio-topic" className={labelCls}>موضوع الملخص</label>
+                  <input id="edu-audio-topic" value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="مثال: أسباب الثورة الفرنسية" className={fieldCls} />
+                </div>
+                <div>
+                  <label htmlFor="edu-audio-source" className={labelCls}>نص الدرس (اختياري)</label>
+                  <textarea id="edu-audio-source" value={sourceText} onChange={(e) => setSourceText(e.target.value)} rows={5} placeholder="الصق الدرس ليُلخّص صوتيًا منه…" className={`${fieldCls} resize-y`} />
+                </div>
+                <button type="button" onClick={generateAudio} disabled={busy} className={`${primaryBtn} w-full justify-center`}><Icon name="Mic" size={14} /> {busy ? 'جارٍ التجهيز…' : 'جهّز الملخص الصوتي'}</button>
+                <p className="text-[10px] leading-relaxed text-slate-500">يُشغَّل النص بصوت المتصفح العربي فورًا — ولا يُنتج ملف MP3، لكن النص نفسه قابل للتنزيل.</p>
+              </div>
+            </section>
+            <section className="min-w-0" aria-label="الملخص الصوتي">
+              {!audioText && !busy && (
+                <div className="flex h-full min-h-[260px] flex-col items-center justify-center rounded-2xl border border-dashed border-white/[0.12] bg-white/[0.015] p-6 text-center">
+                  <Icon name="Volume2" size={34} className="text-slate-600" />
+                  <p className="mt-3 text-[13px] font-bold text-slate-200">لا ملخص صوتي بعد</p>
+                  <p className="mt-1 max-w-sm text-[11px] leading-relaxed text-slate-500">جهّز ملخصًا منطوقًا من أي موضوع أو درس واستمع إليه أثناء التنقل أو المراجعة.</p>
+                </div>
+              )}
+              {!!audioText && (
+                <div className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[12px] font-extrabold text-white">الملخص الصوتي</span>
+                    <span className="ms-auto flex gap-1.5">
+                      {speaking ? (
+                        <button type="button" onClick={stopSpeech} className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-1.5 text-[11px] font-bold text-rose-200"><Icon name="Square" size={11} /> إيقاف</button>
+                      ) : (
+                        <button type="button" onClick={playAudio} className={primaryBtn}><Icon name="Play" size={12} /> تشغيل</button>
+                      )}
+                      <button type="button" onClick={async () => { await saveTextFile(audioText, fileName(topic || 'ملخص صوتي', 'txt'), 'text/plain;charset=utf-8'); pushToast('نُزّل نص الملخص الصوتي', 'ok') }} className={ghostBtn}><Icon name="Download" size={11} /> تنزيل النص</button>
+                    </span>
+                  </div>
+                  <p className="mt-3 whitespace-pre-wrap text-[13px] leading-8 text-slate-200">{audioText}</p>
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {tab === 'slides' && (
+          <div className="mt-4 grid gap-4 lg:grid-cols-[360px_1fr]">
+            <section className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4" aria-label="إعداد الشرائح">
+              <h2 className="text-[13px] font-extrabold text-white">مجموعة شرائح من مصادرك</h2>
+              <div className="mt-3 space-y-3">
+                <div>
+                  <label htmlFor="edu-slides-topic" className={labelCls}>موضوع العرض</label>
+                  <input id="edu-slides-topic" value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="مثال: الجهاز الهضمي" className={fieldCls} />
+                </div>
+                <div>
+                  <label htmlFor="edu-slides-source" className={labelCls}>المصدر (اختياري)</label>
+                  <textarea id="edu-slides-source" value={sourceText} onChange={(e) => setSourceText(e.target.value)} rows={5} placeholder="الصق الدرس/المصدر ليُبنى العرض منه…" className={`${fieldCls} resize-y`} />
+                </div>
+                <button type="button" onClick={generateSlides} disabled={busy} className={`${primaryBtn} w-full justify-center`}><Icon name="Presentation" size={14} /> {busy ? 'جارٍ الإنشاء…' : 'أنشئ مجموعة الشرائح'}</button>
+                <p className="text-[10px] leading-relaxed text-slate-500">يُبنى عرض كامل (عنوان، أقسام، خلاصة) يُعاين هنا ويُنزَّل كملف شرائح HTML يفتح في المتصفح ويُطبع PDF بشرائح منفصلة.</p>
+              </div>
+            </section>
+            <section className="min-w-0" aria-label="معاينة الشرائح">
+              {!slides.length && !busy && (
+                <div className="flex h-full min-h-[260px] flex-col items-center justify-center rounded-2xl border border-dashed border-white/[0.12] bg-white/[0.015] p-6 text-center">
+                  <Icon name="Presentation" size={34} className="text-slate-600" />
+                  <p className="mt-3 text-[13px] font-bold text-slate-200">لا شرائح بعد</p>
+                  <p className="mt-1 max-w-sm text-[11px] leading-relaxed text-slate-500">اكتب الموضوع أو الصق مصدرك وسيُنشأ عرض تقديمي كامل بالشرائح جاهزًا للعرض والتنزيل.</p>
+                </div>
+              )}
+              {!!slides.length && slides[slideIndex] && (
+                <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.025]">
+                  <div className="flex aspect-[16/9] flex-col justify-center bg-[radial-gradient(ellipse_700px_400px_at_50%_0%,rgba(52,211,153,0.16),transparent_70%)] p-6 sm:p-10">
+                    <span className="text-[11px] font-bold text-emerald-300">شريحة {slideIndex + 1} / {slides.length}</span>
+                    <h3 className="mt-2 text-[22px] font-black leading-snug text-white sm:text-[28px]">{slides[slideIndex].title}</h3>
+                    <ul className="mt-4 list-disc space-y-1.5 ps-5 text-[13px] leading-relaxed text-slate-200">
+                      {slides[slideIndex].bullets.map((b, bi) => <li key={bi}>{b}</li>)}
+                    </ul>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 border-t border-white/[0.07] p-3">
+                    <button type="button" onClick={() => setSlideIndex((i) => Math.max(0, i - 1))} disabled={slideIndex === 0} className={ghostBtn}><Icon name="ArrowRight" size={11} /> السابق</button>
+                    <button type="button" onClick={() => setSlideIndex((i) => Math.min(slides.length - 1, i + 1))} disabled={slideIndex >= slides.length - 1} className={ghostBtn}>التالي <Icon name="ArrowLeft" size={11} /></button>
+                    <span className="ms-auto flex flex-wrap gap-1.5">
+                      <button type="button" onClick={downloadSlidesHtml} className={primaryBtn}><Icon name="Download" size={12} /> تنزيل الشرائح HTML</button>
+                      <button type="button" onClick={async () => { await saveTextFile(`# ${deckTitle || topic}\n\n${slides.map((s, i) => `## ${i + 1}. ${s.title}\n${(s.bullets || []).map((b) => `- ${b}`).join('\n')}`).join('\n\n')}\n`, fileName(deckTitle || topic || 'شرائح', 'md'), 'text/markdown;charset=utf-8'); pushToast('نُزّل مخطط الشرائح', 'ok') }} className={ghostBtn}>تنزيل المخطط</button>
+                    </span>
+                  </div>
+                  <div className="flex gap-1.5 overflow-x-auto scroll-thin border-t border-white/[0.07] p-2">
+                    {slides.map((s, i) => (
+                      <button key={i} type="button" onClick={() => setSlideIndex(i)} aria-label={`الشريحة ${i + 1}: ${s.title}`} className={`w-32 shrink-0 truncate rounded-lg px-2 py-1.5 text-right text-[10px] font-bold transition ${i === slideIndex ? 'bg-emerald-400 text-[#052e22]' : 'bg-white/[0.04] text-slate-400 hover:bg-white/[0.09]'}`}>{i + 1}. {s.title}</button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {tab === 'mindmap' && (
+          <div className="mt-4 grid gap-4 lg:grid-cols-[360px_1fr]">
+            <section className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4" aria-label="إعداد الخريطة الذهنية">
+              <h2 className="text-[13px] font-extrabold text-white">خريطة ذهنية</h2>
+              <div className="mt-3 space-y-3">
+                <div>
+                  <label htmlFor="edu-mind-topic" className={labelCls}>موضوع الخريطة</label>
+                  <input id="edu-mind-topic" value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="مثال: الجهاز العصبي" className={fieldCls} />
+                </div>
+                <div>
+                  <label htmlFor="edu-mind-source" className={labelCls}>المصدر (اختياري)</label>
+                  <textarea id="edu-mind-source" value={sourceText} onChange={(e) => setSourceText(e.target.value)} rows={5} placeholder="الصق الدرس ليُرسم منه…" className={`${fieldCls} resize-y`} />
+                </div>
+                <button type="button" onClick={generateMindmap} disabled={busy} className={`${primaryBtn} w-full justify-center`}><Icon name="Brain" size={14} /> {busy ? 'جارٍ الرسم…' : 'ارسم الخريطة الذهنية'}</button>
+                <p className="text-[10px] leading-relaxed text-slate-500">شجرة من ثلاثة مستويات تُرسم هنا وتُنزَّل كصورة SVG أو مخطط نصي.</p>
+              </div>
+            </section>
+            <section className="min-w-0" aria-label="الخريطة الذهنية">
+              {!mindmap && !busy && (
+                <div className="flex h-full min-h-[260px] flex-col items-center justify-center rounded-2xl border border-dashed border-white/[0.12] bg-white/[0.015] p-6 text-center">
+                  <Icon name="Brain" size={34} className="text-slate-600" />
+                  <p className="mt-3 text-[13px] font-bold text-slate-200">لا خريطة بعد</p>
+                  <p className="mt-1 max-w-sm text-[11px] leading-relaxed text-slate-500">أي موضوع أو درس يتحول إلى خريطة ذهنية متفرعة واضحة للحفظ والمراجعة.</p>
+                </div>
+              )}
+              {!!mindmap && mindLayout && (
+                <div className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-3">
+                  <div ref={mindmapRef} className="overflow-x-auto scroll-thin rounded-xl bg-white/[0.02] p-2">
+                    <svg viewBox={`0 0 ${mindLayout.width} ${mindLayout.height}`} className="min-w-[560px] w-full" role="img" aria-label={`خريطة ذهنية: ${mindmap.title}`} direction="ltr">
+                      {mindLayout.links.map((l, i) => (
+                        <path key={i} d={`M ${l.x1} ${l.y1} C ${l.x1 + 36} ${l.y1}, ${l.x2 - 36} ${l.y2}, ${l.x2} ${l.y2}`} fill="none" stroke="#475569" strokeWidth="2" />
+                      ))}
+                      {mindLayout.nodes.map((n, i) => (
+                        <g key={i}>
+                          <rect x={n.x} y={n.y - 17} width="202" height="34" rx="10" fill={['#059669', '#0284c7', '#9333ea', '#d97706'][n.depth] || '#059669'} />
+                          <text x={n.x + 101} y={n.y + 4} textAnchor="middle" fill="#fff" fontSize="12" fontWeight="700">{n.title.length > 26 ? `${n.title.slice(0, 25)}…` : n.title}</text>
+                        </g>
+                      ))}
+                    </svg>
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    <button type="button" onClick={() => downloadSvg(mindmapRef, topic || 'خريطة ذهنية')} className={primaryBtn}><Icon name="Download" size={12} /> تنزيل SVG</button>
+                    <button type="button" onClick={async () => { await saveTextFile(`# ${mindmap.title}\n\n${mindOutline(mindmap)}`, fileName(mindmap.title || 'خريطة ذهنية', 'md'), 'text/markdown;charset=utf-8'); pushToast('نُزّل المخطط النصي', 'ok') }} className={ghostBtn}>تنزيل مخطط نصي</button>
+                  </div>
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {tab === 'chart' && (
+          <div className="mt-4 grid gap-4 lg:grid-cols-[360px_1fr]">
+            <section className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4" aria-label="إعداد المخطط البياني">
+              <h2 className="text-[13px] font-extrabold text-white">مخطط بياني</h2>
+              <div className="mt-3 space-y-3">
+                <div className="flex gap-1 rounded-xl border border-white/[0.08] bg-white/[0.02] p-1" role="group" aria-label="مصدر بيانات المخطط">
+                  <button type="button" onClick={() => setChartSource('ai')} aria-pressed={chartSource === 'ai'} className={`flex-1 rounded-lg px-2 py-1.5 text-[11px] font-bold transition ${chartSource === 'ai' ? 'bg-emerald-400 text-[#052e22]' : 'text-slate-400 hover:text-white'}`}>بالذكاء الاصطناعي</button>
+                  <button type="button" onClick={() => setChartSource('paste')} aria-pressed={chartSource === 'paste'} className={`flex-1 rounded-lg px-2 py-1.5 text-[11px] font-bold transition ${chartSource === 'paste' ? 'bg-emerald-400 text-[#052e22]' : 'text-slate-400 hover:text-white'}`}>بياناتي الخاصة</button>
+                </div>
+                <div>
+                  <label htmlFor="edu-chart-title" className={labelCls}>عنوان المخطط</label>
+                  <input id="edu-chart-title" value={chartTitle} onChange={(e) => setChartTitle(e.target.value)} placeholder="مثال: درجات الطلاب" className={fieldCls} />
+                </div>
+                {chartSource === 'ai' ? (
+                  <>
+                    <div>
+                      <label htmlFor="edu-chart-topic" className={labelCls}>الموضوع</label>
+                      <input id="edu-chart-topic" value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="مثال: عدد ساعات الدراسة لخمسة طلاب" className={fieldCls} />
+                    </div>
+                    <div>
+                      <label htmlFor="edu-chart-source" className={labelCls}>بيانات/نص المصدر (اختياري)</label>
+                      <textarea id="edu-chart-source" value={sourceText} onChange={(e) => setSourceText(e.target.value)} rows={4} placeholder="الصق أرقامًا أو جدولًا نصيًا…" className={`${fieldCls} resize-y`} />
+                    </div>
+                  </>
+                ) : (
+                  <div>
+                    <label htmlFor="edu-chart-raw" className={labelCls}>البيانات (سطر لكل قيمة)</label>
+                    <textarea id="edu-chart-raw" value={chartRaw} onChange={(e) => setChartRaw(e.target.value)} rows={6} placeholder={'أحمد، 85\nسارة، 92\nخالد، 78'} className={`${fieldCls} resize-y`} />
+                    <p className="mt-1 text-[10px] text-slate-500">الصيغة: التسمية، القيمة — سطر لكل عمود.</p>
+                  </div>
+                )}
+                <div>
+                  <label htmlFor="edu-chart-unit" className={labelCls}>الوحدة (اختياري)</label>
+                  <input id="edu-chart-unit" value={chartUnit} onChange={(e) => setChartUnit(e.target.value)} placeholder="مثال: درجة، طالب، ريال" className={fieldCls} />
+                </div>
+                <button type="button" onClick={generateChart} disabled={busy} className={`${primaryBtn} w-full justify-center`}><Icon name="BarChart3" size={14} /> {busy ? 'جارٍ الإنشاء…' : 'ارسم المخطط البياني'}</button>
+              </div>
+            </section>
+            <section className="min-w-0" aria-label="المخطط البياني">
+              {!chartBars.length && !busy && (
+                <div className="flex h-full min-h-[260px] flex-col items-center justify-center rounded-2xl border border-dashed border-white/[0.12] bg-white/[0.015] p-6 text-center">
+                  <Icon name="BarChart3" size={34} className="text-slate-600" />
+                  <p className="mt-3 text-[13px] font-bold text-slate-200">لا مخطط بعد</p>
+                  <p className="mt-1 max-w-sm text-[11px] leading-relaxed text-slate-500">حوّل أرقامك أو أي موضوع إلى مخطط أعمدة واضح قابل للتنزيل بصيغة SVG.</p>
+                </div>
+              )}
+              {!!chartBars.length && (
+                <div className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4">
+                  <h3 className="text-center text-[14px] font-extrabold text-white">{chartTitle || 'مخطط بياني'}{chartUnit ? <span className="text-slate-400"> ({chartUnit})</span> : null}</h3>
+                  <div ref={chartRef} className="mt-2 overflow-x-auto scroll-thin">
+                    <svg viewBox="0 0 680 340" className="min-w-[540px] w-full" role="img" aria-label={`مخطط بياني: ${chartTitle}`} direction="ltr">
+                      {[0, 0.25, 0.5, 0.75, 1].map((f) => {
+                        const y = 280 - f * 220
+                        return (
+                          <g key={f}>
+                            <line x1="50" y1={y} x2="650" y2={y} stroke="#1e293b" strokeWidth="1" />
+                            <text x="44" y={y + 4} textAnchor="end" fill="#94a3b8" fontSize="10">{Math.round(chartMax * f)}</text>
+                          </g>
+                        )
+                      })}
+                      <line x1="50" y1="280" x2="650" y2="280" stroke="#475569" strokeWidth="2" />
+                      {chartBars.map((b, i) => {
+                        const slot = 600 / Math.max(1, chartBars.length)
+                        const barW = Math.min(58, slot * 0.62)
+                        const h = (Math.abs(b.value) / chartMax) * 220
+                        const x = 50 + i * slot + (slot - barW) / 2
+                        const y = b.value >= 0 ? 280 - h : 280
+                        const fill = b.value >= 0 ? ['#34d399', '#38bdf8', '#a78bfa', '#fbbf24', '#fb7185', '#2dd4bf'][i % 6] : '#fb7185'
+                        return (
+                          <g key={i}>
+                            <rect x={x} y={y} width={barW} height={Math.max(h, 2)} rx="5" fill={fill} />
+                            <text x={x + barW / 2} y={b.value >= 0 ? y - 6 : y + h + 16} textAnchor="middle" fill="#e2e8f0" fontSize="12" fontWeight="700">{b.value}</text>
+                            <text x={x + barW / 2} y="302" textAnchor="middle" fill="#cbd5e1" fontSize="11">{b.label.length > 16 ? `${b.label.slice(0, 15)}…` : b.label}</text>
+                          </g>
+                        )
+                      })}
+                    </svg>
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    <button type="button" onClick={() => downloadSvg(chartRef, chartTitle || 'مخطط بياني')} className={primaryBtn}><Icon name="Download" size={12} /> تنزيل SVG</button>
+                    <button type="button" onClick={async () => { await saveTextFile(`label,value\n${chartBars.map((b) => `"${String(b.label).replace(/"/g, '""')}",${b.value}`).join('\n')}\n`, fileName(chartTitle || 'مخطط بياني', 'csv'), 'text/csv;charset=utf-8'); pushToast('نُزّلت البيانات CSV', 'ok') }} className={ghostBtn}>تنزيل البيانات CSV</button>
+                  </div>
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {tab === 'reports' && (
+          <div className="mt-4 grid gap-4 lg:grid-cols-[360px_1fr]">
+            <section className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4" aria-label="إعداد التقرير">
+              <h2 className="text-[13px] font-extrabold text-white">إنشاء تقرير <span className="ms-1 rounded-full bg-rose-500 px-1.5 py-0.5 text-[8px] font-black text-white">جديد</span></h2>
+              <div className="mt-3 space-y-3">
+                <div>
+                  <label htmlFor="edu-report-type" className={labelCls}>نوع التقرير</label>
+                  <select id="edu-report-type" value={reportType} onChange={(e) => setReportType(e.target.value)} className={fieldCls}>
+                    {['بحثي', 'تحليلي', 'مدرسي', 'أعمال'].map((t) => <option key={t} value={t}>{t}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="edu-report-topic" className={labelCls}>موضوع التقرير</label>
+                  <input id="edu-report-topic" value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="مثال: أثر الذكاء الاصطناعي في التعليم" className={fieldCls} />
+                </div>
+                <div>
+                  <label htmlFor="edu-report-source" className={labelCls}>المصدر (اختياري)</label>
+                  <textarea id="edu-report-source" value={sourceText} onChange={(e) => setSourceText(e.target.value)} rows={6} placeholder="الصق معلومات أو مراجع ليُبنى التقرير عليها…" className={`${fieldCls} resize-y`} />
+                </div>
+                <button type="button" onClick={generateReport} disabled={busy} className={`${primaryBtn} w-full justify-center`}><Icon name="FileText" size={14} /> {busy ? 'جارٍ كتابة التقرير…' : 'أنشئ التقرير'}</button>
+                <p className="text-[10px] leading-relaxed text-slate-500">تقرير منظم بملخص تنفيذي وأقسام وتوصيات — يُنسخ أو يُنزَّل كملف Markdown.</p>
+              </div>
+            </section>
+            <section className="min-w-0" aria-label="التقرير">
+              {!reportText && !busy && (
+                <div className="flex h-full min-h-[260px] flex-col items-center justify-center rounded-2xl border border-dashed border-white/[0.12] bg-white/[0.015] p-6 text-center">
+                  <Icon name="FileText" size={34} className="text-slate-600" />
+                  <p className="mt-3 text-[13px] font-bold text-slate-200">لا تقرير بعد</p>
+                  <p className="mt-1 max-w-sm text-[11px] leading-relaxed text-slate-500">اختر نوع التقرير واكتب موضوعه (أو الصق مصدره) ليُكتب تقريرًا منظمًا جاهزًا.</p>
+                </div>
+              )}
+              {!!reportText && (
+                <div className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate text-[13px] font-extrabold text-white">{reportTitle}</span>
+                    <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(reportText); pushToast('نُسخ التقرير', 'ok') } catch { pushToast('تعذّر النسخ في هذا المتصفح', 'warn') } }} className={ghostBtn}><Icon name="Copy" size={11} /> نسخ</button>
+                    <button type="button" onClick={async () => { await saveTextFile(`# ${reportTitle}\n\n${reportText}\n`, fileName(reportTitle, 'md'), 'text/markdown;charset=utf-8'); pushToast('نُزّل التقرير كملف', 'ok') }} className={ghostBtn}><Icon name="Download" size={11} /> تنزيل كملف</button>
+                  </div>
+                  <div className="mt-3 text-[12.5px] leading-7 text-slate-200">
+                    <Markdown text={reportText} />
                   </div>
                 </div>
               )}
