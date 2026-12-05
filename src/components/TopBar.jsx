@@ -184,7 +184,7 @@ export default function TopBar({ onOpenMenu, onOpenCapabilities, onOpenSettings,
                       <span className="block text-[11.5px] text-slate-100 truncate ltr text-right" dir="ltr">{m.name}</span>
                       <span className="block text-[9.5px] text-slate-500">{formatBytes(m.size)}{fitA?.footprint ? ` · ~${fitA.footprint.totalGB} ج.ب ذاكرة` : ''}</span>
                     </span>
-                    {fitA && <span className={`chip shrink-0 ${fitA.tier === 'ideal' ? 'chip-on' : fitA.tier === 'risk' ? 'border border-rose-400/30 bg-rose-500/10 text-rose-200' : fitA.tier === 'tight' ? 'border border-amber-400/30 bg-amber-500/10 text-amber-200' : 'chip-accent'}`} title={fitA.reason}>{FIT_TIERS[fitA.tier].short}</span>}
+                    {fitA && <span className={`chip shrink-0 ${fitA.tier === 'ideal' ? 'chip-on' : fitA.tier === 'risk' ? 'border border-rose-400/30 bg-rose-500/10 text-rose-200' : (fitA.tier === 'tight' || fitA.tier === 'reduced') ? 'border border-amber-400/30 bg-amber-500/10 text-amber-200' : 'chip-accent'}`} title={fitA.reason}>{FIT_TIERS[fitA.tier].short}</span>}
                     {isLocal && settings.localModel === m.name && <Icon name="Check" size={12} className="text-indigo-300" />}
                   </button>
                   )

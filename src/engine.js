@@ -16,7 +16,7 @@ import { listManusModels, manusChat } from './lib/manus-api'
 import { completeWithProvider, completeWithProviderStream, fetchProviderModels } from './lib/provider-api'
 import { readProviderKey } from './lib/provider-key-store'
 import { BRIDGE_VERSION, BRIDGE_FILENAME } from './bridgeScript'
-import { assessModel, loadCachedDeviceProfile, deviceKnown } from './lib/deviceProfile'
+import { assessModel, estimateFootprint, loadCachedDeviceProfile, deviceKnown } from './lib/deviceProfile'
 
 export const DEFAULTS = {
   ollama: 'http://localhost:11434',
@@ -295,25 +295,43 @@ function deviceSafeOllamaOptions({ model, numCtx, temperature, numPredict, model
   const requested = Math.max(1024, Number(numCtx) || 8192)
   const options = { temperature, num_ctx: requested, ...(numPredict ? { num_predict: numPredict } : {}) }
   let keepAlive
+  let tier = null
+  let needsFree = false
+  let freeComfy = false
   try {
     const meta = modelMeta || ollamaMetaCache.get(model) || { name: model }
     const dev = device || loadCachedDeviceProfile()
     if (meta && deviceKnown(dev)) {
       const a = assessModel(meta, dev, { numCtx: requested })
+      tier = a.tier
       if (a.recommendedCtx && a.recommendedCtx < requested) options.num_ctx = a.recommendedCtx
-      if (a.tier === 'ok' || a.tier === 'tight' || a.tier === 'risk') {
+      if (a.tier === 'ok' || a.tier === 'tight' || a.tier === 'reduced' || a.tier === 'risk') {
         const cores = Number(dev.cores) || 0
         if (cores > 2) options.num_thread = Math.max(2, Math.min(16, Math.round(cores * 0.75)))
+        needsFree = true
       }
+      if (a.tier === 'reduced' || a.tier === 'tight' || a.tier === 'risk') freeComfy = true
       keepAlive = a.tier === 'ideal' ? '30m' : '5m'
     }
+    if (!needsFree) {
+      // بلا بيانات جهاز: النموذج الكبير بالحجم وحده يستحق التفريغ التمهيدي أيضًا
+      const fp = estimateFootprint(meta, requested)
+      if (fp && fp.weightsGB >= 10) { needsFree = true; freeComfy = true }
+    }
   } catch { /* أي فشل في التقدير لا يمنع التوليد */ }
-  return { options, keepAlive }
+  return { options, keepAlive, tier, needsFree, freeComfy }
 }
 
 /** بث محادثة من Ollama — يستدعي onToken مع كل قطعة نص. */
 export async function ollamaChat({ model, messages, temperature = 0.7, numCtx = 8192, numPredict, signal, onToken, onThinking, modelMeta, device }) {
-  const { options, keepAlive } = deviceSafeOllamaOptions({ model, numCtx, temperature, numPredict, modelMeta, device })
+  const { options, keepAlive, needsFree, freeComfy } = deviceSafeOllamaOptions({ model, numCtx, temperature, numPredict, modelMeta, device })
+  // التفريغ التلقائي قبل النموذج الكبير: ذاكرة النماذج الأخرى (Ollama) + نماذج ComfyUI من VRAM عند الحاجة، ثم يبدأ النموذج
+  if (needsFree) {
+    try {
+      onThinking?.(freeComfy ? 'تفريغ ذاكرة النماذج الأخرى ونماذج الصور (RAM/VRAM) قبل تشغيل النموذج الكبير…' : 'تفريغ ذاكرة النماذج الأخرى قبل تشغيل النموذج…')
+      await freeLocalModelMemory({ exceptModel: model, freeComfy })
+    } catch { /* التفريغ التمهيدي اختياري ولا يمنع التوليد */ }
+  }
   const { res } = await send(
     ollamaBase(),
     '/api/chat',
@@ -473,6 +491,37 @@ export async function ollamaUnload(name) {
     'Ollama',
   )
   return res.ok
+}
+
+/**
+ * تفريغ ذاكرة النماذج المحلية قبل تشغيل نموذج كبير — حتى لا تتراكم الأوزان في الرام/VRAM ويعلّق الجهاز:
+ *  ١) يُفرغ كل نماذج Ollama المحمّلة عدا `exceptModel` (يحرر RAM وVRAM فورًا).
+ *  ٢) عند freeComfy: يطلب من ComfyUI تفريغ نماذجه المحمّلة من VRAM عبر ‎/free‎.
+ * يعيد تقريرًا بما فُرّغ. كل خطوة اختيارية والأخطاء تُبتلع (الخدمة قد تكون مغلقة أصلًا).
+ */
+export async function freeLocalModelMemory({ exceptModel = null, freeComfy = false } = {}) {
+  const freedOllama = []
+  try {
+    const loaded = await ollamaPs()
+    for (const p of loaded) {
+      if (exceptModel && p.name === exceptModel) continue
+      const ok = await ollamaUnload(p.name).catch(() => false)
+      if (ok) freedOllama.push(p.name)
+    }
+  } catch { /* Ollama مغلق أو لا نماذج محمّلة */ }
+  let freedComfy = false
+  if (freeComfy) {
+    try {
+      const ep = getEndpoints()
+      const { res } = await send(ep.comfyEffective, '/free', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ unload_models: true, free_memory: true }),
+      }, 10000, 'ComfyUI')
+      freedComfy = res.ok
+    } catch { /* ComfyUI مغلق أو بلا نماذج محمّلة */ }
+  }
+  return { freedOllama, freedComfy }
 }
 
 /* ────────────────────────────── ComfyUI ───────────────────────────── */

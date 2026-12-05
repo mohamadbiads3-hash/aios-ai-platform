@@ -113,12 +113,18 @@ export function recommendedContext(model, device, mode = getMemoryMode()) {
 export const FIT_TIERS = {
   ideal: { label: 'مثالي على جهازك', short: 'مثالي', tone: 'emerald' },
   ok: { label: 'مناسب — آمن على الجهاز', short: 'مناسب', tone: 'sky' },
+  reduced: { label: 'يعمل بسياق مخفّض آمن', short: 'بسياق مخفّض', tone: 'amber' },
   tight: { label: 'ثقيل على جهازك', short: 'ثقيل', tone: 'amber' },
   risk: { label: 'خطير على الجهاز', short: 'خطير', tone: 'rose' },
   unknown: { label: 'ملاءمة غير معروفة', short: 'غير معروف', tone: 'slate' },
 }
 
-/** تقييم نموذج واحد مقابل جهاز معين عند سياق مفترض. */
+/**
+ * تقييم نموذج واحد مقابل جهاز معين عند سياق مفترض.
+ * Ollama يوزع الأوزان بين VRAM (بقدر المتاح) والرام، لذا نحسب حاجة الرام الفعلية
+ * = البصمة الكلية − ما يسعه كرت الشاشة، ونقارنها بميزانية الرام الآمنة.
+ * النماذج الكبيرة قد تعمل بسياق مخفّض (4096) بدل منعها كليًا ما دامت تتسع جسديًا.
+ */
 export function assessModel(model, device, { numCtx = 8192, mode } = {}) {
   const fp = estimateFootprint(model, numCtx)
   const base = { footprint: fp, recommendedCtx: recommendedContext(model, device, mode) }
@@ -127,23 +133,32 @@ export function assessModel(model, device, { numCtx = 8192, mode } = {}) {
   }
   const { ramBudgetGB, vramBudgetGB } = budgetsFor(device, mode)
   const total = fp.totalGB
+  const gpuPortion = vramBudgetGB != null ? Math.min(vramBudgetGB, fp.weightsGB * 1.07) : 0
+  const ramNeed = round2(total - gpuPortion)
+  const freeRam = device.freeRamGB != null ? Number(device.freeRamGB) : device.ramGB
   if (vramBudgetGB != null && total <= vramBudgetGB) {
-    return { ...base, tier: 'ideal', reason: `يحتاج نحو ‎${total}‎ ج.ب عند سياق ‎${Number(numCtx).toLocaleString('en-US')}‎ — يتسع كاملًا في ذاكرة كرت الشاشة المتاحة بميزانية ‎${vramBudgetGB}‎ ج.ب.` }
+    return { ...base, tier: 'ideal', ramNeedGB: ramNeed, reason: `يحتاج نحو ‎${total}‎ ج.ب عند سياق ‎${Number(numCtx).toLocaleString('en-US')}‎ — يتسع كاملًا في ذاكرة كرت الشاشة المتاحة بميزانية ‎${vramBudgetGB}‎ ج.ب.` }
   }
-  if (ramBudgetGB != null && total <= ramBudgetGB) {
-    return { ...base, tier: 'ok', reason: `يحتاج نحو ‎${total}‎ ج.ب — ضمن ميزانية الذاكرة الآمنة ‎${ramBudgetGB}‎ ج.ب (توزيع بين كرت الشاشة والرام؛ آمن لكنه أبطأ من الكامل على الـGPU).` }
+  if (ramBudgetGB != null && ramNeed <= ramBudgetGB) {
+    return { ...base, tier: 'ok', ramNeedGB: ramNeed, reason: `يحتاج نحو ‎${total}‎ ج.ب (‏‎${gpuPortion}‎ ج.ب على كرت الشاشة والباقي رام ~‎${ramNeed}‎ ج.ب) — ضمن ميزانية الرام الآمنة ‎${ramBudgetGB}‎ ج.ب؛ آمن لكنه أبطأ من الكامل على الـGPU.` }
   }
-  if (ramBudgetGB != null && total <= ramBudgetGB * 1.25) {
-    return { ...base, tier: 'tight', reason: `يحتاج نحو ‎${total}‎ ج.ب مقابل ميزانية آمنة ‎${ramBudgetGB}‎ ج.ب — سيضغط الذاكرة وقد يبطئ الجهاز أو يبدّل للقرص.` }
+  // لا يتسع بالسياق المطلوب: جرّب أصغر سياق آمن (4096)
+  const fpMin = estimateFootprint(model, 4096)
+  const ramNeedMin = fpMin ? round2(fpMin.totalGB - gpuPortion) : null
+  if (ramBudgetGB != null && ramNeedMin != null && ramNeedMin <= ramBudgetGB) {
+    return { ...base, tier: 'reduced', ramNeedGB: ramNeedMin, recommendedCtx: 4096, reason: `يعمل بأمان بسياق مخفّض 4,096 رمز: يحتاج رامًا نحو ‎${ramNeedMin}‎ ج.ب بعد توزيع ‎${gpuPortion}‎ ج.ب على كرت الشاشة — أبطأ لكن دون ضغط على الجهاز. سيُقصّ السياق تلقائيًا وستُفرغ النماذج الأخرى قبله.` }
   }
-  return { ...base, tier: 'risk', reason: `يحتاج نحو ‎${total}‎ ج.ب وهو أكبر بكثير من ذاكرة الجهاز الآمنة المتاحة${ramBudgetGB != null ? ` (‎${ramBudgetGB}‎ ج.ب)` : ''} — تشغيله قد يعلّق الحاسوب. اختر نموذجًا أصغر أو حرّر ذاكرة (أغلق ComfyUI/الألعاب) ثم أعد الاكتشاف.` }
+  if (ramBudgetGB != null && ramNeedMin != null && ramNeedMin <= ramBudgetGB * 1.3 && (freeRam == null || ramNeedMin <= freeRam * 0.9)) {
+    return { ...base, tier: 'tight', ramNeedGB: ramNeedMin, recommendedCtx: 4096, reason: `ثقيل على جهازك: حتى بسياق 4,096 يحتاج رامًا نحو ‎${ramNeedMin}‎ ج.ب مقابل ميزانية آمنة ‎${ramBudgetGB}‎ ج.ب — سيعمل لكنه قد يبطئ الجهاز. أغلق البرامج الثقيلة (ComfyUI/الألعاب) قبل تشغيله.` }
+  }
+  return { ...base, tier: 'risk', ramNeedGB: ramNeedMin, reason: `يحتاج نحو ‎${ramNeedMin ?? total}‎ ج.ب رام حتى بأصغر سياق، وهو أكبر من ذاكرة الجهاز المتاحة فعليًا${freeRam != null ? ` (حر الآن ‎${freeRam}‎ ج.ب)` : ''} — تشغيله الآن قد يعلّق الحاسوب. حرّر ذاكرة (أغلق ComfyUI/الألعاب) ثم أعد اكتشاف الجهاز.` }
 }
 
 /** اختيار النموذج الأنسب لجهاز من قائمة مثبّتة (يستبعد نماذج التضمين). */
 export function recommendModel(models, device, { numCtx = 8192, mode } = {}) {
   const usable = (models || []).filter((m) => m?.name && !/embed/i.test(m.name))
   const assessments = usable.map((m) => ({ model: m, assessment: assessModel(m, device, { numCtx, mode }) }))
-  const rank = { ideal: 0, ok: 1, tight: 2, unknown: 3, risk: 4 }
+  const rank = { ideal: 0, ok: 1, reduced: 2, tight: 3, unknown: 4, risk: 5 }
   const sorted = [...assessments].sort((a, b) => {
     const d = rank[a.assessment.tier] - rank[b.assessment.tier]
     if (d) return d

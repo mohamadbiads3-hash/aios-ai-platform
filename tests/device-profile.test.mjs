@@ -31,16 +31,24 @@ test('estimateFootprint combines weights, KV cache and overhead', () => {
   assert.ok(fromParams.weightsGB > 1.5 && fromParams.weightsGB < 2, `weights=${fromParams.weightsGB}`)
 })
 
-test('assessModel tiers on a big PC: 7B ideal, 14B ok, 30B risky', () => {
+test('assessModel tiers on a big PC: 7B ideal, 14B and 30B ok via VRAM+RAM split', () => {
   assert.equal(assessModel(Q73, BIG_PC, { numCtx: 8192, mode: 'balanced' }).tier, 'ideal')
   assert.equal(assessModel(Q14, BIG_PC, { numCtx: 8192, mode: 'balanced' }).tier, 'ok')
-  assert.equal(assessModel(Q30, BIG_PC, { numCtx: 8192, mode: 'balanced' }).tier, 'risk')
+  const a30 = assessModel(Q30, BIG_PC, { numCtx: 8192, mode: 'balanced' })
+  assert.equal(a30.tier, 'ok')
+  assert.ok(a30.ramNeedGB < a30.footprint.totalGB, 'RAM need must subtract the VRAM portion')
 })
 
-test('assessModel on a small PC marks the 7B tight, not ideal', () => {
-  const a = assessModel(Q73, SMALL_PC, { numCtx: 8192, mode: 'balanced' })
-  assert.equal(a.tier, 'tight')
-  assert.match(a.reason, /سيضغط الذاكرة|يبطئ/)
+test('assessModel gives big models reduced-context and tight tiers instead of blocking', () => {
+  // جهاز حقيقي تقريبًا: رام حر وفير لكن VRAM مشغول جزئيًا (ComfyUI يعمل)
+  const roomy = { ramGB: 32, freeRamGB: 26, vramGB: 8, freeVramGB: 4.56, cores: 20 }
+  const reduced = assessModel(Q30, roomy, { numCtx: 16384, mode: 'balanced' })
+  assert.equal(reduced.tier, 'reduced')
+  assert.equal(reduced.recommendedCtx, 4096)
+  const tightDev = { ramGB: 16, freeRamGB: 6, vramGB: 4, freeVramGB: 1.5, cores: 8 }
+  const tight = assessModel(Q73, tightDev, { numCtx: 8192, mode: 'balanced' })
+  assert.equal(tight.tier, 'tight')
+  assert.equal(tight.recommendedCtx, 4096)
 })
 
 test('assessModel without device data is unknown, never crashes', () => {

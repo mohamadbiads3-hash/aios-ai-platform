@@ -269,7 +269,7 @@ export default function SettingsModal({ open, onClose }) {
             </select>
             {localFit && (
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                <span className={`chip ${localFit.tier === 'ideal' ? 'chip-on' : localFit.tier === 'risk' ? 'border border-rose-400/30 bg-rose-500/10 text-rose-200' : localFit.tier === 'tight' ? 'border border-amber-400/30 bg-amber-500/10 text-amber-200' : 'chip-accent'}`} title={localFit.reason}>
+                <span className={`chip ${localFit.tier === 'ideal' ? 'chip-on' : localFit.tier === 'risk' ? 'border border-rose-400/30 bg-rose-500/10 text-rose-200' : (localFit.tier === 'tight' || localFit.tier === 'reduced') ? 'border border-amber-400/30 bg-amber-500/10 text-amber-200' : 'chip-accent'}`} title={localFit.reason}>
                   {FIT_TIERS[localFit.tier].short} على جهازك{localFit.footprint ? ` · ~${localFit.footprint.totalGB} ج.ب` : ''}
                 </span>
                 {localFit.recommendedCtx && localFit.recommendedCtx !== settings.numCtx && (

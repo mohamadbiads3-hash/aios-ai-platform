@@ -6,7 +6,7 @@ import { useApp } from '../hooks/useAppState'
 import {
   ollamaPull, ollamaDelete, ollamaPs, ollamaUnload, ollamaVersion,
   formatBytes, formatSpeed, formatEta, getEndpoints, CLOUD_ENGINE,
-  diagnose, relayState, pcExec, pcInfo,
+  diagnose, relayState, pcExec, pcInfo, freeLocalModelMemory,
 } from '../engine'
 import {
   assessModel, recommendModel, detectDeviceProfile, loadCachedDeviceProfile,
@@ -244,6 +244,20 @@ export default function ModelHub() {
     }
   }
 
+  const freeNow = async () => {
+    try {
+      pushToast('جارٍ تفريغ ذاكرة النماذج المحلية…', 'info')
+      const r = await freeLocalModelMemory({ freeComfy: true })
+      const parts = []
+      if (r.freedOllama.length) parts.push(`Ollama: ${r.freedOllama.join('، ')}`)
+      if (r.freedComfy) parts.push('نماذج ComfyUI من VRAM')
+      pushToast(parts.length ? `فُرّغت الذاكرة — ${parts.join(' · ')}` : 'لا نماذج محمّلة حاليًا في الذاكرة', parts.length ? 'ok' : 'info')
+      await refresh(true)
+    } catch (err) {
+      pushToast(err?.message || 'تعذّر التفريغ', 'error')
+    }
+  }
+
   const applyRecommendation = (dev = device) => {
     if (!ollama.models.length) { pushToast('لا نماذج مثبتة بعد — نزّل نموذجًا أولاً', 'warn'); return }
     const rec = recommendModel(ollama.models, dev, { numCtx: settings.numCtx, mode: memMode })
@@ -259,6 +273,8 @@ export default function ModelHub() {
       if (!ok) return
     } else if (a.tier === 'tight') {
       pushToast(`انتبه: النموذج ثقيل على جهازك — ${a.reason}`, 'warn')
+    } else if (a.tier === 'reduced') {
+      pushToast(`سيعمل هذا النموذج بسياق مخفّض آمن (${(a.recommendedCtx || 4096).toLocaleString('en-US')}) — أبطأ لكن دون تعليق الجهاز`, 'info')
     }
     setSettings({ provider: 'local', localModel: m.name, numCtx: Math.min(settings.numCtx || 8192, a.recommendedCtx || 8192) })
     pushToast(`تم اختيار ${m.name} بسياق آمن لجهازك (${(a.recommendedCtx || settings.numCtx || 8192).toLocaleString('en-US')})`, 'ok')
@@ -479,9 +495,12 @@ export default function ModelHub() {
             <button onClick={() => applyRecommendation()} disabled={!ollama.models.length} className="text-[10.5px] px-2.5 py-1.5 rounded-lg btn-primary text-white font-semibold flex items-center gap-1.5 disabled:opacity-40">
               <Icon name="Sparkles" size={11} /> اختر الأنسب لجهازي تلقائيًا
             </button>
+            <button onClick={freeNow} className="text-[10.5px] px-2.5 py-1.5 rounded-lg border border-amber-400/30 bg-amber-500/10 text-amber-100 hover:bg-amber-500/20 flex items-center gap-1.5">
+              <Icon name="Trash2" size={11} /> تفريغ ذاكرة النماذج الآن
+            </button>
             <span className="text-[9.5px] text-slate-500">يختار أكبر نموذج مثبّت يتسع بأمان في ذاكرتك، ويضبط طول السياق معه. التقدير محافظ ويتغير مع البرامج المفتوحة (ComfyUI/الألعاب).</span>
           </div>
-          {currentAssessment && (currentAssessment.tier === 'tight' || currentAssessment.tier === 'risk') && (
+          {currentAssessment && (currentAssessment.tier === 'tight' || currentAssessment.tier === 'risk' || currentAssessment.tier === 'reduced') && (
             <p className="mt-2 rounded-lg border border-amber-400/30 bg-amber-500/[0.08] px-2.5 py-1.5 text-[10.5px] text-amber-100" role="alert">
               النموذج الحالي ‎{settings.localModel}‎ ‎{FIT_TIERS[currentAssessment.tier].label}‎ — {currentAssessment.reason}
             </p>
