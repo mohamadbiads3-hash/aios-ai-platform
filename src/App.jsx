@@ -19,6 +19,7 @@ import AppErrorBoundary from './components/ErrorBoundary'
 const Chat = lazy(() => import('./pages/Chat'))
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Builder = lazy(() => import('./pages/Builder'))
+const Education = lazy(() => import('./pages/Education'))
 const PcControl = lazy(() => import('./pages/PcControl'))
 const ModelHub = lazy(() => import('./pages/ModelHub'))
 const ModelLab = lazy(() => import('./pages/ModelLab'))
@@ -45,12 +46,13 @@ function PageLoading() {
  * inactive, so long-running generation in the Builder/Chat (and any other
  * section) keeps running while the user moves around the app instead of
  * being aborted on navigation. */
-const KEPT_PATHS = ['/dashboard', '/chat', '/builder', '/pc', '/settings', '/models', '/lab', '/foundry', '/library', '/guide', '/examples', '/admin', '/status']
+const KEPT_PATHS = ['/dashboard', '/chat', '/builder', '/education', '/pc', '/settings', '/models', '/lab', '/foundry', '/library', '/guide', '/examples', '/admin', '/status']
 
 const MOBILE_NAV = [
   { to: '/dashboard', label: 'القيادة', icon: 'LayoutDashboard' },
   { to: '/chat', label: 'المحادثة', icon: 'MessageSquare' },
   { to: '/builder', label: 'الاستوديو', icon: 'LayoutTemplate' },
+  { to: '/education', label: 'التعليم', icon: 'GraduationCap' },
   { to: '/pc', label: 'الكمبيوتر', icon: 'Monitor' },
   { to: '/settings', label: 'الإعدادات', icon: 'Settings' },
 ]
@@ -112,6 +114,7 @@ function Shell() {
       case '/chat':
         return <Chat capabilityId={capabilityId} setCapabilityId={setCapabilityId} />
       case '/builder': return <Builder />
+      case '/education': return <Education />
       case '/settings': return <SettingsPage onOpenAdvanced={() => setSettingsOpen(true)} />
       case '/pc': return <PcControl />
       case '/models': return <ModelHub />

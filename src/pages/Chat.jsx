@@ -227,18 +227,15 @@ export default function Chat({ capabilityId, setCapabilityId }) {
     const capMode = capOverride || explicitCap ? 'manual' : legendaryMode ? 'legendary' : settings.autoRoute !== false ? 'auto' : 'none'
     const typed = (overrideText ?? draft).trim()
     if (!typed || busy) return
-    if (settings.provider === 'local' && !settings.localModel) {
-      pushToast('اختر نموذجاً محلياً أولاً', 'warn')
+    const missingModel = (settings.provider === 'local' && !settings.localModel)
+      || (settings.provider === 'cloudkey' && !settings.cloudModel)
+      || (settings.provider === 'cloud' && !settings.cloudModel)
+    const wantsWebAlone = !!settings.webSearch && (activeCaps.some((c) => c.id === 'web-search' || c.mode === 'web') || needsFreshInfo(typed) || /https?:\/\//.test(typed) || /^\s*\/(بحث|search)\b/.test(typed))
+    if (missingModel && !wantsWebAlone) {
+      pushToast(settings.provider === 'local' ? 'اختر نموذجاً محلياً أولاً' : settings.provider === 'cloudkey' ? 'اختر مزوّداً ونموذجاً سحابياً من الإعدادات أولاً' : 'اختر نموذج Manus من إعدادات النماذج أولاً', 'warn')
       return
     }
-    if (settings.provider === 'cloudkey' && !settings.cloudModel) {
-      pushToast('اختر مزوّداً ونموذجاً سحابياً من الإعدادات أولاً', 'warn')
-      return
-    }
-    if (settings.provider === 'cloud' && !settings.cloudModel) {
-      pushToast('اختر نموذج Manus من إعدادات النماذج أولاً', 'warn')
-      return
-    }
+    if (missingModel && wantsWebAlone) pushToast('لا نموذج مختار بعد — سأعرض نتائج بحث الويب فقط', 'warn')
 
     const atts = attachmentOverride || attachments
     /* قدرات حسب المرفقات: صورة مرفقة تعني تحليل صورة، وملف نصي يعني تلخيص/تحليل محتواه ما لم توجد قدرة أخصّ */
@@ -307,7 +304,7 @@ export default function Chat({ capabilityId, setCapabilityId }) {
       /* بحث ويب حقيقي قبل التوليد — يعمل مع النموذج المحلي أيضاً */
       let notes = ''
       let sources = []
-      const wantWeb = !!settings.webSearch && (activeCaps.some((c) => c.id === 'web-search' || c.mode === 'web') || needsFreshInfo(typed))
+      const wantWeb = !!settings.webSearch && (activeCaps.some((c) => c.id === 'web-search' || c.mode === 'web') || needsFreshInfo(typed) || /https?:\/\//.test(typed) || /^\s*\/(بحث|search)\b/.test(typed))
       if (wantWeb) {
         setStage(convId, assistantMsg.id, STAGE_LABEL.search, 'active')
         /* القدرة الخارقة «الباحث المعمّق» تُجري جولتي بحث حقيقيتين بزوايا مختلفة */
@@ -358,7 +355,13 @@ export default function Chat({ capabilityId, setCapabilityId }) {
       }
 
       throwIfStopped()
-      if (isImageMode) {
+      if (missingModel) {
+        setStage(convId, assistantMsg.id, STAGE_LABEL.search, notes ? 'done' : 'fail')
+        finalText = notes
+          ? `### نتائج بحث الويب\n\n**الموضوع:** ${typed}\n\n${notes}\n\n---\n_عُرضت نتائج البحث فقط لعدم اختيار نموذج بعد — اختر نموذجًا من الإعدادات للحصول على إجابة محلّلة من هذه النتائج._`
+          : `### لم يُعثر على نتائج\n\nتعذّر جلب معلومات من الويب عن: ${typed}. أعد صياغة الطلب أو تحقق من الاتصال.`
+        patchAssistant(convId, assistantMsg.id, { content: finalText, streaming: false })
+      } else if (isImageMode) {
         setStage(convId, assistantMsg.id, STAGE_LABEL.image, 'active')
         let url = ''
         let note = ''

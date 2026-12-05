@@ -1,6 +1,6 @@
 import { test, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { fetchUrlText, webResearch } from '../src/weblive.js'
+import { fetchUrlText, placeCandidates, webResearch } from '../src/weblive.js'
 
 const originalFetch = globalThis.fetch
 
@@ -21,6 +21,11 @@ function fakeResponse(body, contentType = 'application/json', status = 200) {
 
 afterEach(() => {
   globalThis.fetch = originalFetch
+})
+
+test('placeCandidates keeps the user-written place name first (القدس لا تصبح قدس)', () => {
+  const candidates = placeCandidates('ما الطقس اليوم في القدس؟')
+  assert.ok(candidates[0].includes('القدس'), `first candidate should keep القدس as written, got: ${candidates[0]}`)
 })
 
 test('fetchUrlText reads a page through Jina Reader', async () => {

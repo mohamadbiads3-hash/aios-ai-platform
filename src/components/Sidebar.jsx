@@ -7,6 +7,7 @@ const WORKSPACES = [
   { to: '/dashboard', title: 'لوحة القيادة', short: 'القيادة', icon: 'LayoutDashboard' },
   { to: '/chat', title: 'المحادثة الذكية', short: 'المحادثة', icon: 'MessageSquare' },
   { to: '/builder', title: 'استوديو بناء التطبيقات', short: 'الاستوديو', icon: 'LayoutTemplate' },
+  { to: '/education', title: 'قسم التعليم والاختبارات', short: 'التعليم', icon: 'GraduationCap' },
   { to: '/pc', title: 'مركز التحكم بالكمبيوتر', short: 'الكمبيوتر', icon: 'Monitor' },
   { to: '/settings', title: 'الإعدادات المركزية', short: 'الإعدادات', icon: 'Settings' },
   { to: '/foundry', title: 'مختبر التصنيع السحابي للنماذج', short: 'مصنع النماذج', icon: 'FlaskConical' },

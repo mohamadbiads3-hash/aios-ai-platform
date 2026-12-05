@@ -47,4 +47,6 @@ test('fresh-info detection flags weather/news and not plain math', () => {
   assert.equal(needsFreshInfo('ما طقس القاهرة اليوم؟'), true)
   assert.equal(needsFreshInfo('كم نتيجة مباراة الأمس؟'), true)
   assert.equal(needsFreshInfo('ما هو مجموع 2 + 2؟'), false)
+  assert.equal(needsFreshInfo('ابحث في الويب عن آخر المستجدات'), true)
+  assert.equal(routeCapabilities('ابحث في الويب عن سعر الذهب اليوم')[0]?.id, 'web-search')
 })

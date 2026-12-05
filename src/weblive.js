@@ -40,15 +40,19 @@ export function placeCandidates(query) {
   s = s.replace(/[?؟،,.!:؛"'()]/g, ' ')
   const words = s.split(/\s+/).filter(Boolean)
   const kept = []
+  const keptStripped = []
   for (const w of words) {
     if (DROP.has(w)) continue
+    kept.push(w)
     const stripped = w.replace(/^(بال|ب|فى|في|ل|ال)/, '') || w
-    if (DROP.has(stripped)) continue
-    kept.push(stripped)
+    if (!DROP.has(stripped)) keptStripped.push(stripped)
   }
   const out = []
+  /* الاسم كما كتبه المستخدم أولاً (القدس ≠ قدس في البحث الجغرافي)، ثم المجرّدة كاحتياط */
   if (kept.length) out.push(kept.join(' '))
+  if (keptStripped.length) out.push(keptStripped.join(' '))
   for (let i = kept.length - 1; i >= 0; i--) out.push(kept[i])
+  for (let i = keptStripped.length - 1; i >= 0; i--) out.push(keptStripped[i])
   const seen = new Set()
   return out.filter((x) => {
     if (!x || seen.has(x)) return false

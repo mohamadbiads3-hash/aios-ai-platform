@@ -976,6 +976,14 @@ export function extractUrls(text) {
  */
 export async function webLookup(query, { signal } = {}) {
   let warning = ''
+  if (signal?.aborted) throw new LocalError('أُلغي البحث', 'ABORTED')
+  /* البحث العام أولاً (روابط صريحة عبر Jina ثم DuckDuckGo): للأخبار والأسعار
+   * والأسئلة الحديثة يعطي نتائج ويب فعلية، بينما ويكيبيديا موسوعة قديمة. */
+  try {
+    const web = await webResearch(query, { signal })
+    if (web?.notes) return { notes: web.notes, sources: web.sources || [], raw: web.notes, via: web.kind || 'web', warning: '' }
+  } catch { /* fall through to weather/encyclopedia sources below */ }
+  if (signal?.aborted) throw new LocalError('أُلغي البحث', 'ABORTED')
   try {
     const live = await liveSearch(query)
     if (signal?.aborted) throw new LocalError('أُلغي البحث', 'ABORTED')
@@ -988,11 +996,6 @@ export async function webLookup(query, { signal } = {}) {
     else if (err?.code === 'QUOTA_EXCEEDED') warning = 'نفد سقف طلبات البحث لهذا اليوم'
   }
 
-  if (signal?.aborted) throw new LocalError('أُلغي البحث', 'ABORTED')
-  try {
-    const web = await webResearch(query, { signal })
-    if (web?.notes) return { notes: web.notes, sources: web.sources || [], raw: web.notes, via: web.kind || 'web', warning: '' }
-  } catch { /* fall through to the explicit empty-result error below */ }
   if (signal?.aborted) throw new LocalError('أُلغي البحث', 'ABORTED')
   throw new LocalError(
     warning || 'لم تُرجع مصادر البحث المباشر معلومات لهذه العبارة. لم أستخدم نموذجاً سحابياً بديلاً؛ أعد صياغة البحث أو أوقف البحث المباشر.',

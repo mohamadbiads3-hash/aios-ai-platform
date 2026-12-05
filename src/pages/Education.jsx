@@ -1,0 +1,802 @@
+import { useEffect, useMemo, useState } from 'react'
+import Icon from '../components/Icon'
+import Markdown from '../components/Markdown'
+import { useApp } from '../hooks/useAppState'
+import { ollamaChat, cloudChat, keyedCloudChat } from '../engine'
+import { saveTextFile } from '../fileExport'
+
+const STORAGE_KEY = 'aios_education_sets_v1'
+const LETTERS = ['أ', 'ب', 'ج', 'د', 'هـ']
+
+const QUESTION_TYPES = [
+  { id: 'mcq', label: 'اختيارات متعددة' },
+  { id: 'tf', label: 'صح وخطأ' },
+  { id: 'mixed', label: 'مختلط (متعدد + صح/خطأ)' },
+  { id: 'cloze', label: 'إكمال فراغات' },
+  { id: 'open', label: 'أسئلة مفتوحة (مقالية)' },
+]
+const DIFFICULTIES = ['سهل', 'متوسط', 'صعب', 'متدرج']
+const COUNTS = [5, 10, 15, 20, 30]
+
+function uid() {
+  try { return crypto.randomUUID() } catch { return `edu_${Date.now()}_${Math.random().toString(16).slice(2, 8)}` }
+}
+function esc(s) {
+  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+}
+function fileName(title, ext) {
+  const clean = String(title || 'تعليم').replace(/[\\/:*?"<>|]/g, '-').trim().slice(0, 60) || 'تعليم'
+  return `${clean}.${ext}`
+}
+function loadSets() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]')
+    return Array.isArray(parsed) ? parsed : []
+  } catch { return [] }
+}
+function parseJsonObject(text) {
+  if (!text) return null
+  const s = String(text).indexOf('{')
+  const e = String(text).lastIndexOf('}')
+  if (s < 0 || e <= s) return null
+  try { return JSON.parse(String(text).slice(s, e + 1)) } catch { return null }
+}
+function normalizeQuestions(data, fallbackType) {
+  const list = Array.isArray(data?.questions) ? data.questions : []
+  return list.map((raw, i) => {
+    let type = ['mcq', 'tf', 'open', 'cloze'].includes(raw?.type) ? raw.type : (fallbackType === 'mixed' ? 'mcq' : fallbackType)
+    const question = String(raw?.question || raw?.text || '').trim()
+    if (!question) return null
+    let options = Array.isArray(raw?.options) ? raw.options.map((o) => String(o)) : []
+    let answerIndex = Number.isInteger(raw?.answerIndex) ? raw.answerIndex : -1
+    if (answerIndex < 0 && typeof raw?.answer === 'string') {
+      const t = raw.answer.trim()
+      if (type === 'tf') answerIndex = /خطأ|غلط|false/i.test(t) ? 1 : 0
+      else { const ix = options.findIndex((o) => o.trim() === t); if (ix >= 0) answerIndex = ix }
+    }
+    if (type === 'tf') options = ['صح', 'خطأ']
+    if ((type === 'mcq' || type === 'cloze') && options.length < 2) return null
+    if (type !== 'open' && answerIndex < 0) answerIndex = 0
+    return {
+      id: `q${i}`,
+      type,
+      question,
+      options: type === 'open' ? [] : options.slice(0, 5),
+      answerIndex,
+      answer: String(raw?.answer || options[answerIndex] || ''),
+      explanation: String(raw?.explanation || ''),
+    }
+  }).filter(Boolean)
+}
+
+function buildExamHtml(title, questions) {
+  const qHtml = questions.map((q, i) => {
+    let body = ''
+    if (q.type === 'open') {
+      body = '<div class="lines"><div></div><div></div><div></div></div>'
+    } else {
+      body = `<div class="opts">${q.options.map((o, oi) => `<div><span class="box"></span> ${esc(LETTERS[oi] || oi + 1)}- ${esc(o)}</div>`).join('')}</div>`
+    }
+    return `<section class="q"><h3>س${i + 1}: ${esc(q.question)}</h3>${body}</section>`
+  }).join('')
+  const keyHtml = questions.map((q, i) => {
+    const correct = q.type === 'open' ? q.answer : `${LETTERS[q.answerIndex] || ''}- ${q.options[q.answerIndex] || q.answer}`
+    return `<tr><td>${i + 1}</td><td>${esc(correct)}</td><td>${esc(q.explanation)}</td></tr>`
+  }).join('')
+  return `<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${esc(title)} — امتحان جاهز للطباعة</title>
+<style>
+@page { margin: 14mm; }
+body { font-family: Tahoma, Arial, sans-serif; color:#111; margin:0; }
+header { border:2px solid #111; padding:14px; text-align:center; margin-bottom:16px; }
+header h1 { margin:0 0 8px; font-size:22px; }
+.fields { display:flex; gap:18px; justify-content:space-between; font-size:13px; flex-wrap:wrap; }
+.field { border-bottom:1px solid #111; min-width:130px; display:inline-block; }
+.q { margin:0 0 18px; page-break-inside:avoid; }
+.q h3 { font-size:15px; margin:0 0 8px; }
+.opts { display:grid; grid-template-columns:1fr 1fr; gap:6px 22px; font-size:14px; }
+.box { display:inline-block; width:12px; height:12px; border:1.5px solid #111; vertical-align:-2px; }
+.lines div { border-bottom:1px solid #999; height:30px; }
+table { border-collapse:collapse; width:100%; font-size:13px; }
+th,td { border:1px solid #333; padding:6px 8px; text-align:right; vertical-align:top; }
+.keypage { page-break-before:always; }
+.small { color:#444; font-size:12px; }
+</style></head><body>
+<header><h1>${esc(title)}</h1><div class="fields">
+<span>المادة/الموضوع: <span class="field">&nbsp;</span></span>
+<span>اسم الطالب: <span class="field">&nbsp;</span></span>
+<span>الصف: <span class="field">&nbsp;</span></span>
+<span>التاريخ: <span class="field">&nbsp;</span></span>
+<span>الدرجة: <span class="field">&nbsp;</span></span>
+</div><p class="small">عدد الأسئلة: ${questions.length} — أجب عن كل سؤال في المكان المخصص له.</p></header>
+${qHtml}
+<div class="keypage"><h2>مفتاح الإجابة (لا يُطبع مع ورقة الامتحان للطلاب)</h2>
+<table><thead><tr><th>السؤال</th><th>الإجابة الصحيحة</th><th>التعليل</th></tr></thead><tbody>${keyHtml}</tbody></table></div>
+</body></html>`
+}
+
+export default function Education() {
+  const { settings, pushToast } = useApp()
+  const [tab, setTab] = useState('exam')
+
+  const [topic, setTopic] = useState('')
+  const [sourceText, setSourceText] = useState('')
+  const [qType, setQType] = useState('mixed')
+  const [qCount, setQCount] = useState(10)
+  const [difficulty, setDifficulty] = useState('متوسط')
+  const [examTitle, setExamTitle] = useState('')
+  const [questions, setQuestions] = useState([])
+
+  const [qIndex, setQIndex] = useState(0)
+  const [answers, setAnswers] = useState({})
+  const [revealed, setRevealed] = useState({})
+  const [openSelf, setOpenSelf] = useState({})
+  const [openDraft, setOpenDraft] = useState({})
+  const [finished, setFinished] = useState(false)
+  const [elapsed, setElapsed] = useState(0)
+
+  const [cardCount, setCardCount] = useState(15)
+  const [cards, setCards] = useState([])
+  const [cardIndex, setCardIndex] = useState(0)
+  const [cardFlipped, setCardFlipped] = useState(false)
+  const [knownIds, setKnownIds] = useState([])
+  const [unknownIds, setUnknownIds] = useState([])
+
+  const [studyMode, setStudyMode] = useState('summarize')
+  const [studyLevel, setStudyLevel] = useState('طالب مدرسة')
+  const [studyDays, setStudyDays] = useState(7)
+  const [studyOutput, setStudyOutput] = useState('')
+  const [studyTitle, setStudyTitle] = useState('')
+
+  const [busy, setBusy] = useState(false)
+  const [busyLabel, setBusyLabel] = useState('')
+  const [errorText, setErrorText] = useState('')
+  const [sets, setSets] = useState(loadSets)
+  const abortRef = useState(() => ({ current: null }))[0]
+
+  useEffect(() => {
+    if (!questions.length || finished || busy) return undefined
+    const t = setInterval(() => setElapsed((s) => s + 1), 1000)
+    return () => clearInterval(t)
+  }, [questions.length, finished, busy])
+
+  const persistSets = (next) => {
+    setSets(next)
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(next.slice(0, 30))) } catch { /* quota */ }
+  }
+
+  const missingModelToast = () => {
+    if (settings.provider === 'local' && !settings.localModel) { pushToast('اختر نموذجاً محلياً أولاً من الإعدادات', 'warn'); return true }
+    if (settings.provider === 'cloudkey' && !settings.cloudModel) { pushToast('اختر مزوّداً ونموذجاً سحابياً من الإعدادات أولاً', 'warn'); return true }
+    if (settings.provider === 'cloud' && !settings.cloudModel) { pushToast('اختر نموذج Manus من إعدادات النماذج أولاً', 'warn'); return true }
+    return false
+  }
+
+  const callAI = async (system, user) => {
+    const ctl = new AbortController()
+    abortRef.current = ctl
+    if (settings.provider === 'local') {
+      return await ollamaChat({
+        model: settings.localModel,
+        messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+        temperature: 0.4,
+        numCtx: Math.max(settings.numCtx || 8192, 16384),
+        signal: ctl.signal,
+      })
+    }
+    if (settings.provider === 'cloudkey') {
+      return await keyedCloudChat({
+        provider: settings.cloudProvider, model: settings.cloudModel, system,
+        messages: [{ role: 'user', content: user }], signal: ctl.signal,
+      })
+    }
+    return await cloudChat({
+      model: settings.cloudModel, system,
+      messages: [{ role: 'user', content: user }], profile: settings.cloudProfile, signal: ctl.signal,
+    })
+  }
+
+  const stopBusy = () => { try { abortRef.current?.abort() } catch { /* ignore */ } }
+
+  const runGenerate = async (label, fn) => {
+    if (busy) return
+    if (missingModelToast()) return
+    setBusy(true)
+    setBusyLabel(label)
+    setErrorText('')
+    try {
+      await fn()
+    } catch (err) {
+      if (err?.name === 'AbortError' || abortRef.current?.signal?.aborted) pushToast('تم الإيقاف', 'info')
+      else {
+        setErrorText(String(err?.message || err?.say || 'تعذّر التوليد'))
+        pushToast(`تعذّر التوليد: ${err?.message || err?.say || 'خطأ'}`, 'warn')
+      }
+    } finally {
+      setBusy(false)
+      abortRef.current = null
+    }
+  }
+
+  const resetPlayer = () => {
+    setQIndex(0); setAnswers({}); setRevealed({}); setOpenSelf({}); setOpenDraft({}); setFinished(false); setElapsed(0)
+  }
+
+  const generateExam = () => runGenerate('يُنشئ الاختبار والأسئلة…', async () => {
+    const topicText = topic.trim()
+    const source = sourceText.trim()
+    if (!topicText && !source) { pushToast('اكتب موضوع الاختبار أو الصق نص الدرس أولاً', 'warn'); return }
+    const typeLabel = QUESTION_TYPES.find((t) => t.id === qType)?.label || qType
+    const system = 'أنت مدرس خبير يضع اختبارات تفاعلية دقيقة بالعربية. أعد JSON فقط بلا أي نص خارجي بهذا الشكل حصرًا:\n{"title":"عنوان الاختبار","questions":[{"type":"mcq","question":"...","options":["خيار١","خيار٢","خيار٣","خيار٤"],"answerIndex":0,"explanation":"تعليل قصير"},{"type":"tf","question":"...","options":["صح","خطأ"],"answerIndex":0,"explanation":"تعليل"},{"type":"cloze","question":"... أكمل: الفراغ ...","options":["أ","ب","ج","د"],"answerIndex":1,"explanation":"تعليل"},{"type":"open","question":"...","answer":"الإجابة النموذجية","explanation":"معيار تصحيح مختصر"}]}\nقواعد: عدد الأسئلة المطلوب بالضبط، إجابات صحيحة واحدة ومؤكدة، تعليل لكل سؤال، لا أسئلة مكررة، رتّب من الأسهل إلى الأصعب عند اختيار "متدرج".'
+    const user = [
+      `الموضوع: ${topicText || '(من النص المرفق)'}`,
+      `نوع الأسئلة: ${typeLabel}`,
+      `عدد الأسئلة: ${qCount}`,
+      `المستوى: ${difficulty}`,
+      source ? `نص الدرس/المصدر — ابنِ الأسئلة منه حصرًا:\n${source.slice(0, 12000)}` : 'ابنِ أسئلة عامة صحيحة حول الموضوع.',
+    ].join('\n\n')
+    const text = await callAI(system, user)
+    const data = parseJsonObject(text)
+    const normalized = normalizeQuestions(data, qType)
+    if (!normalized.length) throw new Error(`لم يستطع النموذج إنتاج أسئلة صالحة. ردّ النموذج بدأ بـ: ${String(text || '').slice(0, 180) || 'فارغ'}`)
+    setQuestions(normalized)
+    setExamTitle(String(data?.title || topicText || 'اختبار').slice(0, 90))
+    resetPlayer()
+    pushToast(`أُنشئ الاختبار: ${normalized.length} أسئلة`, 'ok')
+  })
+
+  const generateCards = () => runGenerate('يُنشئ بطاقات الحفظ…', async () => {
+    const topicText = topic.trim()
+    const source = sourceText.trim()
+    if (!topicText && !source) { pushToast('اكتب موضوع البطاقات أو الصق نص الدرس أولاً', 'warn'); return }
+    const system = 'أنت مدرس يصنع بطاقات حفظ (Flashcards) بالعربية. أعد JSON فقط بلا أي نص خارجي:\n{"cards":[{"front":"السؤال أو المصطلح","back":"الإجابة المختصرة"}]}\nقواعد: كل بطاقة معلومة واحدة مستقلة، الوجه قصير والظهر قصير وواضح، بلا تكرار، العدد المطلوب بالضبط.'
+    const user = [`الموضوع: ${topicText || '(من النص المرفق)'}`, `عدد البطاقات: ${cardCount}`, source ? `النص:\n${source.slice(0, 12000)}` : ''].filter(Boolean).join('\n\n')
+    const text = await callAI(system, user)
+    const data = parseJsonObject(text)
+    const list = (Array.isArray(data?.cards) ? data.cards : [])
+      .map((c) => ({ id: uid(), front: String(c?.front || '').trim(), back: String(c?.back || '').trim() }))
+      .filter((c) => c.front && c.back)
+    if (!list.length) throw new Error(`لم تُنتج بطاقات صالحة. ردّ النموذج بدأ بـ: ${String(text || '').slice(0, 180) || 'فارغ'}`)
+    setCards(list); setCardIndex(0); setCardFlipped(false); setKnownIds([]); setUnknownIds([])
+    pushToast(`أُنشئت ${list.length} بطاقات`, 'ok')
+  })
+
+  const generateStudy = () => runGenerate('يُجهّز مادة التعلم…', async () => {
+    const topicText = topic.trim()
+    const source = sourceText.trim()
+    let system = 'أنت مدرس عربي ممتاز. اكتب بالعربية الفصحى المبسطة بتنسيق Markdown (عناوين وقوائم). لا تخترع معلومات غير موجودة في النص إن وُجد نص مصدر.'
+    let user = ''
+    let title = topicText || 'مادة تعلم'
+    if (studyMode === 'summarize') {
+      if (!source) { pushToast('الصق نص الدرس في خانة «نص الدرس/المصدر» أولاً', 'warn'); return }
+      user = `لخّص النص التالي في: عنوان، ملخص في 3-5 أسطر، نقاط رئيسية مرقمة، مصطلحات مهمة مع تعريف كل منها، و3 أسئلة مراجعة سريعة بإجاباتها أسفل مخفية في قسم «الإجابات».\n\nالنص:\n${source.slice(0, 16000)}`
+      title = topicText || 'ملخص الدرس'
+    } else if (studyMode === 'explain') {
+      if (!topicText && !source) { pushToast('اكتب ما تريد شرحه أولاً', 'warn'); return }
+      user = `اشرح الموضوع التالي بمستوى «${studyLevel}»: ابدأ بفكرة واحدة بسيطة، ثم شرح متدرج بأمثلة واقعية، ثم أخطاء شائعة يجب تجنبها، ثم تمرين قصير واحد مع حله في النهاية.\n\nالموضوع: ${topicText}${source ? `\n\nاعتمد على النص:\n${source.slice(0, 12000)}` : ''}`
+    } else {
+      if (!topicText) { pushToast('اكتب موضوع خطة المذاكرة أولاً', 'warn'); return }
+      user = `ضع خطة مذاكرة عملية لمدة ${studyDays} يوم لموضوع: ${topicText}، بمستوى ${studyLevel}. لكل يوم: هدف اليوم، مهام محددة بوقت تقريبي، وطريقة تحقق قصيرة (اختبار ذاتي). رتّبها من الأساسيات إلى التطبيقات، وخصص اليوم الأخير للمراجعة الشاملة واختبار محاكاة.`
+      title = `خطة مذاكرة: ${topicText}`
+    }
+    const text = await callAI(system, user)
+    if (!String(text || '').trim()) throw new Error('ردّ النموذج فارغًا — حاول مرة أخرى')
+    setStudyOutput(String(text))
+    setStudyTitle(title)
+    pushToast('جهزت المادة', 'ok')
+  })
+
+  const saveCurrentSet = (kind) => {
+    if (kind === 'exam' && !questions.length) return
+    if (kind === 'cards' && !cards.length) return
+    const entry = kind === 'exam'
+      ? { id: uid(), kind, title: examTitle || topic || 'اختبار', at: Date.now(), payload: { title: examTitle, questions } }
+      : { id: uid(), kind, title: topic || 'بطاقات حفظ', at: Date.now(), payload: { cards } }
+    persistSets([entry, ...sets])
+    pushToast('حُفظ في مكتبة التعليم على جهازك', 'ok')
+  }
+
+  const openSet = (entry) => {
+    if (entry.kind === 'exam') {
+      setQuestions(entry.payload?.questions || [])
+      setExamTitle(entry.payload?.title || entry.title)
+      resetPlayer()
+      setTab('exam')
+    } else {
+      setCards(entry.payload?.cards || [])
+      setCardIndex(0); setCardFlipped(false); setKnownIds([]); setUnknownIds([])
+      setTab('cards')
+    }
+  }
+
+  const downloadExamHtml = async () => {
+    if (!questions.length) return
+    await saveTextFile(buildExamHtml(examTitle || topic || 'امتحان', questions), fileName(examTitle || topic || 'امتحان', 'html'), 'text/html;charset=utf-8')
+    pushToast('نُزّل ملف الامتحان (جاهز للطباعة مع مفتاح إجابة في آخره)', 'ok')
+  }
+
+  const downloadStudy = async () => {
+    if (!studyOutput) return
+    await saveTextFile(`# ${studyTitle}\n\n${studyOutput}\n`, fileName(studyTitle, 'md'), 'text/markdown;charset=utf-8')
+    pushToast('نُزّلت المادة كملف Markdown', 'ok')
+  }
+
+  const score = useMemo(() => questions.reduce((sum, q, i) => {
+    if (q.type === 'open') return sum + (openSelf[i] ? 1 : 0)
+    return sum + (answers[i] === q.answerIndex ? 1 : 0)
+  }, 0), [questions, answers, openSelf])
+
+  const current = questions[qIndex]
+  const clock = `${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')}`
+
+  const chooseOption = (optIdx) => {
+    if (!current || revealed[qIndex]) return
+    setAnswers((a) => ({ ...a, [qIndex]: optIdx }))
+    setRevealed((r) => ({ ...r, [qIndex]: true }))
+  }
+
+  const nextQuestion = () => {
+    if (qIndex >= questions.length - 1) setFinished(true)
+    else { setQIndex(qIndex + 1) }
+  }
+
+  const markCard = (known) => {
+    const card = cards[cardIndex]
+    if (!card) return
+    if (known) { setKnownIds((p) => [...new Set([...p, card.id])]); setUnknownIds((p) => p.filter((x) => x !== card.id)) }
+    else { setUnknownIds((p) => [...new Set([...p, card.id])]); setKnownIds((p) => p.filter((x) => x !== card.id)) }
+    setCardFlipped(false)
+    setCardIndex((i) => Math.min(i + 1, cards.length - 1))
+  }
+
+  const shuffleCards = () => {
+    const shuffled = [...cards]
+    for (let i = shuffled.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1))
+      ;[shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]
+    }
+    setCards(shuffled); setCardIndex(0); setCardFlipped(false)
+  }
+
+  const fieldCls = 'field w-full rounded-xl px-3 py-2 text-[12px] text-slate-100 outline-none'
+  const labelCls = 'mb-1 block text-[11px] font-bold text-slate-300'
+  const primaryBtn = 'inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-4 py-2 text-[12px] font-extrabold text-[#052e22] shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-300 disabled:opacity-40'
+  const ghostBtn = 'inline-flex items-center gap-1.5 rounded-xl border border-white/[0.09] bg-white/[0.03] px-3 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:bg-white/[0.06] disabled:opacity-40'
+
+  return (
+    <div className="h-full min-h-0 overflow-y-auto scroll-thin">
+      <style>{`
+        .edu-sheet { display: none; }
+        @media print {
+          body * { visibility: hidden !important; }
+          .edu-sheet, .edu-sheet * { visibility: visible !important; }
+          .edu-sheet { display: block !important; position: absolute; top: 0; right: 0; left: 0; width: 100%; padding: 20px; color: #000; background: #fff; }
+        }
+      `}</style>
+      <div className="mx-auto w-full max-w-6xl px-4 py-6 pb-16">
+        <header className="flex items-start gap-3">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-400 text-[#052e22] shadow-lg shadow-emerald-500/25">
+            <Icon name="GraduationCap" size={22} strokeWidth={2.2} />
+          </span>
+          <div className="min-w-0">
+            <h1 className="text-[20px] font-black text-white">قسم التعليم</h1>
+            <p className="mt-0.5 text-[12px] leading-relaxed text-slate-400">اختبارات تفاعلية، امتحانات جاهزة للطباعة كملف، بطاقات حفظ، وتلخيص وشرح وخطط مذاكرة — بالنموذج الذي اخترته في الإعدادات.</p>
+          </div>
+        </header>
+
+        <div className="mt-4 flex flex-wrap gap-1.5" role="tablist" aria-label="أدوات التعليم">
+          {[
+            { id: 'exam', label: 'اختبارات وامتحانات', icon: 'ListChecks' },
+            { id: 'cards', label: 'بطاقات الحفظ', icon: 'Layers' },
+            { id: 'study', label: 'تلخيص وشرح وخطة', icon: 'BookOpen' },
+          ].map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.id}
+              onClick={() => setTab(t.id)}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-[11.5px] font-bold transition ${tab === t.id ? 'bg-emerald-400 text-[#052e22] shadow-lg shadow-emerald-500/20' : 'border border-white/[0.09] bg-white/[0.03] text-slate-300 hover:text-white'}`}
+            >
+              <Icon name={t.icon} size={13} /> {t.label}
+            </button>
+          ))}
+          {busy && (
+            <button type="button" onClick={stopBusy} className="ms-auto inline-flex items-center gap-1.5 rounded-full border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-[11px] font-bold text-rose-200">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-rose-300" /> {busyLabel} — إيقاف
+            </button>
+          )}
+        </div>
+
+        {errorText && (
+          <div className="mt-3 flex items-start gap-2 rounded-2xl border border-rose-400/25 bg-rose-500/[0.08] px-3.5 py-2.5" role="alert">
+            <Icon name="AlertTriangle" size={14} className="mt-0.5 shrink-0 text-rose-300" />
+            <p className="min-w-0 flex-1 break-words text-[11.5px] leading-relaxed text-rose-100">{errorText}</p>
+            <button type="button" onClick={() => setErrorText('')} aria-label="إغلاق التنبيه" className="shrink-0 text-rose-300 hover:text-white"><Icon name="X" size={13} /></button>
+          </div>
+        )}
+
+        {tab === 'exam' && (
+          <div className="mt-4 grid gap-4 lg:grid-cols-[360px_1fr]">
+            <section className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4" aria-label="إعداد الاختبار">
+              <h2 className="text-[13px] font-extrabold text-white">إنشاء اختبار / امتحان</h2>
+              <div className="mt-3 space-y-3">
+                <div>
+                  <label htmlFor="edu-topic" className={labelCls}>موضوع الاختبار</label>
+                  <input id="edu-topic" value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="مثال: الخلية ووظائفها — علوم ثانوي" className={fieldCls} />
+                </div>
+                <div>
+                  <label htmlFor="edu-source" className={labelCls}>نص الدرس / المصدر (اختياري)</label>
+                  <textarea id="edu-source" value={sourceText} onChange={(e) => setSourceText(e.target.value)} rows={5} placeholder="الصق نص الدرس هنا ليبني النموذج الأسئلة منه حصرًا…" className={`${fieldCls} resize-y`} />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label htmlFor="edu-qtype" className={labelCls}>نوع الأسئلة</label>
+                    <select id="edu-qtype" value={qType} onChange={(e) => setQType(e.target.value)} className={fieldCls}>
+                      {QUESTION_TYPES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="edu-count" className={labelCls}>عدد الأسئلة</label>
+                    <select id="edu-count" value={qCount} onChange={(e) => setQCount(Number(e.target.value))} className={fieldCls}>
+                      {COUNTS.map((n) => <option key={n} value={n}>{n} أسئلة</option>)}
+                    </select>
+                  </div>
+                  <div className="col-span-2">
+                    <label htmlFor="edu-diff" className={labelCls}>المستوى</label>
+                    <select id="edu-diff" value={difficulty} onChange={(e) => setDifficulty(e.target.value)} className={fieldCls}>
+                      {DIFFICULTIES.map((d) => <option key={d} value={d}>{d}</option>)}
+                    </select>
+                  </div>
+                </div>
+                <button type="button" onClick={generateExam} disabled={busy} className={`${primaryBtn} w-full justify-center`}>
+                  <Icon name="Sparkles" size={14} /> {busy ? 'جارٍ الإنشاء…' : 'أنشئ الاختبار'}
+                </button>
+                <p className="text-[10px] leading-relaxed text-slate-500">يُولّد بالنموذج النشط الحالي ({settings.provider === 'local' ? (settings.localModel || '—') : 'سحابي'}). بعد الإنشاء: العب تفاعليًا، أو اطبع الامتحان، أو نزّله ملف HTML جاهزًا.</p>
+              </div>
+            </section>
+
+            <section className="min-w-0" aria-label="الاختبار التفاعلي">
+              {!questions.length && !busy && (
+                <div className="flex h-full min-h-[260px] flex-col items-center justify-center rounded-2xl border border-dashed border-white/[0.12] bg-white/[0.015] p-6 text-center">
+                  <Icon name="ListChecks" size={34} className="text-slate-600" />
+                  <p className="mt-3 text-[13px] font-bold text-slate-200">لا اختبار بعد</p>
+                  <p className="mt-1 max-w-sm text-[11px] leading-relaxed text-slate-500">اكتب الموضوع (أو الصق درسًا) ثم اضغط «أنشئ الاختبار» — ستظهر الأسئلة هنا قابلة للعب والطباعة والتنزيل.</p>
+                </div>
+              )}
+              {busy && (
+                <div className="flex h-full min-h-[260px] flex-col items-center justify-center rounded-2xl border border-white/[0.08] bg-white/[0.02] p-6 text-center" aria-busy="true">
+                  <Icon name="Loader2" size={26} className="animate-spin text-emerald-300" />
+                  <p className="mt-3 text-[12px] font-semibold text-slate-200">{busyLabel || 'جارٍ التوليد…'}</p>
+                </div>
+              )}
+              {!!questions.length && !finished && current && (
+                <div className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[12px] font-extrabold text-white">{examTitle || 'اختبار'}</span>
+                    <span className="rounded-full bg-white/[0.05] px-2 py-0.5 text-[10px] font-bold text-slate-300">سؤال {qIndex + 1} من {questions.length}</span>
+                    <span className="rounded-full bg-emerald-400/10 px-2 py-0.5 text-[10px] font-bold text-emerald-200">النقاط: {score}</span>
+                    <span className="rounded-full bg-white/[0.05] px-2 py-0.5 font-mono text-[10px] text-slate-300" dir="ltr">{clock}</span>
+                    <span className="ms-auto flex gap-1">
+                      <button type="button" onClick={() => saveCurrentSet('exam')} className={ghostBtn}><Icon name="Save" size={11} /> حفظ</button>
+                      <button type="button" onClick={() => window.print()} className={ghostBtn}><Icon name="Printer" size={11} /> طباعة</button>
+                      <button type="button" onClick={downloadExamHtml} className={ghostBtn}><Icon name="Download" size={11} /> تنزيل HTML</button>
+                    </span>
+                  </div>
+                  <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/[0.06]" role="progressbar" aria-valuenow={qIndex + 1} aria-valuemax={questions.length}>
+                    <div className="h-full rounded-full bg-emerald-400 transition-all" style={{ width: `${((qIndex + 1) / questions.length) * 100}%` }} />
+                  </div>
+
+                  <p className="mt-4 text-[14px] font-bold leading-relaxed text-slate-100">{current.question}</p>
+
+                  {current.type === 'open' ? (
+                    <div className="mt-3 space-y-2">
+                      <textarea
+                        value={openDraft[qIndex] || ''}
+                        onChange={(e) => setOpenDraft((d) => ({ ...d, [qIndex]: e.target.value }))}
+                        rows={3}
+                        placeholder="اكتب إجابتك أولاً…"
+                        aria-label="إجابتك عن السؤال المفتوح"
+                        className={`${fieldCls} resize-y`}
+                      />
+                      {!revealed[qIndex] ? (
+                        <button type="button" onClick={() => setRevealed((r) => ({ ...r, [qIndex]: true }))} className={ghostBtn}><Icon name="Eye" size={12} /> إظهار الإجابة النموذجية</button>
+                      ) : (
+                        <>
+                          <div className="rounded-xl border border-emerald-300/25 bg-emerald-400/[0.07] p-3 text-[12px] leading-relaxed text-emerald-50">
+                            <p className="font-bold">الإجابة النموذجية: {current.answer}</p>
+                            {current.explanation && <p className="mt-1 text-emerald-100/80">{current.explanation}</p>}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[11px] font-bold text-slate-300">قيّم نفسك:</span>
+                            <button type="button" onClick={() => setOpenSelf((s) => ({ ...s, [qIndex]: true }))} className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold ${openSelf[qIndex] === true ? 'bg-emerald-400 text-[#052e22]' : 'border border-white/10 text-slate-300'}`}><Icon name="Check" size={11} /> إجابتي صحيحة</button>
+                            <button type="button" onClick={() => setOpenSelf((s) => ({ ...s, [qIndex]: false }))} className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold ${openSelf[qIndex] === false ? 'bg-rose-500 text-white' : 'border border-white/10 text-slate-300'}`}><Icon name="X" size={11} /> إجابتي خاطئة</button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="mt-3 grid gap-1.5 sm:grid-cols-2">
+                      {current.options.map((opt, oi) => {
+                        const isChosen = answers[qIndex] === oi
+                        const isCorrect = oi === current.answerIndex
+                        const showState = revealed[qIndex]
+                        const cls = showState && isCorrect
+                          ? 'border-emerald-300/50 bg-emerald-400/[0.14] text-emerald-100'
+                          : showState && isChosen && !isCorrect
+                            ? 'border-rose-400/50 bg-rose-500/[0.12] text-rose-100'
+                            : isChosen
+                              ? 'border-white/30 bg-white/[0.1] text-white'
+                              : 'border-white/[0.09] bg-white/[0.03] text-slate-200 hover:bg-white/[0.06]'
+                        return (
+                          <button
+                            key={oi}
+                            type="button"
+                            onClick={() => chooseOption(oi)}
+                            disabled={!!revealed[qIndex]}
+                            aria-pressed={isChosen}
+                            className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-right text-[12px] font-semibold transition ${cls}`}
+                          >
+                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-white/[0.07] text-[11px] font-black">{LETTERS[oi] || oi + 1}</span>
+                            <span className="min-w-0 flex-1">{opt}</span>
+                            {showState && isCorrect && <Icon name="Check" size={14} className="shrink-0 text-emerald-300" />}
+                            {showState && isChosen && !isCorrect && <Icon name="X" size={14} className="shrink-0 text-rose-300" />}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+
+                  {revealed[qIndex] && current.type !== 'open' && current.explanation && (
+                    <div className="mt-3 rounded-xl border border-white/[0.08] bg-white/[0.03] p-3 text-[12px] leading-relaxed text-slate-200">
+                      <span className="font-bold text-emerald-200">التعليل: </span>{current.explanation}
+                    </div>
+                  )}
+
+                  <div className="mt-4 flex items-center gap-1.5">
+                    <div className="flex flex-wrap gap-1">
+                      {questions.map((q, i) => (
+                        <button
+                          key={q.id}
+                          type="button"
+                          onClick={() => setQIndex(i)}
+                          aria-label={`السؤال ${i + 1}`}
+                          className={`h-6 w-6 rounded-lg text-[10px] font-bold transition ${i === qIndex ? 'bg-emerald-400 text-[#052e22]' : revealed[i] ? 'bg-white/[0.14] text-white' : 'bg-white/[0.04] text-slate-400 hover:bg-white/[0.09]'}`}
+                        >
+                          {i + 1}
+                        </button>
+                      ))}
+                    </div>
+                    <button type="button" onClick={nextQuestion} disabled={current.type !== 'open' && !revealed[qIndex]} className={`${primaryBtn} ms-auto`}>
+                      {qIndex >= questions.length - 1 ? 'إنهاء وعرض النتيجة' : 'السؤال التالي'} <Icon name="ArrowLeft" size={13} />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {!!questions.length && finished && (
+                <div className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-400 text-[#052e22]">
+                      <Icon name="Trophy" size={26} strokeWidth={2.2} />
+                    </span>
+                    <div>
+                      <p className="text-[16px] font-black text-white">نتيجتك: {score} / {questions.length}</p>
+                      <p className="text-[11.5px] text-slate-400">{Math.round((score / questions.length) * 100)}% — الوقت: <span dir="ltr" className="font-mono">{clock}</span></p>
+                    </div>
+                    <span className="ms-auto flex flex-wrap gap-1.5">
+                      <button type="button" onClick={resetPlayer} className={primaryBtn}><Icon name="RotateCcw" size={12} /> العب مجددًا</button>
+                      <button type="button" onClick={() => window.print()} className={ghostBtn}><Icon name="Printer" size={11} /> طباعة الامتحان</button>
+                      <button type="button" onClick={downloadExamHtml} className={ghostBtn}><Icon name="Download" size={11} /> تنزيل كملف</button>
+                      <button type="button" onClick={() => saveCurrentSet('exam')} className={ghostBtn}><Icon name="Save" size={11} /> حفظ</button>
+                    </span>
+                  </div>
+                  <div className="mt-4 space-y-2">
+                    {questions.map((q, i) => {
+                      const ok = q.type === 'open' ? openSelf[i] === true : answers[i] === q.answerIndex
+                      return (
+                        <div key={q.id} className={`rounded-xl border p-3 text-[12px] leading-relaxed ${ok ? 'border-emerald-300/25 bg-emerald-400/[0.06]' : 'border-rose-400/25 bg-rose-500/[0.06]'}`}>
+                          <p className="font-bold text-slate-100">{i + 1}. {q.question}</p>
+                          <p className="mt-1 text-slate-300">
+                            {q.type === 'open' ? `الإجابة النموذجية: ${q.answer}` : `إجابتك: ${answers[i] != null ? `${LETTERS[answers[i]] || ''}- ${q.options[answers[i]] || ''}` : '—'} · الصحيحة: ${LETTERS[q.answerIndex] || ''}- ${q.options[q.answerIndex] || q.answer}`}
+                          </p>
+                          {q.explanation && <p className="mt-0.5 text-slate-400">{q.explanation}</p>}
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {tab === 'cards' && (
+          <div className="mt-4 grid gap-4 lg:grid-cols-[360px_1fr]">
+            <section className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4" aria-label="إعداد البطاقات">
+              <h2 className="text-[13px] font-extrabold text-white">إنشاء بطاقات حفظ</h2>
+              <div className="mt-3 space-y-3">
+                <div>
+                  <label htmlFor="edu-card-topic" className={labelCls}>الموضوع</label>
+                  <input id="edu-card-topic" value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="مثال: مصطلحات الخلية" className={fieldCls} />
+                </div>
+                <div>
+                  <label htmlFor="edu-card-source" className={labelCls}>نص الدرس (اختياري)</label>
+                  <textarea id="edu-card-source" value={sourceText} onChange={(e) => setSourceText(e.target.value)} rows={5} placeholder="الصق الدرس لتوليد بطاقات منه…" className={`${fieldCls} resize-y`} />
+                </div>
+                <div>
+                  <label htmlFor="edu-card-count" className={labelCls}>عدد البطاقات</label>
+                  <select id="edu-card-count" value={cardCount} onChange={(e) => setCardCount(Number(e.target.value))} className={fieldCls}>
+                    {[10, 15, 20, 30].map((n) => <option key={n} value={n}>{n} بطاقة</option>)}
+                  </select>
+                </div>
+                <button type="button" onClick={generateCards} disabled={busy} className={`${primaryBtn} w-full justify-center`}><Icon name="Layers" size={14} /> {busy ? 'جارٍ الإنشاء…' : 'أنشئ البطاقات'}</button>
+                <p className="text-[10px] leading-relaxed text-slate-500">اضغط البطاقة لقلبها ورؤية الإجابة، وعلّم ما تعرفه لمراجعة ما تبقى فقط.</p>
+              </div>
+            </section>
+            <section className="min-w-0" aria-label="بطاقات الحفظ">
+              {!cards.length && !busy && (
+                <div className="flex h-full min-h-[260px] flex-col items-center justify-center rounded-2xl border border-dashed border-white/[0.12] bg-white/[0.015] p-6 text-center">
+                  <Icon name="Layers" size={34} className="text-slate-600" />
+                  <p className="mt-3 text-[13px] font-bold text-slate-200">لا بطاقات بعد</p>
+                  <p className="mt-1 max-w-sm text-[11px] leading-relaxed text-slate-500">أنشئ بطاقات من أي موضوع أو درس، ثم راجعها بقلبها وتعليم ما تعرفه.</p>
+                </div>
+              )}
+              {!!cards.length && cards[cardIndex] && (
+                <div className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11.5px] font-bold text-slate-200">بطاقة {cardIndex + 1} من {cards.length}</span>
+                    <span className="rounded-full bg-emerald-400/10 px-2 py-0.5 text-[10px] font-bold text-emerald-200">أعرف: {knownIds.length}</span>
+                    <span className="rounded-full bg-rose-500/10 px-2 py-0.5 text-[10px] font-bold text-rose-200">أعيد: {unknownIds.length}</span>
+                    <span className="ms-auto flex gap-1.5">
+                      <button type="button" onClick={shuffleCards} className={ghostBtn}><Icon name="Shuffle" size={11} /> خلط</button>
+                      <button type="button" onClick={() => saveCurrentSet('cards')} className={ghostBtn}><Icon name="Save" size={11} /> حفظ</button>
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCardFlipped((f) => !f)}
+                    aria-label={cardFlipped ? 'إظهار السؤال' : 'إظهار الإجابة'}
+                    className="mt-4 flex min-h-[210px] w-full flex-col items-center justify-center gap-2 rounded-2xl border border-emerald-300/20 bg-gradient-to-b from-emerald-400/[0.07] to-transparent p-6 text-center transition hover:border-emerald-300/40"
+                  >
+                    <span className="text-[10px] font-bold tracking-wide text-slate-500">{cardFlipped ? 'الإجابة' : 'السؤال / المصطلح — اضغط للقلب'}</span>
+                    <span className={`max-w-xl text-[16px] font-extrabold leading-relaxed ${cardFlipped ? 'text-emerald-100' : 'text-white'}`}>{cardFlipped ? cards[cardIndex].back : cards[cardIndex].front}</span>
+                  </button>
+                  <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                    <button type="button" onClick={() => { setCardFlipped(false); setCardIndex((i) => Math.max(0, i - 1)) }} disabled={cardIndex === 0} className={ghostBtn}><Icon name="ArrowRight" size={11} /> السابق</button>
+                    <button type="button" onClick={() => markCard(false)} className="inline-flex items-center gap-1 rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-1.5 text-[11px] font-bold text-rose-200"><Icon name="RotateCcw" size={11} /> لا أعرف بعد</button>
+                    <button type="button" onClick={() => markCard(true)} className="inline-flex items-center gap-1 rounded-xl bg-emerald-400 px-3 py-1.5 text-[11px] font-extrabold text-[#052e22]"><Icon name="Check" size={11} /> أعرفها</button>
+                    <button type="button" onClick={() => { setCardFlipped(false); setCardIndex((i) => Math.min(i + 1, cards.length - 1)) }} disabled={cardIndex >= cards.length - 1} className={`${ghostBtn} ms-auto`}>التالي <Icon name="ArrowLeft" size={11} /></button>
+                  </div>
+                  {knownIds.length === cards.length && (
+                    <p className="mt-3 rounded-xl border border-emerald-300/25 bg-emerald-400/[0.08] p-3 text-center text-[12px] font-bold text-emerald-100">أحسنت — تعرف كل البطاقات. جرّب الخلط أو أنشئ مجموعة جديدة.</p>
+                  )}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {tab === 'study' && (
+          <div className="mt-4 grid gap-4 lg:grid-cols-[360px_1fr]">
+            <section className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4" aria-label="إعداد المادة التعليمية">
+              <h2 className="text-[13px] font-extrabold text-white">تلخيص / شرح / خطة مذاكرة</h2>
+              <div className="mt-3 space-y-3">
+                <div>
+                  <label htmlFor="edu-study-mode" className={labelCls}>الأداة</label>
+                  <select id="edu-study-mode" value={studyMode} onChange={(e) => setStudyMode(e.target.value)} className={fieldCls}>
+                    <option value="summarize">تلخيص درس (الصق النص)</option>
+                    <option value="explain">شرح مبسط لموضوع</option>
+                    <option value="plan">خطة مذاكرة بالأيام</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="edu-study-topic" className={labelCls}>الموضوع</label>
+                  <input id="edu-study-topic" value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="مثال: الدوال المثلثية" className={fieldCls} />
+                </div>
+                <div>
+                  <label htmlFor="edu-study-source" className={labelCls}>نص الدرس (للتلخيص والشرح)</label>
+                  <textarea id="edu-study-source" value={sourceText} onChange={(e) => setSourceText(e.target.value)} rows={6} placeholder="الصق الدرس هنا…" className={`${fieldCls} resize-y`} />
+                </div>
+                {studyMode !== 'summarize' && (
+                  <div>
+                    <label htmlFor="edu-study-level" className={labelCls}>المستوى</label>
+                    <select id="edu-study-level" value={studyLevel} onChange={(e) => setStudyLevel(e.target.value)} className={fieldCls}>
+                      {['للمبتدئ تمامًا', 'طالب مدرسة', 'طالب جامعي', 'متخصص'].map((l) => <option key={l} value={l}>{l}</option>)}
+                    </select>
+                  </div>
+                )}
+                {studyMode === 'plan' && (
+                  <div>
+                    <label htmlFor="edu-study-days" className={labelCls}>مدة الخطة</label>
+                    <select id="edu-study-days" value={studyDays} onChange={(e) => setStudyDays(Number(e.target.value))} className={fieldCls}>
+                      {[3, 7, 14, 21, 30].map((d) => <option key={d} value={d}>{d} أيام</option>)}
+                    </select>
+                  </div>
+                )}
+                <button type="button" onClick={generateStudy} disabled={busy} className={`${primaryBtn} w-full justify-center`}><Icon name="BookOpen" size={14} /> {busy ? 'جارٍ التجهيز…' : 'جهّز المادة'}</button>
+              </div>
+            </section>
+            <section className="min-w-0" aria-label="المادة التعليمية">
+              {!studyOutput && !busy && (
+                <div className="flex h-full min-h-[260px] flex-col items-center justify-center rounded-2xl border border-dashed border-white/[0.12] bg-white/[0.015] p-6 text-center">
+                  <Icon name="BookOpen" size={34} className="text-slate-600" />
+                  <p className="mt-3 text-[13px] font-bold text-slate-200">لا مادة بعد</p>
+                  <p className="mt-1 max-w-sm text-[11px] leading-relaxed text-slate-500">اختر الأداة، املأ الموضوع أو الدرس، وستظهر المادة هنا قابلة للنسخ والتنزيل كملف.</p>
+                </div>
+              )}
+              {!!studyOutput && (
+                <div className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate text-[13px] font-extrabold text-white">{studyTitle}</span>
+                    <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(studyOutput); pushToast('نُسخت المادة', 'ok') } catch { pushToast('تعذّر النسخ في هذا المتصفح', 'warn') } }} className={ghostBtn}><Icon name="Copy" size={11} /> نسخ</button>
+                    <button type="button" onClick={downloadStudy} className={ghostBtn}><Icon name="Download" size={11} /> تنزيل كملف</button>
+                  </div>
+                  <div className="mt-3 text-[12.5px] leading-7 text-slate-200">
+                    <Markdown text={studyOutput} />
+                  </div>
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {!!sets.length && (
+          <section className="mt-6" aria-label="مجموعات التعليم المحفوظة">
+            <h2 className="text-[13px] font-extrabold text-white">مكتبة التعليم على جهازك</h2>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {sets.map((s) => (
+                <article key={s.id} className="flex items-center gap-2 rounded-2xl border border-white/[0.08] bg-white/[0.02] p-3">
+                  <Icon name={s.kind === 'exam' ? 'ListChecks' : 'Layers'} size={16} className="shrink-0 text-emerald-300" />
+                  <button type="button" onClick={() => openSet(s)} className="min-w-0 flex-1 text-right">
+                    <span className="block truncate text-[12px] font-bold text-slate-100">{s.title}</span>
+                    <span className="block text-[10px] text-slate-500">{s.kind === 'exam' ? 'اختبار/امتحان' : 'بطاقات'} · {new Date(s.at).toLocaleDateString('ar-EG-u-nu-latn')}</span>
+                  </button>
+                  <button type="button" onClick={() => persistSets(sets.filter((x) => x.id !== s.id))} aria-label={`حذف ${s.title}`} className="shrink-0 rounded-lg p-1.5 text-slate-500 transition hover:bg-rose-500/10 hover:text-rose-300"><Icon name="Trash2" size={13} /></button>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
+
+      {!!questions.length && (
+        <div className="edu-sheet" aria-hidden="true">
+          <header style={{ border: '2px solid #111', padding: 14, textAlign: 'center', marginBottom: 16 }}>
+            <h1 style={{ margin: '0 0 8px', fontSize: 22 }}>{examTitle || topic || 'امتحان'}</h1>
+            <p style={{ fontSize: 13 }}>اسم الطالب: .................................... &nbsp; الصف: .......... &nbsp; التاريخ: ................ &nbsp; الدرجة: .......... / {questions.length}</p>
+          </header>
+          {questions.map((q, i) => (
+            <section key={q.id} style={{ marginBottom: 18, pageBreakInside: 'avoid' }}>
+              <h3 style={{ fontSize: 15, margin: '0 0 8px' }}>س{i + 1}: {q.question}</h3>
+              {q.type === 'open' ? (
+                <div>{[0, 1, 2].map((n) => <div key={n} style={{ borderBottom: '1px solid #999', height: 30 }} />)}</div>
+              ) : (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px 22px', fontSize: 14 }}>
+                  {q.options.map((o, oi) => (
+                    <div key={oi}><span style={{ display: 'inline-block', width: 12, height: 12, border: '1.5px solid #111', verticalAlign: -2 }} /> {LETTERS[oi] || oi + 1}- {o}</div>
+                  ))}
+                </div>
+              )}
+            </section>
+          ))}
+          <section style={{ pageBreakBefore: 'always' }}>
+            <h2>مفتاح الإجابة (للمعلم — لا يطبع مع ورقة الطالب)</h2>
+            <table style={{ borderCollapse: 'collapse', width: '100%', fontSize: 13 }}>
+              <thead><tr><th style={{ border: '1px solid #333', padding: 6 }}>السؤال</th><th style={{ border: '1px solid #333', padding: 6 }}>الإجابة الصحيحة</th><th style={{ border: '1px solid #333', padding: 6 }}>التعليل</th></tr></thead>
+              <tbody>
+                {questions.map((q, i) => (
+                  <tr key={q.id}>
+                    <td style={{ border: '1px solid #333', padding: 6 }}>{i + 1}</td>
+                    <td style={{ border: '1px solid #333', padding: 6 }}>{q.type === 'open' ? q.answer : `${LETTERS[q.answerIndex] || ''}- ${q.options[q.answerIndex] || q.answer}`}</td>
+                    <td style={{ border: '1px solid #333', padding: 6 }}>{q.explanation}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        </div>
+      )}
+    </div>
+  )
+}
