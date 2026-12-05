@@ -1033,14 +1033,14 @@ export async function webLookup(query, { signal } = {}) {
    * والأسئلة الحديثة يعطي نتائج ويب فعلية، بينما ويكيبيديا موسوعة قديمة. */
   try {
     const web = await webResearch(query, { signal })
-    if (web?.notes) return { notes: web.notes, sources: web.sources || [], raw: web.notes, via: web.kind || 'web', warning: '' }
+    if (web?.notes) return { notes: web.notes, sources: web.sources || [], raw: web.notes, via: web.kind || 'web', data: web.data || null, warning: '' }
   } catch { /* fall through to weather/encyclopedia sources below */ }
   if (signal?.aborted) throw new LocalError('أُلغي البحث', 'ABORTED')
   try {
     const live = await liveSearch(query)
     if (signal?.aborted) throw new LocalError('أُلغي البحث', 'ABORTED')
     if (live && live.notes) {
-      return { notes: live.notes, sources: live.sources || [], raw: live.notes, via: live.kind, warning: '' }
+      return { notes: live.notes, sources: live.sources || [], raw: live.notes, via: live.kind, data: live.data || null, warning: '' }
     }
   } catch (err) {
     if (err?.code === 'HOST_NOT_APPROVED') warning = 'مصادر البحث المباشر بانتظار موافقة مالك التطبيق'

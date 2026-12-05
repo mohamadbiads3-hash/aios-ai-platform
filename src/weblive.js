@@ -29,7 +29,7 @@ const DROP = new Set([
   'ما', 'ماذا', 'هل', 'كيف', 'كم', 'هو', 'هي', 'الجو', 'جو', 'الطقس', 'طقس', 'حاله', 'حالة',
   'اليوم', 'غدا', 'غداً', 'بكره', 'بكرة', 'الان', 'الآن', 'حاليا', 'حالياً', 'درجه', 'درجة',
   'حراره', 'حرارة', 'الرطوبه', 'الرطوبة', 'في', 'فى', 'ب', 'عند', 'مدينه', 'مدينة', 'منطقه', 'منطقة',
-  'الليله', 'الليلة', 'صباحا', 'صباحاً', 'مساء', 'الاسبوع', 'الأسبوع', 'بمئويه', 'مئويه', 'مئوية',
+  'الليله', 'الليلة', 'صباحا', 'صباحاً', 'مساء', 'الساعه', 'ساعه', 'الوقت', 'وقت', 'حسب', 'الموقع', 'موقعي', 'هنا', 'عندي', 'الاسبوع', 'الأسبوع', 'بمئويه', 'مئويه', 'مئوية',
   'what', 'is', 'the', 'weather', 'today', 'now', 'in', 'temperature', 'forecast', 'tomorrow', 'like',
 ])
 
@@ -134,6 +134,69 @@ export async function weatherLookup(query) {
     throw lastErr
   }
   return null
+}
+
+/** هل السؤال عن الوقت الحالي (حسب الموقع أو مدينة مذكورة)؟ */
+export function wantsTimeInfo(text) {
+  const q = normAr(text)
+  return /(كم (الساعه|ساعه)|الساعه (الان|كم)|ما الوقت|الوقت (الان|حسب)|ساعه (الان|حسب)|what time|current time|time now|time in)/.test(q)
+}
+
+/**
+ * الوقت الآن حقيقيًا: بمنطقة المستخدم الزمنية من المتصفح عند غياب مدينة،
+ * أو بالمنطقة الزمنية للمدينة المذكورة عبر Open-Meteo Geocoding.
+ */
+export async function timeLookup(query) {
+  const q = String(query || '').trim()
+  if (!q) return null
+  const places = placeCandidates(q).slice(0, 4)
+  let place = null
+  let tz = ''
+  let label = ''
+  for (const p of places) {
+    try {
+      const geo = await http.getJSON(
+        `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(p)}&count=1&language=ar&format=json`,
+      )
+      const city = geo?.results?.[0]
+      if (city?.timezone) {
+        place = city
+        tz = city.timezone
+        label = [city.name, city.admin1, city.country].filter(Boolean).join('، ')
+        break
+      }
+    } catch { /* جرّب المرشح التالي، وإلا منطقة المتصفح الزمنية */ }
+  }
+  if (!place) {
+    try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '' } catch { tz = '' }
+    if (!tz) return null
+    label = 'موقعك الحالي'
+  }
+  const now = new Date()
+  const fmt = (opts) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: tz, ...opts }).format(now)
+  let offset = ''
+  try {
+    offset = new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'longOffset' })
+      .formatToParts(now).find((part) => part.type === 'timeZoneName')?.value || ''
+  } catch { /* offset اختياري */ }
+  const timeText = fmt({ hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+  const dateText = fmt({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+  const notes = [
+    `- المكان: ${label}`,
+    `- المنطقة الزمنية: ${tz}${offset ? ` (${offset})` : ''}`,
+    `- الوقت الآن: ${timeText}`,
+    `- التاريخ: ${dateText}`,
+  ].join('\n')
+  return {
+    kind: 'time',
+    title: `الوقت — ${place ? place.name : 'موقعي'}`,
+    notes,
+    data: { place: label, timezone: tz, offset, timeText, dateText },
+    sources: [
+      { title: `المنطقة الزمنية ${tz}`, url: 'https://www.timeanddate.com/worldclock/', host: 'timeanddate.com' },
+      ...(place ? [{ title: `Open-Meteo Geocoding: ${place.name}`, url: 'https://open-meteo.com/', host: 'open-meteo.com' }] : []),
+    ],
+  }
 }
 
 /** ملخصات ويكيبيديا — مصادر نصية حقيقية. */
@@ -279,6 +342,10 @@ export async function webResearch(query, { signal } = {}) {
   for (const rawUrl of urls) {
     const page = await fetchUrlText(rawUrl.replace(/[.,;:!?)\]]+$/, ''), { signal })
     if (page) return page
+  }
+  if (wantsTimeInfo(q)) {
+    const time = await timeLookup(q)
+    if (time) return time
   }
   const ddg = await ddgLookup(q, { signal })
   if (ddg) return ddg

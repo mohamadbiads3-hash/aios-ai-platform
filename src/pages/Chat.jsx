@@ -8,6 +8,7 @@ import {
   ollamaChat, ollamaUnload, comfyGenerate, comfyPing, translateImagePrompt, cloudChat, cloudVision, fileToBase64, webLookup, keyedCloudChat,
 } from '../engine'
 import { storage } from '../lib/storage'
+import { wantsTimeInfo } from '../weblive'
 import { useRecognition, useSpeaking } from '../hooks/useSpeech'
 import { saveGeneratedImage } from '../fileExport'
 
@@ -230,7 +231,7 @@ export default function Chat({ capabilityId, setCapabilityId }) {
     const missingModel = (settings.provider === 'local' && !settings.localModel)
       || (settings.provider === 'cloudkey' && !settings.cloudModel)
       || (settings.provider === 'cloud' && !settings.cloudModel)
-    const wantsWebAlone = !!settings.webSearch && (activeCaps.some((c) => c.id === 'web-search' || c.mode === 'web') || needsFreshInfo(typed) || /https?:\/\//.test(typed) || /^\s*\/(بحث|search)\b/.test(typed))
+    const wantsWebAlone = !!settings.webSearch && (activeCaps.some((c) => c.id === 'web-search' || c.mode === 'web') || needsFreshInfo(typed) || wantsTimeInfo(typed) || /https?:\/\//.test(typed) || /^\s*\/(بحث|search)\b/.test(typed))
     if (missingModel && !wantsWebAlone) {
       pushToast(settings.provider === 'local' ? 'اختر نموذجاً محلياً أولاً' : settings.provider === 'cloudkey' ? 'اختر مزوّداً ونموذجاً سحابياً من الإعدادات أولاً' : 'اختر نموذج Manus من إعدادات النماذج أولاً', 'warn')
       return
@@ -310,7 +311,8 @@ export default function Chat({ capabilityId, setCapabilityId }) {
       /* بحث ويب حقيقي قبل التوليد — يعمل مع النموذج المحلي أيضاً */
       let notes = ''
       let sources = []
-      const wantWeb = !!settings.webSearch && (activeCaps.some((c) => c.id === 'web-search' || c.mode === 'web') || needsFreshInfo(typed) || /https?:\/\//.test(typed) || /^\s*\/(بحث|search)\b/.test(typed))
+      let timeResult = null
+      const wantWeb = !!settings.webSearch && (activeCaps.some((c) => c.id === 'web-search' || c.mode === 'web') || needsFreshInfo(typed) || wantsTimeInfo(typed) || /https?:\/\//.test(typed) || /^\s*\/(بحث|search)\b/.test(typed))
       if (wantWeb) {
         setStage(convId, assistantMsg.id, STAGE_LABEL.search, 'active')
         /* القدرة الخارقة «الباحث المعمّق» تُجري جولتي بحث حقيقيتين بزوايا مختلفة */
@@ -327,6 +329,7 @@ export default function Chat({ capabilityId, setCapabilityId }) {
             // eslint-disable-next-line no-await-in-loop
             const look = await webLookup(queries[r], { signal: abortRef.current.signal })
             if (look.notes) collected.push(queries.length > 1 ? `[جولة ${r + 1}] ${look.notes}` : look.notes)
+            if (look.via === 'time') timeResult = look
             for (const s of look.sources) {
               if (!mergedSources.some((x) => x.host === s.host)) mergedSources.push(s)
             }
@@ -366,6 +369,11 @@ export default function Chat({ capabilityId, setCapabilityId }) {
         finalText = notes
           ? `### نتائج بحث الويب\n\n**الموضوع:** ${typed}\n\n${notes}\n\n---\n_عُرضت نتائج البحث فقط لعدم اختيار نموذج بعد — اختر نموذجًا من الإعدادات للحصول على إجابة محلّلة من هذه النتائج._`
           : `### لم يُعثر على نتائج\n\nتعذّر جلب معلومات من الويب عن: ${typed}. أعد صياغة الطلب أو تحقق من الاتصال.`
+        patchAssistant(convId, assistantMsg.id, { content: finalText, streaming: false })
+      } else if (timeResult) {
+        setStage(convId, assistantMsg.id, STAGE_LABEL.search, 'done')
+        const d = timeResult.data || {}
+        finalText = `### 🕐 الوقت الآن\n\n- **المكان:** ${d.place || 'موقعك الحالي'}\n- **الوقت:** ${d.timeText || ''}\n- **التاريخ:** ${d.dateText || ''}\n- **المنطقة الزمنية:** ${d.timezone || ''}${d.offset ? ` (${d.offset})` : ''}`
         patchAssistant(convId, assistantMsg.id, { content: finalText, streaming: false })
       } else if (isImageMode) {
         setStage(convId, assistantMsg.id, STAGE_LABEL.image, 'active')

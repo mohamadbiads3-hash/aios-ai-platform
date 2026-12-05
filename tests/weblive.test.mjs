@@ -1,6 +1,6 @@
 import { test, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { fetchUrlText, placeCandidates, webResearch } from '../src/weblive.js'
+import { fetchUrlText, placeCandidates, timeLookup, wantsTimeInfo, webResearch } from '../src/weblive.js'
 
 const originalFetch = globalThis.fetch
 
@@ -26,6 +26,30 @@ afterEach(() => {
 test('placeCandidates keeps the user-written place name first (القدس لا تصبح قدس)', () => {
   const candidates = placeCandidates('ما الطقس اليوم في القدس؟')
   assert.ok(candidates[0].includes('القدس'), `first candidate should keep القدس as written, got: ${candidates[0]}`)
+})
+
+test('wantsTimeInfo detects clock questions in Arabic and English', () => {
+  assert.equal(wantsTimeInfo('كم الساعة حسب الموقع؟'), true)
+  assert.equal(wantsTimeInfo('كم ساعة في القدس؟'), true)
+  assert.equal(wantsTimeInfo('ما الوقت الآن؟'), true)
+  assert.equal(wantsTimeInfo('what time is it in Cairo?'), true)
+  assert.equal(wantsTimeInfo('ما هو مجموع 2 + 2؟'), false)
+  assert.equal(placeCandidates('كم الساعة حسب الموقع؟').includes('صقر'), false)
+})
+
+test('timeLookup uses the named city timezone from geocoding', async () => {
+  globalThis.fetch = async (url) => {
+    const u = String(url)
+    if (u.includes('geocoding-api.open-meteo.com')) {
+      return fakeResponse(JSON.stringify({ results: [{ name: 'القدس', admin1: 'منطقة القدس', country: 'إسرائيل', timezone: 'Asia/Jerusalem', latitude: 31.77, longitude: 35.21 }] }))
+    }
+    throw new Error('unexpected url ' + u)
+  }
+  const result = await timeLookup('كم الساعة في القدس؟')
+  assert.equal(result.kind, 'time')
+  assert.equal(result.data.timezone, 'Asia/Jerusalem')
+  assert.match(result.notes, /الوقت الآن:/)
+  assert.match(result.data.timeText, /^\d{2}:\d{2}:\d{2}$/)
 })
 
 test('fetchUrlText reads a page through Jina Reader', async () => {
