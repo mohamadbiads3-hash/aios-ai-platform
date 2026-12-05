@@ -888,9 +888,8 @@ export async function cloudVision({ prompt, imageUrls }) {
 }
 
 export async function cloudImage(prompt) {
-  const text = String(prompt || '').trim()
-  if (!text) throw new LocalError('اكتب وصفاً للصورة أولاً', 'IMAGE_PROMPT_EMPTY')
-  return `https://image.pollinations.ai/prompt/${encodeURIComponent(text)}`
+  void prompt
+  throw new LocalError('توليد الصور السحابي غير مفعّل في هذه الإصدارة؛ التوليد المتاح محليًا عبر ComfyUI فقط. لا يُحوَّل الطلب تلقائيًا إلى خدمة صور خارجية.', 'IMAGE_NOT_CONFIGURED')
 }
 
 /* ─────────────── نماذج بمفتاح المستخدم الشخصي ─────────────── */

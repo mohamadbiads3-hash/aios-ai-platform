@@ -210,6 +210,7 @@ export default function ModelFoundry() {
   const [serverState, setServerState] = useState('checking')
   const [serverMessage, setServerMessage] = useState('جارٍ التحقق من خادم النماذج…')
   const [projectId, setProjectId] = useState('')
+  const ragWorkspace = projectId || 'foundry-default'
   const [projectName, setProjectName] = useState('نموذج جديد')
   const [draft, setDraft] = useState({
     parametersB: 7,
@@ -702,7 +703,6 @@ export default function ModelFoundry() {
   const modeColor = serverState === 'online' ? 'text-emerald-200' : serverState === 'checking' ? 'text-sky-200' : 'text-amber-200'
   const modelBytes = formatBytes(weightBytes)
   const inferBytes = formatBytes(inferenceBytes)
-  const ragWorkspace = projectId || 'foundry-default'
   const ragBusy = ['indexing', 'searching', 'answering', 'clearing'].includes(ragStatus)
 
   return (

@@ -296,15 +296,7 @@ export default defineConfig({
       'react-dom/client',
       'react-router-dom',
       'lucide-react',
-      'date-fns',
-      'date-fns/locale',
-      'phaser',
-      'three', // games track (2026-09-08): GameCanvas3D imports it — discovered at runtime it would re-optimize and 404 the first preview
-      'leaflet',
-      'react-leaflet',
-      'qrcode.react',
       '@supabase/supabase-js',
-      'html-to-image', // a template dependency since print.send (2026-10-15), so an app may import it; print.send itself draws with its copy in src/lib/_html-to-image (2026-10-27)
     ],
   },
 })

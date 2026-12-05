@@ -1,104 +1,85 @@
 /**
- * Outbound HTTP — call real third-party REST APIs from your app.
+ * Outbound HTTP — call real third-party REST APIs directly from the browser.
  *
- * Keyless requests are proxied through the legacy platform server to avoid
- * browser CORS restrictions. This client intentionally has no named-action or
- * platform-secret mechanism; provider credentials use the app's server routes.
+ * This client was rewritten for the standalone deployment: the previous
+ * version proxied every request through the former hosting platform
+ * (`/api/app/<project>/http/fetch`), which does not exist here, so web
+ * lookups (Wikipedia / Open-Meteo in `weblive.js`) could never succeed.
  *
- * The app builder must approve each hostname once (the agent requests it
- * during the build; the owner taps Approve in chat).
+ * Direct browser fetch is used instead. Callers must only target public
+ * APIs that allow CORS (Wikipedia and Open-Meteo both do). No platform
+ * secrets are involved, and nothing is sent to any app server.
  *
- * Limits: 30 requests/min per user, a daily ceiling per user set by the
- * owner's plan, 2MB response max, up to 120s for the remote host to answer.
- * Text/JSON responses only.
+ * Limits: 2MB response max, 30s client timeout (override with `timeoutMs`).
  */
 
-import { getHeaders } from './_headers'
-import { showIntegrationNotice } from './_integration-notice'
-import { sdkFetch } from './_fetch'
-import { throwFromResponse } from './_errors'
-import { KEEPALIVE_HEADERS, readKeepaliveJson, throwFromEnvelope } from './_keepalive'
-import { absorbSessionRenewal } from './_session-expiry'
-import { withVisitorCheck } from './_visitor-check'
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+const DEFAULT_TIMEOUT_MS = 30_000
 
-const API_BASE = import.meta.env.VITE_API_BASE || ''
-const PROJECT_ID = import.meta.env.VITE_PROJECT_ID
-// The server waits up to 120s for the remote host under the keep-alive
-// envelope (http/fetch/route.ts UPSTREAM_TIMEOUT_KEEPALIVE_MS — an LLM asked
-// for a page of text takes 30–90s; the flat 10s before 2026-10-11 cut every
-// such call). This is the client's ceiling above the server's so a genuinely
-// stuck call still ends; the headers come back at once under keep-alive, so
-// sdkFetch's own 30s deadline is already satisfied.
-const HTTP_TIMEOUT_MS = 150_000
+function codedError(message, code) {
+  const err = new Error(message)
+  err.code = code
+  return err
+}
 
 export const http = {
   /**
-   * Make an outbound HTTP request via the platform proxy. Keyless: a request
-   * headers are supplied by the caller and no platform-stored key is injected.
+   * Make an outbound HTTP request directly.
    *
    * @param {string} url - Full https URL.
    * @param {object} [options]
    * @param {string} [options.method] - GET (default), POST, PUT, PATCH, DELETE, HEAD
    * @param {object} [options.headers] - Request headers.
-   * @param {string} [options.body] - Raw request body (string).
+   * @param {string|FormData} [options.body] - Raw request body.
+   * @param {AbortSignal} [options.signal] - Caller cancellation signal.
+   * @param {number} [options.timeoutMs] - Client timeout (default 30s).
    * @returns {Promise<{ status: number, contentType: string, body: string }>}
    *   Resolves for ANY upstream status — check `status` yourself.
-   *   Throws only when the proxy refuses or the request fails entirely;
-   *   the Error then has `.code`: 'HOST_NOT_APPROVED' |
-   *   'QUOTA_EXCEEDED' | 'DAILY_LIMIT' | 'RATE_LIMITED' | 'RESPONSE_TOO_LARGE' |
-   *   'UPSTREAM_FAILED' (plus `.status`, `.hostname` when the server named the
-   *   host); 'TIMEOUT' / 'NETWORK' / 'KEEPALIVE_CUT' without a status when the
-   *   proxy never finished answering.
-   *
-   * @example
-   * // A public API, no key:
-   * const res = await http.fetch('https://api.example.com/v1/items', {
-   *   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q }),
-   * })
-   * const data = JSON.parse(res.body)
+   *   Throws with `.code`: 'TIMEOUT' | 'NETWORK' | 'RESPONSE_TOO_LARGE'.
    */
-  async fetch(url, { method = 'GET', headers, body } = {}) {
+  async fetch(url, { method = 'GET', headers, body, signal, timeoutMs } = {}) {
     if (!url) throw new Error('http.fetch: "url" is required')
-    const res = await withVisitorCheck((extra) => sdkFetch(`${API_BASE}/api/app/${PROJECT_ID}/http/fetch`, {
-      method: 'POST',
-      headers: { ...getHeaders(), ...KEEPALIVE_HEADERS, ...extra },
-      body: JSON.stringify({ url, method, headers, body }),
-    }, { route: 'http/fetch' }))
-    absorbSessionRenewal(res)
-    // Refusals before the send (approval, quota, secrets) arrive as real
-    // statuses; the send itself runs inside the keep-alive envelope (a
-    // heartbeat space every 15s, then ONE {__wk:'envelope',status,body}) so a
-    // remote host that answers in a minute is waited for instead of being cut
-    // at Cloudflare's 100s. Both paths throw the same Error shape.
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), timeoutMs || DEFAULT_TIMEOUT_MS)
+    const onAbort = () => controller.abort()
+    if (signal) {
+      if (signal.aborted) controller.abort()
+      else signal.addEventListener('abort', onAbort, { once: true })
+    }
     try {
-      if (!res.ok) await throwFromResponse(res, 'Request failed', 'http/fetch')
-      const out = await readKeepaliveJson(res, 'http/fetch', { timeoutMs: HTTP_TIMEOUT_MS })
-      if (!out.ok) throwFromEnvelope(out, res, 'Request failed', 'http/fetch')
-      return out.body && typeof out.body === 'object' ? out.body : {}
+      const res = await fetch(url, { method, headers, body, signal: controller.signal })
+      const declared = Number(res.headers.get('content-length') || 0)
+      if (declared > MAX_RESPONSE_BYTES) {
+        throw codedError('تجاوز رد الخادم الخارجي الحد المسموح (2MB).', 'RESPONSE_TOO_LARGE')
+      }
+      const text = await res.text()
+      if (text.length > MAX_RESPONSE_BYTES) {
+        throw codedError('تجاوز رد الخادم الخارجي الحد المسموح (2MB).', 'RESPONSE_TOO_LARGE')
+      }
+      return { status: res.status, contentType: res.headers.get('content-type') || '', body: text }
     } catch (err) {
-      // Approval walls get the shell's own honest strip: app error handling
-      // almost never renders the real cause, and end users were being told to
-      // check their internet while the fix was one owner tap (V12 2026-08-06).
-      // A redirect onto an unapproved host is refused mid-send, so the same
-      // code can arrive inside the envelope — the strip covers both.
-      if (err.code === 'HOST_NOT_APPROVED') showIntegrationNotice({ kind: 'hostPending' })
-      if (err.body && err.body.hostname) err.hostname = err.body.hostname
-      throw err
+      if (err?.code === 'RESPONSE_TOO_LARGE') throw err
+      if (err?.name === 'AbortError') {
+        if (signal?.aborted) throw err
+        throw codedError('انتهت مهلة الاتصال بالخدمة الخارجية.', 'TIMEOUT')
+      }
+      const wrapped = codedError(err?.message || 'تعذّر الاتصال بالخدمة الخارجية.', 'NETWORK')
+      wrapped.cause = err
+      throw wrapped
+    } finally {
+      clearTimeout(timer)
+      if (signal) signal.removeEventListener('abort', onAbort)
     }
   },
 
   /**
    * GET a JSON endpoint and return the parsed object.
    * Throws when the upstream status is not 2xx (error has `.status`).
-   *
-   * @example
-   * const books = await http.getJSON('https://openlibrary.org/search.json?q=' + encodeURIComponent(title))
    */
   async getJSON(url, options = {}) {
     const res = await this.fetch(url, { ...options, method: options.method || 'GET' })
     return parseJsonResult(res)
   },
-
 }
 
 function parseJsonResult(res) {

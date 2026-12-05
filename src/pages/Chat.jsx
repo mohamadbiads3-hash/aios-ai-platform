@@ -5,7 +5,7 @@ import ThinkingPanel from '../components/ThinkingPanel'
 import { useApp } from '../hooks/useAppState'
 import { findCapability, routeCapabilities, needsFreshInfo, capabilitySystem, ALL_CAPABILITIES } from '../capabilities'
 import {
-  ollamaChat, ollamaUnload, comfyGenerate, comfyPing, translateImagePrompt, cloudChat, cloudVision, cloudImage, fileToBase64, webLookup, keyedCloudChat,
+  ollamaChat, ollamaUnload, comfyGenerate, comfyPing, translateImagePrompt, cloudChat, cloudVision, fileToBase64, webLookup, keyedCloudChat,
 } from '../engine'
 import { storage } from '../lib/storage'
 import { useRecognition, useSpeaking } from '../hooks/useSpeech'
@@ -379,20 +379,20 @@ export default function Chat({ capabilityId, setCapabilityId, onOpenCapabilities
             note = 'تم التوليد عبر ComfyUI المحلي (Flux Schnell).'
           } catch (err) {
             if (cancelRef.current || abortRef.current?.signal?.aborted) throw err
-            url = await cloudImage(imagePrompt)
-            note = `تعذّر إكمال التوليد المحلي عبر ComfyUI؛ استُخدم Pollinations كبديل، وأُرسل إليه وصف الصورة.`
+            note = `تعذّر إكمال التوليد المحلي عبر ComfyUI (${err?.message || 'خطأ غير معروف'}). لم يُرسَل الوصف لأي خدمة خارجية.`
           }
+        } else if (settings.provider === 'local') {
+          note = 'ComfyUI غير متصل حاليًا، لذا لم أستطع توليد الصورة. شغّل ComfyUI على جهازك (راجع «مركز الاتصال والتشخيص» لخطوات التشغيل) ثم أعد الطلب. لم يُرسَل الوصف لأي خدمة خارجية.'
         } else {
-          url = await cloudImage(imagePrompt)
-          note = settings.provider === 'local'
-            ? 'ComfyUI غير متصل؛ استُخدم Pollinations كبديل، وأُرسل إليه وصف الصورة.'
-            : 'تم طلب الصورة من Pollinations، وهي خدمة خارجية، وأُرسل إليها وصف الصورة.'
+          note = 'توليد الصور في هذه الإصدارة محلي فقط عبر ComfyUI؛ المسار السحابي لا يولّد صورًا ولا يحوّل الطلب لخدمة خارجية. بدّل المزوّد إلى «محلي» مع تشغيل ComfyUI، أو اكتب وصف الصورة وسأحوّله لك إلى برومبت جاهز.'
         }
         if (translationNote) note = `${note} ${translationNote}`
         throwIfStopped()
         setStage(convId, assistantMsg.id, STAGE_LABEL.image, 'done')
-        finalText = `### الصورة جاهزة\n\n**الوصف:** ${typed}\n\n${note}`
-        patchAssistant(convId, assistantMsg.id, { content: finalText, images: [url], streaming: false })
+        finalText = url
+          ? `### الصورة جاهزة\n\n**الوصف:** ${typed}\n\n${note}`
+          : `### لم تُولّد الصورة\n\n**الوصف:** ${typed}\n\n${note}`
+        patchAssistant(convId, assistantMsg.id, url ? { content: finalText, images: [url], streaming: false } : { content: finalText, streaming: false })
       } else if (settings.provider === 'local') {
         setStage(convId, assistantMsg.id, STAGE_LABEL.think, 'active')
         const history = nextMessages

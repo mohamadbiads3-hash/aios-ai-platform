@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Icon from '../components/Icon'
 import QuickConnect from '../components/QuickConnect'
-import TeamAdmin from '../components/TeamAdmin'
 import { useApp } from '../hooks/useAppState'
 import { db } from '../lib/db'
 import { saveTextFile } from '../fileExport'
@@ -1025,7 +1024,21 @@ export default function AdminPanel() {
         {tab === 'caps' && <div className="anim-fade"><CapsTab onActivate={activateCapability} /></div>}
         {tab === 'lessons' && <div className="anim-fade"><LessonsTab /></div>}
         {tab === 'connect' && <div className="anim-fade"><QuickConnect onDone={() => setTab('overview')} /></div>}
-        {tab === 'team' && <div className="anim-fade"><TeamAdmin /></div>}
+        {tab === 'team' && (
+          <div className="anim-fade admin-tile p-5">
+            <div className="flex items-start gap-3">
+              <span className="w-10 h-10 rounded-xl grad-primary flex items-center justify-center shrink-0"><Icon name="Users" size={18} className="text-white" /></span>
+              <div>
+                <h3 className="font-bold text-slate-100">الفريق والصلاحيات — غير مفعّل بعد</h3>
+                <p className="text-[11px] leading-relaxed text-slate-400 mt-1">
+                  كان نظام الفرق السابق يعتمد على منصة الاستضافة القديمة ولا يعمل في هذا النشر المستقل،
+                  لذلك عُطّل التبويب بدل عرض أدوات معطّلة. حسابات Supabase الحالية شخصية (كل مستخدم يرى بياناته فقط).
+                  لبناء فرق حقيقية لاحقًا يلزم مخطط عضويات جديد بسياسات RLS على Supabase.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )
