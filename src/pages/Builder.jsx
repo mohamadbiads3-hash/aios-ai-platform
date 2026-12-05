@@ -195,7 +195,6 @@ export default function Builder() {
   const [activeFile, setActiveFile] = useState('')
   const [log, setLog] = useState([])
   const [showLog, setShowLog] = useState(true)
-  const [showBuildSettings, setShowBuildSettings] = useState(false)
   const [fullPreview, setFullPreview] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [loadError, setLoadError] = useState('')
@@ -1884,58 +1883,8 @@ ${research.notes}`
           {/* سجل البناء */}
           <BuildLogPanel showLog={showLog} busy={busy} log={log} onHide={() => setShowLog(false)} />
 
-          {/* إعدادات البناء + المُدخل */}
+          {/* المُدخل */}
           <div className="shrink-0 px-2 pb-[calc(env(safe-area-inset-bottom,0px)+8px)]">
-            {showBuildSettings && (
-            <div className="mb-1.5 flex flex-wrap items-center gap-1 rounded-xl border border-white/[0.07] bg-white/[0.02] p-1.5">
-              <select
-                value={gameMode}
-                onChange={(event) => setGameMode(event.target.value)}
-                className="field rounded-md px-1.5 py-0.5 text-[9.5px] text-emerald-200 bg-[#060A13] outline-none"
-                title={GAME_MODES.find((mode) => mode.id === gameMode)?.hint || 'محرك الألعاب'}
-                aria-label="اختيار محرك الألعاب"
-              >
-                {GAME_MODES.map((mode) => <option key={mode.id} value={mode.id}>{mode.label}</option>)}
-              </select>
-              <select
-                value={style}
-                onChange={(e) => setStyle(e.target.value)}
-                className="field rounded-md px-1.5 py-0.5 text-[9.5px] text-slate-300 bg-[#060A13] outline-none"
-                title="الأسلوب البصري"
-              >
-                {STYLES.map((s) => <option key={s} value={s}>{s}</option>)}
-              </select>
-              <select
-                value={stack}
-                onChange={(e) => setStack(e.target.value)}
-                className="field rounded-md px-1.5 py-0.5 text-[9.5px] text-slate-300 bg-[#060A13] outline-none"
-                title="التقنيات"
-              >
-                {STACKS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-              </select>
-              <select
-                value={settings.builderMode || 'batched'}
-                onChange={(e) => setSettings({ builderMode: e.target.value })}
-                className="field rounded-md px-1.5 py-0.5 text-[9.5px] text-slate-300 bg-[#060A13] outline-none"
-                title="طريقة البناء: دفعات لكل ملف (موصى به للتطبيقات الكبيرة) أو دفعة واحدة"
-                aria-label="طريقة البناء"
-              >
-                <option value="batched">بناء بالدفعات</option>
-                <option value="single">دفعة واحدة</option>
-              </select>
-              <button
-                onClick={() => setDir((d) => (d === 'rtl' ? 'ltr' : 'rtl'))}
-                className="chip"
-                title="اتجاه الواجهة"
-              >
-                <Icon name="Type" size={8} /> {dir === 'rtl' ? 'RTL' : 'LTR'}
-              </button>
-              {!showLog && (
-                <button onClick={() => setShowLog(true)} className="chip">إظهار السجل</button>
-              )}
-            </div>
-            )}
-
             <div className="rounded-2xl border border-white/[0.08] bg-[#0A0E16]/90 p-2">
             <PlanPanel planBusy={planBusy} plan={plan} onApprove={approvePlan} onRedo={redoPlan} onReject={rejectPlan} />
 
@@ -1976,7 +1925,6 @@ ${research.notes}`
               <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300/25 bg-emerald-400/[0.08] px-2.5 py-1 text-[10px] font-bold text-emerald-200"><Icon name="Sparkles" size={11} /> إنشاء</span>
               <button type="button" onClick={() => setShowLog((v) => !v)} aria-pressed={showLog} className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[10px] font-semibold text-slate-300 transition hover:text-white"><Icon name="ListTree" size={11} /> السجل</button>
               <button type="button" onClick={() => navigate('/settings')} className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[10px] font-semibold text-slate-300 transition hover:text-white"><Icon name="Cloud" size={11} /> {settings.provider === 'local' ? 'محلي' : settings.provider === 'cloudkey' ? 'بمفتاحي' : 'سحابي'} <Icon name="ChevronDown" size={9} /></button>
-              <button type="button" onClick={() => setShowBuildSettings((v) => !v)} aria-pressed={showBuildSettings} className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[10px] font-semibold text-slate-300 transition hover:text-white"><Icon name="Sliders" size={11} /> إعدادات البناء</button>
             </div>
             <div className="flex items-center gap-1.5 mt-1 overflow-x-auto scroll-thin">
               {IMPROVEMENTS.slice(0, 5).map((im) => (
