@@ -15,6 +15,7 @@ const PAGES = [
   { label: 'مركز النماذج المحلية', to: '/models', icon: 'HardDrive' },
   { label: 'مختبر النماذج والقياس', to: '/lab', icon: 'FlaskConical' },
   { label: 'المكتبة والأوامر والمعرفة', to: '/library', icon: 'Bookmark' },
+  { label: 'صندوق أدوات المنصة (20 أداة)', to: '/toolkit', icon: 'Wrench' },
   { label: 'لوحة التحكم الإدارية', to: '/admin', icon: 'Crown' },
   { label: 'دليل المنصة', to: '/guide', icon: 'BookOpen' },
   { label: 'مركز الاتصال والتشخيص', to: '/status', icon: 'Plug' },
@@ -52,6 +53,10 @@ export default function CommandPalette({ open, onOpenChange }) {
       { kind: 'action', label: settings.autoRoute === false ? 'تفعيل اختيار الأداة تلقائياً' : 'إيقاف اختيار الأداة تلقائياً', icon: 'Wand2', run: () => setSettings({ autoRoute: settings.autoRoute === false }) },
       { kind: 'action', label: 'إيقاف كل عمليات الكمبيوتر فورًا', hint: 'طوارئ', icon: 'OctagonX', run: () => { window.dispatchEvent(new Event('aios-stop-all')); pushToast('أُوقفت كل عمليات الكمبيوتر', 'warn') } },
       { kind: 'action', label: 'فتح مركز الكمبيوتر (المهمة العملاقة)', icon: 'Rocket', run: () => navigate('/pc') },
+      { kind: 'action', label: 'أداة: كلمة مرور آمنة', icon: 'Key', run: () => navigate('/toolkit?tool=password') },
+      { kind: 'action', label: 'أداة: منسق JSON', icon: 'Braces', run: () => navigate('/toolkit?tool=json') },
+      { kind: 'action', label: 'أداة: بصمة SHA', icon: 'ShieldCheck', run: () => navigate('/toolkit?tool=hash') },
+      { kind: 'action', label: 'أداة: ألوان وتباين WCAG', icon: 'Palette', run: () => navigate('/toolkit?tool=color') },
     ]
     for (const a of actions) {
       if (!q || a.label.toLowerCase().includes(q)) out.push(a)

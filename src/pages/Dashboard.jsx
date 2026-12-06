@@ -236,7 +236,7 @@ function RssReader() {
 
 const SHORTCUT_ROUTES = [
   ['/dashboard', 'لوحة القيادة'], ['/chat', 'المحادثة'], ['/builder', 'استوديو التطبيقات'], ['/education', 'التعليم'],
-  ['/pc', 'التحكم بالكمبيوتر'], ['/models', 'النماذج المحلية'], ['/lab', 'مختبر النماذج'], ['/library', 'المكتبة'], ['/settings', 'الإعدادات'],
+  ['/pc', 'التحكم بالكمبيوتر'], ['/models', 'النماذج المحلية'], ['/lab', 'مختبر النماذج'], ['/library', 'المكتبة'], ['/toolkit', 'صندوق الأدوات'], ['/settings', 'الإعدادات'],
 ]
 
 function CustomQuickButtons() {
@@ -537,6 +537,15 @@ export default function Dashboard() {
           <CalculatorWidget />
           <DailyReminderWidget />
         </div>
+
+        <section className="card p-3.5 mb-3 anim-fade-up flex flex-wrap items-center gap-2" aria-label="صندوق أدوات المنصة">
+          <span className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-400/20 flex items-center justify-center shrink-0"><Icon name="Wrench" size={16} className="text-emerald-200" /></span>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-[12px] font-bold text-slate-100">صندوق أدوات المنصة — 20 أداة محلية</h2>
+            <p className="text-[10px] text-slate-500 leading-relaxed mt-0.5">نصوص وJSON وCSV وRegex وكلمات مرور وبصمات SHA وألوان وتباين ووحدات وحاسبات مالية وتواريخ ولوحة ألوان صور — تعمل في متصفحك دون خادم.</p>
+          </div>
+          <button type="button" onClick={() => navigate('/toolkit')} className="rounded-xl bg-emerald-400 px-3 py-2 text-[11px] font-extrabold text-[#052e22] hover:bg-emerald-300">افتح الصندوق</button>
+        </section>
 
         {/* الإجراءات السريعة */}
         <div className="grid grid-cols-3 md:grid-cols-6 gap-2 mb-3">
