@@ -152,6 +152,10 @@ const WINAPI = [
   'using System.Runtime.InteropServices;',
   'public class AIOS {',
   '  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);',
+  '  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);',
+  '  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);',
+  '  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);',
+  '  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();',
   '  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);',
   '  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);',
   '  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);',
@@ -485,9 +489,9 @@ async function doOp(body) {
       '$script:pulsePos = $null',
       '$pts = [System.Drawing.Point[]]@([System.Drawing.Point]::new(0,0),[System.Drawing.Point]::new(0,38),[System.Drawing.Point]::new(11,30),[System.Drawing.Point]::new(17,45),[System.Drawing.Point]::new(23,42),[System.Drawing.Point]::new(16,27),[System.Drawing.Point]::new(30,27))',
       '$pen = New-Object System.Drawing.Pen([System.Drawing.Color]::White, 2)',
-      '$form.Add_Paint({ param($s, $e) $g = $e.Graphics; $pos = [System.Windows.Forms.Cursor]::Position; $rx = $pos.X - $origin.X; $ry = $pos.Y - $origin.Y; if ($rx -ne $script:lastPos.X -or $ry -ne $script:lastPos.Y) { $script:lastPos = [System.Drawing.Point]::new($rx,$ry); $script:trail += $script:lastPos; if ($script:trail.Count -gt 14) { $script:trail = $script:trail[1..($script:trail.Count-1)] } }; for ($i=0; $i -lt $script:trail.Count; $i++) { $tp = $script:trail[$i]; $alpha = 30 + [int](150 * $i / [Math]::Max(1,$script:trail.Count)); $tb = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb($alpha, 244, 63, 94)); $rr = 3 + $i; $g.FillEllipse($tb, $tp.X-$rr, $tp.Y-$rr, $rr*2, $rr*2); $tb.Dispose() }; $down = ([AiosWin32]::GetAsyncKeyState(1) -band 0x8000) -ne 0; if ($down -and -not $script:pressed) { $script:pulseAt = [DateTime]::Now; $script:pulsePos = [System.Drawing.Point]::new($rx,$ry) }; $script:pressed = $down; if ($script:pulseAt) { $age = ([DateTime]::Now - $script:pulseAt).TotalMilliseconds; if ($age -lt 450) { $pr = 8 + $age * 0.09; $pp = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(255,244,63,94), 3); $g.DrawEllipse($pp, $script:pulsePos.X-$pr, $script:pulsePos.Y-$pr, $pr*2, $pr*2); $pp.Dispose() } else { $script:pulseAt = $null } } })',
+      '$form.Add_Paint({ param($s, $e) $g = $e.Graphics; $pos = [System.Windows.Forms.Cursor]::Position; $rx = $pos.X - $origin.X; $ry = $pos.Y - $origin.Y; if ($rx -ne $script:lastPos.X -or $ry -ne $script:lastPos.Y) { $script:lastPos = [System.Drawing.Point]::new($rx,$ry); $script:trail += $script:lastPos; if ($script:trail.Count -gt 14) { $script:trail = $script:trail[1..($script:trail.Count-1)] } }; for ($i=0; $i -lt $script:trail.Count; $i++) { $tp = $script:trail[$i]; $alpha = 30 + [int](150 * $i / [Math]::Max(1,$script:trail.Count)); $tb = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb($alpha, 255, 255, 255)); $rr = 3 + $i; $g.FillEllipse($tb, $tp.X-$rr, $tp.Y-$rr, $rr*2, $rr*2); $tb.Dispose() }; $down = ([AiosWin32]::GetAsyncKeyState(1) -band 0x8000) -ne 0; if ($down -and -not $script:pressed) { $script:pulseAt = [DateTime]::Now; $script:pulsePos = [System.Drawing.Point]::new($rx,$ry) }; $script:pressed = $down; if ($script:pulseAt) { $age = ([DateTime]::Now - $script:pulseAt).TotalMilliseconds; if ($age -lt 450) { $pr = 8 + $age * 0.09; $pp = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(255,255,255,255), 3); $g.DrawEllipse($pp, $script:pulsePos.X-$pr, $script:pulsePos.Y-$pr, $pr*2, $pr*2); $pp.Dispose() } else { $script:pulseAt = $null } } })',
       '$timer.Add_Tick({ $form.Invalidate() })',
-      '$form.Add_Shown({ [AiosWin32]::SetWindowLong($form.Handle, -20, 524480) | Out-Null; $timer.Start() })',
+      '$form.Add_Shown({ [AiosWin32]::SetWindowLong($form.Handle, -20, 524320) | Out-Null; $timer.Start() })',
       '[System.Windows.Forms.Application]::Run($form)'
     ]
     try {
@@ -509,7 +513,7 @@ async function doOp(body) {
       const lines = WINAPI.concat([
         'Get-Content -Raw -Encoding UTF8 ' + psq(path.join(os.tmpdir(), 'aios_type.txt')) + ' | Set-Clipboard',
         'Start-Sleep -Milliseconds 150',
-        '[System.Windows.Forms.SendKeys]::SendWait("^v")',
+        ...keyLines('ctrl+v'),
         'Start-Sleep -Milliseconds 80'
       ])
       const out = await psScript(lines)
@@ -550,13 +554,21 @@ async function doOp(body) {
       const out = await shScript('osascript -e ' + quoteShell('tell application "System Events" to get name of every process whose background only is false') + ' 2>/dev/null')
       return r({ windows: out.out ? out.out.split(', ').map(function (n) { return { title: n, pid: 0, app: n } }) : [] })
     }
-    const out = await psScript(['Get-Process | Where-Object { $_.MainWindowTitle -ne "" } | Select-Object Id,ProcessName,MainWindowTitle | ConvertTo-Json -Compress'])
+    const out = await psScript(WINAPI.concat([
+      '$items = @()',
+      'Get-Process | Where-Object { $_.MainWindowTitle -ne "" } | ForEach-Object {',
+      '  $rc = New-Object -TypeName "AIOS+RECT"; $has = $false',
+      '  if ($_.MainWindowHandle -ne 0) { $has = [AIOS]::GetWindowRect($_.MainWindowHandle, [ref]$rc) }',
+      '  $items += [PSCustomObject]@{ Id=$_.Id; ProcessName=$_.ProcessName; MainWindowTitle=$_.MainWindowTitle; X=$(if ($has) { $rc.Left } else { 0 }); Y=$(if ($has) { $rc.Top } else { 0 }); W=$(if ($has) { $rc.Right - $rc.Left } else { 0 }); H=$(if ($has) { $rc.Bottom - $rc.Top } else { 0 }) }',
+      '}',
+      '$items | ConvertTo-Json -Compress'
+    ]))
     let list = []
     try { list = JSON.parse(out.out || '[]') } catch (e) { list = [] }
     if (!Array.isArray(list)) list = [list]
     return r({
       windows: list.map(function (w) {
-        return { pid: w.Id, app: w.ProcessName, title: w.MainWindowTitle }
+        return { pid: w.Id, app: w.ProcessName, title: w.MainWindowTitle, x: w.X || 0, y: w.Y || 0, w: w.W || 0, h: w.H || 0 }
       })
     })
   }
@@ -575,7 +587,8 @@ async function doOp(body) {
         '  $ps2 = Get-Process | Where-Object { $_.MainWindowTitle -like ("*" + ' + psq(stripped) + ' + "*") -and $_.MainWindowHandle -ne 0 }',
         '  foreach ($p in $ps2) { if ([AIOS]::SetForegroundWindow($p.MainWindowHandle)) { $done = $true; break } }',
         '}',
-        'if (-not $done) { $h = [AIOS]::FindByTitle(' + psq(stripped) + '); if ($h -ne [IntPtr]::Zero) { $rc = New-Object -TypeName "AIOS+RECT"; [AIOS]::GetWindowRect($h, [ref]$rc) | Out-Null; [AIOS]::SetForegroundWindow($h) | Out-Null; [AIOS]::SetCursorPos([int](($rc.Left + $rc.Right) / 2), $rc.Top + 12) | Out-Null; Start-Sleep -Milliseconds 80; [AIOS]::mouse_event(2,0,0,0,' + ZERO + '); [AIOS]::mouse_event(4,0,0,0,' + ZERO + '); $done = $true } }',
+        'if (-not $done) { $h = [AIOS]::FindByTitle(' + psq(stripped) + '); if ($h -ne [IntPtr]::Zero) { $fg = [AIOS]::GetForegroundWindow(); $fgPid = [uint32]0; $fgThread = [AIOS]::GetWindowThreadProcessId($fg, [ref]$fgPid); $cur = [AIOS]::GetCurrentThreadId(); $attached = $false; if ($fgThread -ne 0 -and $fgThread -ne $cur) { $attached = [AIOS]::AttachThreadInput($cur, $fgThread, $true) }; [AIOS]::ShowWindow($h, 9) | Out-Null; [AIOS]::SetForegroundWindow($h) | Out-Null; [AIOS]::BringWindowToTop($h) | Out-Null; if ($attached) { [AIOS]::AttachThreadInput($cur, $fgThread, $false) | Out-Null }; $done = $true } }',
+        'if (-not $done) { $h = [AIOS]::FindByTitle(' + psq(stripped) + '); if ($h -ne [IntPtr]::Zero) { $rc = New-Object -TypeName "AIOS+RECT"; [AIOS]::GetWindowRect($h, [ref]$rc) | Out-Null; [AIOS]::SetCursorPos([int](($rc.Left + $rc.Right) / 2), $rc.Top + 12) | Out-Null; Start-Sleep -Milliseconds 80; [AIOS]::mouse_event(2,0,0,0,' + ZERO + '); [AIOS]::mouse_event(4,0,0,0,' + ZERO + '); [AIOS]::SetForegroundWindow($h) | Out-Null; $done = $true } }',
         'if ($done) { "ok" } else { throw "لم أجد نافذة بهذا العنوان" }'
       ]))
       if (out.code !== 0) return { ok: false, op: op, error: out.err || 'لم أجد النافذة' }
