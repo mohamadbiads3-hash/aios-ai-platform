@@ -1677,6 +1677,11 @@ export default function Education() {
   const [editingSlide, setEditingSlide] = useState(false)
   const [presenting, setPresenting] = useState(false)
   const [autoPlay, setAutoPlay] = useState(false)
+  const [videoPrompt, setVideoPrompt] = useState('')
+  const [videoBusy, setVideoBusy] = useState(false)
+  const [videoUrl, setVideoUrl] = useState('')
+  const [videoProgress, setVideoProgress] = useState('')
+  const [videoScenes, setVideoScenes] = useState(4)
   const [mindmap, setMindmap] = useState(null)
   const [mindOffsets, setMindOffsets] = useState({})
   const [mindCollapsed, setMindCollapsed] = useState([])
@@ -1691,6 +1696,7 @@ export default function Education() {
   const [reportTitle, setReportTitle] = useState('')
   const [reportType, setReportType] = useState('بحثي')
   const mindmapRef = useRef(null)
+  const cardsImportRef = useRef(null)
   const chartRef = useRef(null)
 
   useEffect(() => () => { try { window.speechSynthesis?.cancel() } catch { /* ignore */ } }, [])
@@ -1796,6 +1802,30 @@ export default function Education() {
     pushToast('نُزّل ملف SVG', 'ok')
   }
 
+  const downloadPng = async (ref, title) => {
+    const svg = ref.current?.querySelector('svg')
+    if (!svg) return
+    try {
+      const clone = svg.cloneNode(true)
+      clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+      const xml = new XMLSerializer().serializeToString(clone)
+      const url = URL.createObjectURL(new Blob([xml], { type: 'image/svg+xml;charset=utf-8' }))
+      const img = new Image()
+      await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url })
+      const scale = 2
+      const cv = document.createElement('canvas')
+      cv.width = Math.max(1, Math.round((svg.viewBox?.baseVal?.width || svg.clientWidth || 800) * scale))
+      cv.height = Math.max(1, Math.round((svg.viewBox?.baseVal?.height || svg.clientHeight || 600) * scale))
+      const cx2 = cv.getContext('2d')
+      cx2.fillStyle = '#0b0f16'
+      cx2.fillRect(0, 0, cv.width, cv.height)
+      cx2.drawImage(img, 0, 0, cv.width, cv.height)
+      URL.revokeObjectURL(url)
+      const blob = await new Promise((res) => cv.toBlob(res, 'image/png'))
+      if (blob) { await saveBlobFile(blob, fileName(title, 'png')); pushToast('نُزّلت الخريطة PNG', 'ok') }
+    } catch { pushToast('تعذّر تحويل PNG', 'warn') }
+  }
+
   const generateAudio = () => runGenerate('يُجهّز الملخص الصوتي…', async () => {
     const topicText = topic.trim()
     const source = sourceText.trim()
@@ -1838,6 +1868,94 @@ export default function Education() {
     setSlideIndex(0)
     pushToast(`أُنشئ عرض من ${list.length} شرائح`, 'ok')
   })
+
+  /* توليد فيديو مجاني لامحدود: صور مولّدة (Pollinations بلا مفتاح) + تحريك Ken Burns + تسجيل Canvas/WebM محليًا */
+  const generateVideo = async () => {
+    const basePrompt = videoPrompt.trim() || topic.trim()
+    if (!basePrompt) { pushToast('اكتب وصف الفيديو أولاً', 'warn'); return }
+    setVideoBusy(true)
+    setVideoUrl('')
+    try {
+      let scenePrompts = []
+      try {
+        const txt = await callAI('أنت مخرج فيديو. أعد JSON فقط: {"scenes":["وصف بصري غني بالإنجليزية للمشهد الأول","وصف المشهد الثاني"]}\nقواعد: عدد المشاهد المطلوب بالضبط، لقطات سينمائية متنوعة متسلسلة لقصة واحدة متماسكة، بلا نصوص داخل الصور.', `الفكرة: ${basePrompt}\nعدد المشاهد: ${videoScenes}`)
+        const data = parseJsonObject(txt)
+        scenePrompts = (Array.isArray(data?.scenes) ? data.scenes : []).map((s) => String(s).trim()).filter(Boolean).slice(0, 8)
+      } catch { /* احتياطي تلقائي */ }
+      if (!scenePrompts.length) scenePrompts = Array.from({ length: videoScenes }, (_, i) => `${basePrompt}, scene ${i + 1} of ${videoScenes}, cinematic wide shot, vivid colors`)
+      const W = 1280
+      const H = 720
+      const imgs = []
+      for (let i = 0; i < scenePrompts.length; i++) {
+        setVideoProgress(`يولّد المشهد ${i + 1}/${scenePrompts.length}…`)
+        const seed = 1000 + i * 137 + Math.floor(Math.random() * 500)
+        const src = `https://image.pollinations.ai/prompt/${encodeURIComponent(scenePrompts[i])}?width=${W}&height=${H}&seed=${seed}&nologo=true`
+        const img = new Image()
+        img.crossOrigin = 'anonymous'
+        await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = src })
+        imgs.push(img)
+      }
+      setVideoProgress('يركّب الفيديو (حركة سينمائية وتسجيل)…')
+      const cv = document.createElement('canvas')
+      cv.width = W
+      cv.height = H
+      const cx = cv.getContext('2d')
+      const stream = cv.captureStream(30)
+      const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm'
+      const rec = new MediaRecorder(stream, { mimeType: mime })
+      const chunks = []
+      rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data) }
+      const doneRec = new Promise((res) => { rec.onstop = res })
+      rec.start(200)
+      const perScene = 3400
+      const fadeMs = 500
+      const t0 = performance.now()
+      const total = perScene * imgs.length
+      await new Promise((resolve) => {
+        const frame = () => {
+          const el = performance.now() - t0
+          if (el >= total) { resolve(); return }
+          const idx = Math.min(imgs.length - 1, Math.floor(el / perScene))
+          const local = (el - idx * perScene) / perScene
+          cx.fillStyle = '#000'
+          cx.fillRect(0, 0, W, H)
+          const drawScene = (im, prog, alpha) => {
+            const scale = 1.08 + prog * 0.12
+            const dw = W * scale
+            const dh = H * scale
+            const dx = (W - dw) / 2 + (idx % 2 === 0 ? -prog * 26 : prog * 26)
+            const dy = (H - dh) / 2 - prog * 12
+            cx.globalAlpha = alpha
+            cx.drawImage(im, dx, dy, dw, dh)
+            cx.globalAlpha = 1
+          }
+          drawScene(imgs[idx], Math.min(1, local), 1)
+          if (idx + 1 < imgs.length && local > 1 - fadeMs / perScene) {
+            drawScene(imgs[idx + 1], 0, (local - (1 - fadeMs / perScene)) / (fadeMs / perScene))
+          }
+          cx.fillStyle = 'rgba(0,0,0,0.35)'
+          cx.fillRect(0, H - 64, W, 64)
+          cx.fillStyle = '#fff'
+          cx.font = '600 24px Tahoma, Arial'
+          cx.textAlign = 'center'
+          cx.fillText(String(scenePrompts[idx] || '').slice(0, 90), W / 2, H - 24, W - 80)
+          requestAnimationFrame(frame)
+        }
+        frame()
+      })
+      rec.stop()
+      await doneRec
+      const blob = new Blob(chunks, { type: 'video/webm' })
+      setVideoUrl(URL.createObjectURL(blob))
+      setVideoProgress('')
+      pushToast('اكتمل توليد الفيديو', 'ok')
+    } catch (e) {
+      setVideoProgress('')
+      pushToast(`تعذّر توليد الفيديو: ${e?.message || 'خطأ'}`, 'warn')
+    } finally {
+      setVideoBusy(false)
+    }
+  }
 
   const generateMindmap = () => runGenerate('يرسم الخريطة الذهنية…', async () => {
     const topicText = topic.trim()
@@ -2049,6 +2167,7 @@ export default function Education() {
             { id: 'cards', label: 'بطاقات تعليمية', icon: 'Layers' },
             { id: 'audio', label: 'ملخص صوتي', icon: 'Mic' },
             { id: 'slides', label: 'مجموعة شرائح', icon: 'Presentation' },
+            { id: 'video', label: 'فيديو ذكاء اصطناعي', icon: 'Clapperboard' },
             { id: 'mindmap', label: 'خريطة ذهنية', icon: 'Brain' },
             { id: 'chart', label: 'مخطط بياني', icon: 'BarChart3' },
             { id: 'timeline', label: 'خط زمني', icon: 'History' },
@@ -2529,6 +2648,9 @@ export default function Education() {
                       <button type="button" onClick={() => { if (!dueOnly && dueCount === 0) { pushToast('لا بطاقات مستحقة اليوم — أحسنت! راجع الكل للتمرين', 'ok'); return } setDueOnly((v) => !v); setCardIndex(0); setCardFlipped(false) }} className={dueOnly ? primaryBtn : ghostBtn}>{dueOnly ? 'عرض الكل' : 'المستحقة فقط'}</button>
                       <button type="button" onClick={shuffleCards} className={ghostBtn}><Icon name="Shuffle" size={11} /> خلط</button>
                       <button type="button" onClick={() => saveCurrentSet('cards')} className={ghostBtn}><Icon name="Save" size={11} /> حفظ</button>
+                      <button type="button" onClick={async () => { const tsv = cards.map((c) => `${String(c.front || '').replace(/[\t\r\n]/g, ' ')}\t${String(c.back || '').replace(/[\t\r\n]/g, ' ')}`).join('\n'); await saveTextFile(tsv, fileName(topic || 'بطاقات', 'txt'), 'text/plain;charset=utf-8'); pushToast('نُزّلت البطاقات (TSV متوافق مع Anki)', 'ok') }} className={ghostBtn}><Icon name="Download" size={11} /> تصدير</button>
+                      <button type="button" onClick={() => cardsImportRef.current?.click()} className={ghostBtn}><Icon name="Upload" size={11} /> استيراد</button>
+                      <input ref={cardsImportRef} type="file" accept=".txt,.tsv,.csv" className="hidden" aria-label="استيراد بطاقات من ملف" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; try { const txt = await f.text(); const parsed = txt.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => { const ti = l.indexOf('\t'); if (ti > 0) return { front: l.slice(0, ti).trim(), back: l.slice(ti + 1).trim() }; const ci = l.indexOf(','); return ci > 0 ? { front: l.slice(0, ci).trim(), back: l.slice(ci + 1).trim() } : null }).filter((c) => c && c.front); if (!parsed.length) { pushToast('لم أجد بطاقات صالحة في الملف (الصيغة: سؤال ثم فاصلة وفقرة جديدة لكل بطاقة)', 'warn'); return } setCards((prev) => [...prev, ...parsed.map((c) => ({ id: uid(), ...c }))]); setCardIndex(0); pushToast(`استُوردت ${parsed.length} بطاقة`, 'ok') } catch { pushToast('تعذّر قراءة ملف البطاقات', 'warn') } e.target.value = '' }} />
                     </span>
                   </div>
                   <button
@@ -2796,6 +2918,50 @@ export default function Education() {
           </div>
         )}
 
+        {tab === 'video' && (
+          <div className="mt-4 grid gap-4 lg:grid-cols-[360px_1fr]">
+            <section className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4" aria-label="إعداد توليد الفيديو">
+              <h2 className="text-[13px] font-extrabold text-white">توليد فيديو بالذكاء الاصطناعي</h2>
+              <div className="mt-3 space-y-3">
+                <div>
+                  <label htmlFor="edu-video-prompt" className={labelCls}>وصف الفيديو</label>
+                  <textarea id="edu-video-prompt" value={videoPrompt} onChange={(e) => setVideoPrompt(e.target.value)} rows={4} placeholder="مثال: رحلة رائد فضاء في مدينة مستقبلية عند الغروب، لقطات سينمائية متتابعة…" className={`${fieldCls} resize-y`} />
+                </div>
+                <div>
+                  <label htmlFor="edu-video-scenes" className={labelCls}>عدد المشاهد</label>
+                  <select id="edu-video-scenes" value={videoScenes} onChange={(e) => setVideoScenes(Number(e.target.value))} className={fieldCls}>
+                    <option value={3}>3 مشاهد</option>
+                    <option value={4}>4 مشاهد</option>
+                    <option value={6}>6 مشاهد</option>
+                    <option value={8}>8 مشاهد</option>
+                  </select>
+                </div>
+                <button type="button" onClick={generateVideo} disabled={videoBusy} className={`${primaryBtn} w-full justify-center`}><Icon name="Clapperboard" size={14} /> {videoBusy ? 'جارٍ التوليد…' : 'ولّد الفيديو'}</button>
+                {videoProgress ? <p className="text-center text-[11px] font-bold text-emerald-200">{videoProgress}</p> : null}
+                <p className="text-[10px] leading-relaxed text-slate-500">مجاني وبلا حدود: صور مولّدة لكل مشهد + تحريك سينمائي (زوم وانتقالات) + تسجيل محلي WebM في متصفحك — بلا خادم وبلا مفتاح.</p>
+              </div>
+            </section>
+            <section className="min-w-0" aria-label="معاينة الفيديو">
+              {!videoUrl && !videoBusy && (
+                <div className="flex h-full min-h-[260px] flex-col items-center justify-center rounded-2xl border border-dashed border-white/[0.12] bg-white/[0.015] p-6 text-center">
+                  <Icon name="Clapperboard" size={34} className="text-slate-600" />
+                  <p className="mt-3 text-[13px] font-bold text-slate-200">لا فيديو بعد</p>
+                  <p className="mt-1 max-w-sm text-[11px] leading-relaxed text-slate-500">صف الفكرة وسيُنتج الذكاء مشاهد مصورة متحركة كفيديو قابل للتنزيل.</p>
+                </div>
+              )}
+              {!!videoUrl && (
+                <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4">
+                  <video src={videoUrl} controls className="w-full rounded-xl bg-black" />
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    <a href={videoUrl} download="aios-video.webm" className={primaryBtn}><Icon name="Download" size={12} /> تنزيل الفيديو WebM</a>
+                    <button type="button" onClick={generateVideo} disabled={videoBusy} className={ghostBtn}><Icon name="RefreshCw" size={11} /> إعادة توليد</button>
+                  </div>
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
         {presenting && slides[slideIndex] && (
           <div className="fixed inset-0 z-[90] flex flex-col bg-[#05070d]/[.98] p-6 sm:p-10" role="dialog" aria-label="وضع العرض ملء الشاشة">
             <div className="flex items-center justify-between gap-2">
@@ -2888,6 +3054,7 @@ export default function Education() {
                   </div>
                   <div className="mt-3 flex flex-wrap gap-1.5">
                     <button type="button" onClick={() => downloadSvg(mindmapRef, topic || 'خريطة ذهنية')} className={primaryBtn}><Icon name="Download" size={12} /> تنزيل SVG</button>
+                    <button type="button" onClick={() => downloadPng(mindmapRef, topic || 'خريطة ذهنية')} className={ghostBtn}><Icon name="Image" size={12} /> تنزيل PNG</button>
                     <button type="button" onClick={() => { const converted = [{ title: mindmap.title, bullets: (mindmap.children || []).map((c) => c.title) }, ...(mindmap.children || []).map((ch) => ({ title: ch.title, bullets: (ch.children || []).map((g) => g.title) }))]; setSlides(converted); setDeckTitle(mindmap.title); setSlideIndex(0); setTab('slides'); pushToast('حُوّلت الخريطة إلى شرائح', 'ok') }} className={ghostBtn}><Icon name="Presentation" size={11} /> حوّل إلى شرائح</button>
                     <button type="button" onClick={async () => { await saveTextFile(`# ${mindmap.title}\n\n${mindOutline(mindmap)}`, fileName(mindmap.title || 'خريطة ذهنية', 'md'), 'text/markdown;charset=utf-8'); pushToast('نُزّل المخطط النصي', 'ok') }} className={ghostBtn}>تنزيل مخطط نصي</button>
                   </div>

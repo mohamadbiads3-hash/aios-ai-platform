@@ -10,6 +10,7 @@ const PAGES = [
   { label: 'لوحة القيادة', to: '/dashboard', icon: 'LayoutDashboard' },
   { label: 'المحادثة الذكية', to: '/chat', icon: 'MessageSquare' },
   { label: 'استوديو بناء التطبيقات', to: '/builder', icon: 'LayoutTemplate' },
+  { label: 'قسم التعليم', to: '/education', icon: 'GraduationCap' },
   { label: 'مركز التحكم بالكمبيوتر', to: '/pc', icon: 'Monitor' },
   { label: 'مركز النماذج المحلية', to: '/models', icon: 'HardDrive' },
   { label: 'مختبر النماذج والقياس', to: '/lab', icon: 'FlaskConical' },
@@ -49,6 +50,8 @@ export default function CommandPalette({ open, onOpenChange }) {
       { kind: 'action', label: settings.webSearch ? 'إيقاف بحث الويب' : 'تفعيل بحث الويب', icon: 'Search', run: () => setSettings({ webSearch: !settings.webSearch }) },
       { kind: 'action', label: settings.showThinking === false ? 'إظهار التفكير الحيّ' : 'إخفاء التفكير الحيّ', icon: 'Brain', run: () => setSettings({ showThinking: settings.showThinking === false }) },
       { kind: 'action', label: settings.autoRoute === false ? 'تفعيل اختيار الأداة تلقائياً' : 'إيقاف اختيار الأداة تلقائياً', icon: 'Wand2', run: () => setSettings({ autoRoute: settings.autoRoute === false }) },
+      { kind: 'action', label: 'إيقاف كل عمليات الكمبيوتر فورًا', hint: 'طوارئ', icon: 'OctagonX', run: () => { window.dispatchEvent(new Event('aios-stop-all')); pushToast('أُوقفت كل عمليات الكمبيوتر', 'warn') } },
+      { kind: 'action', label: 'فتح مركز الكمبيوتر (المهمة العملاقة)', icon: 'Rocket', run: () => navigate('/pc') },
     ]
     for (const a of actions) {
       if (!q || a.label.toLowerCase().includes(q)) out.push(a)
