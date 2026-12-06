@@ -97,7 +97,30 @@ function matchPlayGame(q) {
   const t = String(q || '')
   if (!/(العب|شغّل لعبة|شغل لعبة|play)/i.test(t)) return null
   const m = t.match(/ابحث\s+(?:في\s+)?(?:جوجل|google)?\s*(?:عن\s+)?(.+?)(?:\s+والعب|\s+ثم|\s+وبعدها|$)/)
-  return { term: m?.[1]?.trim() || null }
+  let target = 20
+  const numM = t.match(/(\d{1,3}|[٠-٩]{1,3})/)
+  if (numM) {
+    const n = parseInt(numM[1].replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))), 10)
+    if (Number.isFinite(n) && n >= 1 && n <= 100) target = n
+  } else if (/ثلاثين|ثلاثون/.test(t)) target = 30
+  else if (/خمسين|خمسون/.test(t)) target = 50
+  return { term: m?.[1]?.trim() || null, target }
+}
+
+function matchInstallApp(q) {
+  const t = String(q || '')
+  const m = t.match(/(?:ثبّت|ثبت|نزّل|نزل|حمّل|حمل|install|download)\s+(?:لي\s+)?(?:تطبيق\s+|برنامج\s+)?(.+?)(?:\s+على\s+جهازي|$)/i)
+  if (!m) return null
+  const name = m[1].trim()
+  return name && name.length >= 2 ? { name } : null
+}
+
+function matchUpdateApp(q) {
+  const t = String(q || '')
+  if (!/(حدّث|حدث|تحديث|update|upgrade)/i.test(t)) return null
+  const m = t.match(/(?:حدّث|حدث|تحديث|update|upgrade)\s+(?:لي\s+)?(?:تطبيق\s+|برنامج\s+|لعبة\s+)?(.+?)(?:\s+على\s+جهازي|$)/i)
+  const name = m?.[1]?.trim()
+  return { name: name && name.length >= 2 && !/^(الكل|كل|البرامج|التطبيقات|جهازي)$/.test(name) ? name : null }
 }
 
 function matchGoogleSearch(q) {
@@ -519,11 +542,11 @@ export default function ControlDeck({ online, info, onConnect, conversationOnly 
   /* ─────────── مخطّط المهام بالذكاء الاصطناعي ─────────── */
 
   const makePlan = async (promptText = taskText, retrying = false) => {
+    abortRef.current = false
     const q = promptText.trim()
     if (!q) { pushToast('اكتب المهمة المطلوبة', 'warn'); return }
     if (plan) { pushToast('ألغِ الخطة الحالية أو نفّذها قبل طلب خطة جديدة', 'warn'); return }
-    if (settings.provider === 'local' && !settings.localModel) { pushToast('اختر نموذج Ollama أولاً', 'warn'); return }
-    if (settings.provider !== 'local' && !settings.cloudModel) { pushToast('اختر نموذجاً من إعدادات النماذج أولاً', 'warn'); return }
+    /* التدفقات الحتمية (مهمة عملاقة/بحث/فتح تطبيق/حاسبة…) لا تحتاج نموذجًا — حارس النموذج عند التخطيط الحر فقط */
     const userMessage = { id: `m_${Date.now()}_u`, role: 'user', text: q }
     const contextMessages = retrying
       ? messages.filter((m) => !(m.role === 'assistant' && m.retryText === q))
@@ -533,6 +556,12 @@ export default function ControlDeck({ online, info, onConnect, conversationOnly 
     else setMessages((prev) => [...prev, userMessage])
     setTaskText('')
     setPlanBusy(true)
+    /* طلبات حتمية معروفة لكن الجسر غير متصل: رسالة واضحة بدل السقوط الصامت للنموذج */
+    if (!online && (matchMegaMission(q) || matchComplexDemo(q) || matchCompoundWriteSave(q) || matchPlayGame(q) || matchVisualOpenApp(q))) {
+      setMessages((prev) => [...prev, { id: `m_${Date.now()}_a`, role: 'assistant', text: 'الجسر غير متصل حاليًا، لذلك لن أستطيع تنفيذ هذه المهمة على جهازك. فعّل اتصال الجسر أولًا (زر «ربط الكمبيوتر» في الأعلى)، ثم أعد إرسال الطلب نفسه.' }])
+      setPlanBusy(false)
+      return
+    }
     /* المهمة العملاقة أولًا: أطول سلسلة حتمية متعددة التطبيقات */
     if (online && matchMegaMission(q)) {
       try {
@@ -619,6 +648,38 @@ export default function ControlDeck({ online, info, onConnect, conversationOnly 
         }, 'بحث ملف', 'تعذّر بحث الملف')
         return
       }
+      const installJob = matchInstallApp(q)
+      if (installJob && !/(ثعبان|snake)/i.test(q)) {
+        await runDeterministic(async () => {
+          const safeName = installJob.name.replace(/"/g, '')
+          const vRes = await pcExec("try { (winget --version) } catch { 'NOWINGET' }", undefined, { shell: 'powershell.exe' })
+          if (String(vRes.output || '').includes('NOWINGET') || !String(vRes.output || '').trim()) throw new Error('أداة winget غير متوفرة على هذا الجهاز — ثبّت التطبيق يدويًا من متجر مايكروسوفت')
+          const sRes = await pcExec(`winget search --accept-source-agreements --query "${safeName}"`, undefined, { shell: 'powershell.exe' })
+          const sOut = String(sRes.output || '')
+          const idMatch = sOut.match(/\n\S[^\n]*?\s([A-Za-z0-9_-]+\.[A-Za-z0-9_.\-]+)\s+\d/)
+          if (!idMatch) return `لم أجد «${installJob.name}» في winget — جرّب اسمًا أدق. مخرجات البحث:\n${sOut.slice(0, 700)}`
+          const appId = idMatch[1]
+          const iRes = await pcExec(`winget install --id ${appId} -e --accept-package-agreements --accept-source-agreements --silent`, undefined, { shell: 'powershell.exe' })
+          const iOut = String(iRes.output || '')
+          return /successfully installed|installed successfully/i.test(iOut) ? `✅ ثُبّت «${installJob.name}» (${appId}) بنجاح على جهازك` : `اكتمل أمر التثبيت لـ ${appId} — آخر المخرجات:\n${iOut.slice(-700)}`
+        }, `تثبيت تطبيق: ${installJob.name}`, 'تعذّر تثبيت التطبيق')
+        return
+      }
+      const updateJob = matchUpdateApp(q)
+      if (updateJob) {
+        await runDeterministic(async () => {
+          if (updateJob.name) {
+            const uRes = await pcExec(`winget upgrade --accept-source-agreements --query "${updateJob.name.replace(/"/g, '')}"`, undefined, { shell: 'powershell.exe' })
+            const uo = String(uRes.output || '')
+            if (/no applicable upgrade|لا تحديث متاح|لم يتم العثور على حزمة/i.test(uo)) return `لا تحديث متاح لـ «${updateJob.name}» حاليًا`
+            return `مخرجات تحديث «${updateJob.name}»:\n${uo.slice(-700)}`
+          }
+          const allRes = await pcExec('winget upgrade --all --accept-package-agreements --accept-source-agreements --silent --include-unknown', undefined, { shell: 'powershell.exe' })
+          const ao = String(allRes.output || '')
+          return `اكتمل تحديث البرامج القابلة للتحديث:\n${ao.slice(-700)}`
+        }, 'تحديث البرامج', 'تعذّر تحديث البرامج')
+        return
+      }
       if (/(ماذا في الحافظة|اعرض الحافظة|اقرأ الحافظة)/.test(q)) { await runDeterministic(async () => { const r = await pcDo({ op: 'clip.get' }); return `محتوى الحافظة:\n${String(r?.text || '(فارغة)').slice(0, 1200)}` }, 'قراءة الحافظة', 'تعذّرت قراءة الحافظة'); return }
       const clipSetM = q.match(/(?:انسخ|ضع في الحافظة|انسخ إلى الحافظة)\s*:?\s*(.+)/)
       if (clipSetM?.[1]?.trim()) { const txt = clipSetM[1].trim(); await runDeterministic(async () => { await pcDo({ op: 'clip.set', text: txt }); return `نُسخ إلى الحافظة: ${txt.slice(0, 120)}` }, 'نسخ للحافظة', 'تعذّر النسخ'); return }
@@ -655,7 +716,7 @@ export default function ControlDeck({ online, info, onConnect, conversationOnly 
         return
       }
       const playJob = matchPlayGame(q)
-      if (playJob) { await runDeterministic(() => playGameFlow(playJob.term), 'بحث ولعب لعبة', 'تعذّر لعب اللعبة'); return }
+      if (playJob) { await runDeterministic(() => playGameFlow(playJob.term, playJob.target), 'بحث ولعب لعبة', 'تعذّر لعب اللعبة'); return }
       const gSearch = matchGoogleSearch(q)
       if (gSearch) { await runDeterministic(() => googleSearchFlow(gSearch.term), `بحث جوجل: ${gSearch.term}`, 'تعذّر بحث جوجل'); return }
       const oUrl = matchOpenUrl(q)
@@ -686,6 +747,19 @@ export default function ControlDeck({ online, info, onConnect, conversationOnly 
       } finally {
         setPlanBusy(false)
       }
+      return
+    }
+    /* حارس النموذج هنا فقط: ما قبله تدفقات حتمية لا تحتاج نموذجًا */
+    if (settings.provider === 'local' && !settings.localModel) {
+      setMessages((prev) => [...prev, { id: `m_${Date.now()}_a`, role: 'assistant', text: 'اختر نموذج Ollama أولًا من إعدادات النماذج لتنفيذ المهام الحرة — أما الأوامر المباشرة (فتح تطبيق، بحث جوجل، لقطة شاشة، حاسبة…) فتعمل دون نموذج.' }])
+      pushToast('اختر نموذج Ollama أولاً', 'warn')
+      setPlanBusy(false)
+      return
+    }
+    if (settings.provider !== 'local' && !settings.cloudModel) {
+      setMessages((prev) => [...prev, { id: `m_${Date.now()}_a`, role: 'assistant', text: 'اختر نموذجًا سحابيًا أولًا من إعدادات النماذج لتنفيذ المهام الحرة — أما الأوامر المباشرة (فتح تطبيق، بحث جوجل، لقطة شاشة، حاسبة…) فتعمل دون نموذج.' }])
+      pushToast('اختر نموذجاً من إعدادات النماذج أولاً', 'warn')
+      setPlanBusy(false)
       return
     }
     const readAccessibilityForPlan = allowAccessibilityRead
@@ -890,7 +964,8 @@ ${context}${desktopObservation}`
   }
   const glideClick = async (x, y, button = 'left', count = 1) => {
     await glideOnly(x, y)
-    await pcDo({ op: 'mouse.click', button, count })
+    /* تمرير الإحداثيات للنقر نفسه أيضًا: الجسر يثبّت الموضع الدقيق قبل الضغطة (مثبت عمليًا) */
+    await pcDo({ op: 'mouse.click', x: Math.round(x), y: Math.round(y), button, count })
   }
 
   /* مؤشر فأرة أحمر كبير مرئي على الشاشة الحقيقية أثناء التدفقات البصرية، يُوقف بعدها */
@@ -988,14 +1063,32 @@ ${context}${desktopObservation}`
     return lines.join('\n')
   }
 
-  /* مهمة مركبة حتمية: فتح التطبيق بصريًا ← كتابة النص ← حفظ باسم في حوار الحفظ ← تحقق من وجود الملف */
+  /* تبويب مفكرة جديد عبر زر «تبويب جديد» الحقيقي من الشجرة (Ctrl+N لا ينشئ تبويبًا دائمًا هنا) */
+  const newNotepadTab = async () => {
+    try {
+      const treeRes = await pcDo({ op: 'a11y.tree', depth: 5, maxNodes: 200 })
+      const flat = []
+      const walk = (n) => { if (!n) return; if (Array.isArray(n.actions) && n.actions.length) flat.push(n); (n.children || []).forEach(walk) }
+      walk(treeRes?.tree)
+      const addBtn = flat.find((n) => n.enabled && n.bounds?.width > 0 && /add new tab|تبويب جديد|new tab/i.test(n.name || ''))
+      if (addBtn) {
+        await glideClick(Math.round(addBtn.bounds.x + addBtn.bounds.width / 2), Math.round(addBtn.bounds.y + addBtn.bounds.height / 2))
+        await waitMs(800)
+        return true
+      }
+    } catch { /* تجاهل */ }
+    try { await pcDo({ op: 'key.press', keys: 'ctrl+n' }); await waitMs(700) } catch { /* تجاهل */ }
+    return false
+  }
+
+  /* مهمة مركبة حتمية: فتح التطبيق بصريًا ← كتابة النص ← كتابة الملف عبر الجسر ← تحقق */
   const compoundOpenWriteSaveFlow = async (job) => {
     const lines = []
     const openReport = await visualOpenAppFlow(job.app)
     lines.push(openReport)
     if (job.fileName && job.app.search === 'Notepad') {
-      // مستند جديد فارغ حتى لا تُكتب في مستند مفتوح سابقًا
-      try { await pcDo({ op: 'key.press', keys: 'ctrl+n' }); await waitMs(700); lines.push('فُتح تبويب جديد فارغ في المفكرة') } catch { /* تجاهل */ }
+      await newNotepadTab()
+      lines.push('فُتح تبويب جديد فارغ في المفكرة')
     }
     if (job.toType) {
       note(`كتابة النص في ${job.app.label}`, true)
@@ -1088,6 +1181,148 @@ ${context}${desktopObservation}`
   }
 
   /* المهمة العملاقة: سلسلة طويلة (يوتيوب ← بحث ← إعدادات وخلفية ← مفكرة وحفظ ← حاسبة ← رسم) */
+  /* مقدمة كروم الحقيقية: أول سطري نص الشاشة يحملان عنوان النافذة الأمامية (لا محتوى محادثة قديم) */
+  const chromeHeadIsFront = async () => {
+    try {
+      const fg = await pcDo({ op: 'screen.text' })
+      const lines = String(fg?.text || '').split('\n').map((s) => s.trim()).filter(Boolean)
+      if (!lines.length) return false
+      /* السطر الأول عنوان نافذة OpenCode دائمًا إن كانت أمامية — حارس سلبي ضد محتوى المحادثة */
+      if (/opencode/i.test(lines[0])) return false
+      return /google chrome/i.test(lines.slice(0, 4).join(' '))
+    } catch { return false }
+  }
+  /* نقرة فأرة مرئية على شريط تبويبات كروم (يمين الشريط) لإحضارها للمقدمة قسرًا حين تخون التركيزات البرمجية */
+  const clickChromeTabStrip = async () => {
+    try {
+      const wl = await pcDo({ op: 'window.list' })
+      const cw = (wl.windows || []).find((w) => /chrome/i.test(w.title || '')) || (wl.windows || []).find((w) => /chrome/i.test(w.app || ''))
+      if (cw && Number(cw.w) > 0) {
+        await glideClick(Math.round(Number(cw.x) + Number(cw.w) - 170), Math.round(Number(cw.y) + 14))
+        await waitMs(800)
+        return true
+      }
+    } catch { /* تجاهل */ }
+    return false
+  }
+  /* أيقونة كروم في شريط المهام بالبكسلات (أحمر+أصفر+أخضر متقاربة): نقرها يعبر أسطح المكتب الافتراضية */
+  const findChromeTaskbarIcon = async (dataUrl) => {
+    try {
+      const img = await new Promise((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = reject; i.src = dataUrl })
+      const w = img.naturalWidth
+      const h = img.naturalHeight
+      if (!w || !h) return null
+      const cv = document.createElement('canvas')
+      cv.width = w
+      cv.height = h
+      const cx = cv.getContext('2d', { willReadFrequently: true })
+      cx.drawImage(img, 0, 0)
+      const px = cx.getImageData(0, 0, w, h).data
+      const y0 = h - 48
+      const y1 = h - 4
+      for (let x = 200; x < w - 200; x += 3) {
+        let red = 0, yel = 0, grn = 0
+        for (let y = y0; y < y1; y += 3) {
+          for (let dx = -14; dx <= 14; dx += 3) {
+            const i = (y * w + (x + dx)) * 4
+            const r = px[i], g = px[i + 1], b = px[i + 2]
+            if (r > 170 && g < 120 && b < 120) red++
+            else if (r > 190 && g > 150 && b < 110) yel++
+            else if (g > 140 && r < 140 && b < 140) grn++
+          }
+        }
+        if (red >= 3 && yel >= 2 && grn >= 2) return { x, y: Math.round((y0 + y1) / 2) }
+      }
+      return null
+    } catch { return null }
+  }
+  const clickChromeTaskbarIcon = async () => {
+    try {
+      const s = await pcDo({ op: 'shot.capture' })
+      if (!s?.dataUrl) return false
+      const pt = await findChromeTaskbarIcon(s.dataUrl)
+      if (!pt) return false
+      await glideClick(pt.x, pt.y)
+      await waitMs(1200)
+      return true
+    } catch { return false }
+  }
+  const ensureChromeForeground = async () => {
+    if (await chromeHeadIsFront()) return true
+    /* 0) نقرة أيقونة شريط المهام: الطريقة الوحيدة الموثوقة عبر أسطح المكتب الافتراضية (مثبتة عمليًا) */
+    await clickChromeTaskbarIcon()
+    if (await chromeHeadIsFront()) return true
+    /* 1) تركيز برمجي بالعنوان الكامل + تكبير */
+    try {
+      const wl = await pcDo({ op: 'window.list' })
+      const cw = (wl.windows || []).find((w) => /chrome/i.test(w.title || '')) || (wl.windows || []).find((w) => /chrome/i.test(w.app || ''))
+      if (cw?.title) {
+        await pcDo({ op: 'window.focus', title: cw.title })
+        await waitMs(700)
+        await pcDo({ op: 'window.state', title: cw.title, action: 'maximize' })
+        await waitMs(900)
+        if (await chromeHeadIsFront()) return true
+      }
+    } catch { /* تجاهل */ }
+    /* 2) تدوير Alt+Tab الحقيقي (Alt مضغوطة + Tab×k) مع تحقق بعد كل خطوة حتى الاستقرار على كروم */
+    for (let k = 1; k <= 5; k++) {
+      try {
+        const ps = "Add-Type -Namespace A -Name K -MemberDefinition '[DllImport(\"user32.dll\")] public static extern void keybd_event(byte b, byte s, uint f, UIntPtr e);'; [A.K]::keybd_event(18,0,0,[System.UIntPtr]::Zero); Start-Sleep -Milliseconds 150; for ($i=0; $i -lt " + k + "; $i++) { [A.K]::keybd_event(9,0,0,[System.UIntPtr]::Zero); Start-Sleep -Milliseconds 40; [A.K]::keybd_event(9,0,2,[System.UIntPtr]::Zero); Start-Sleep -Milliseconds 180 }; [A.K]::keybd_event(18,0,2,[System.UIntPtr]::Zero)"
+        await pcExec(ps, undefined, { shell: 'powershell.exe' })
+      } catch { /* تجاهل */ }
+      await waitMs(800)
+      if (await chromeHeadIsFront()) return true
+    }
+    /* 3) نقرة شريط التبويبات كملاذ أخير */
+    await clickChromeTabStrip()
+    return chromeHeadIsFront()
+  }
+
+  /* تنقّل كروم البشري بالفأرة فقط مع تحقق وإعادة محاولة:
+     تركيز + تكبير ← تحقق من المقدمة بعنوان النافذة ← Ctrl+L ← كتابة ← Enter ← تحقق من العنوان الجديد */
+  const navigateChromeByMouse = async (url, verifyRe = null, loadWaitMs = 7000) => {
+    const findChrome = async () => {
+      try {
+        const wl = await pcDo({ op: 'window.list' })
+        return (wl.windows || []).find((w) => /chrome/i.test(w.title || '')) || (wl.windows || []).find((w) => /chrome/i.test(w.app || '')) || null
+      } catch { return null }
+    }
+    const focusChrome = async () => {
+      const cw = await findChrome()
+      if (!cw?.title) return false
+      await pcDo({ op: 'window.focus', title: cw.title })
+      await waitMs(600)
+      await pcDo({ op: 'window.state', title: cw.title, action: 'maximize' })
+      await waitMs(1000)
+      return true
+    }
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await focusChrome()
+      if (!(await chromeHeadIsFront())) {
+        await ensureChromeForeground()
+        await focusChrome()
+      }
+      await pcDo({ op: 'key.press', keys: 'ctrl+l' })
+      await waitMs(450)
+      const typedRes = await pcDo({ op: 'key.type', text: url })
+      if (!typedRes?.typed || typedRes.typed < Math.floor(url.length * 0.5)) {
+        await waitMs(350)
+        await pcDo({ op: 'key.type', text: url })
+      }
+      await waitMs(250)
+      await pcDo({ op: 'key.press', keys: 'enter' })
+      if (!verifyRe) { await waitMs(3500); return true }
+      /* استطلاع العنوان حتى يكتمل التحميل (صفحات جوجل الثقيلة تتجاوز 3.5 ثانية) بدل قطع التحميل بإعادة كتابة */
+      const deadline = Date.now() + loadWaitMs
+      while (Date.now() < deadline) {
+        await waitMs(1500)
+        const cwNow = await findChrome()
+        if (cwNow?.title && verifyRe.test(cwNow.title)) return true
+      }
+    }
+    return false
+  }
+
   const megaMissionFlow = async () => {
     const lines = ['🚀 بدء المهمة العملاقة المتسلسلة بالفأرة والرؤية:']
     const missionLogText = `سجل المهمة العملاقة\nالتاريخ: ${new Date().toLocaleString('ar-EG-u-nu-latn')}\nتم التنفيذ بالفأرة والرؤية من AIOS: يوتيوب، بحث جوجل، إعدادات، خلفية جديدة.\n`
@@ -1095,6 +1330,7 @@ ${context}${desktopObservation}`
       try { const r = await pcDo({ op: 'shot.capture' }); if (r?.dataUrl) { setShot(r.dataUrl); lines.push(`📸 ${tag}`) } } catch { /* تجاهل */ }
     }
     const step = async (label, fn) => {
+      if (abortRef.current) throw new Error('أوقف المستخدم المهمة العملاقة')
       try {
         const r = await fn()
         lines.push(`✅ ${label}${r ? `: ${r}` : ''}`)
@@ -1114,8 +1350,10 @@ ${context}${desktopObservation}`
     }
     await snap('لقطة البداية')
     await step('فتح يوتيوب بالفأرة', async () => {
-      await visualOpenAppFlow(findApp('YouTube'))
-      await waitMs(2500)
+      await visualOpenAppFlow(findApp('Chrome'))
+      await waitMs(1500)
+      await navigateChromeByMouse('https://www.youtube.com', /youtube|يوتيوب/i)
+      await waitMs(3200)
       const hit = await windowHit(['youtube', 'يوتيوب'])
       if (!hit) throw new Error('لم تظهر نافذة يوتيوب')
       return hit
@@ -1153,7 +1391,7 @@ ${context}${desktopObservation}`
     await step('فتح المفكرة وكتابة سجل المهمة', async () => {
       await visualOpenAppFlow(findApp('Notepad'))
       await waitMs(900)
-      try { await pcDo({ op: 'key.press', keys: 'ctrl+n' }); await waitMs(700) } catch { /* تجاهل */ }
+      await newNotepadTab()
       await pcDo({ op: 'key.type', text: missionLogText })
       return 'كُتب السجل في تبويب جديد'
     })
@@ -1172,6 +1410,8 @@ ${context}${desktopObservation}`
       const win = (wl.windows || []).find((w) => /calculator|حاسبة/i.test(`${w.title || ''} ${w.app || ''}`))
       if (!win) throw new Error('لم تفتح الحاسبة')
       // تركيز قسري للنافذة ثم إدخال الأرقام بلوحة المفاتيح (أزرار الشجرة لا تُعدَّد دائمًا لنوافذ UWP)
+      try { await pcDo({ op: 'window.focus', title: win.title || 'Calculator' }) } catch { /* تجاهل */ }
+      await waitMs(500)
       try {
         await pcExec("Add-Type -Namespace W -Name U -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport(\"user32.dll\")] public static extern bool ShowWindow(IntPtr h,int n);'; $ps = Get-Process | Where-Object { $_.MainWindowTitle -like '*Calculator*' -and $_.MainWindowHandle -ne 0 }; foreach ($p in $ps) { [W.U]::ShowWindow($p.MainWindowHandle,9) | Out-Null; if ([W.U]::SetForegroundWindow($p.MainWindowHandle)) { break } }", undefined, { shell: 'powershell.exe' })
       } catch { /* تجاهل — التركيز قد يكون حاصلًا أصلًا */ }
@@ -1202,21 +1442,29 @@ ${context}${desktopObservation}`
   const googleSearchFlow = async (term) => {
     const lines = []
     lines.push(await visualOpenAppFlow(VISUAL_APPS.find((a) => a.search === 'Chrome')))
-    await waitMs(2600)
+    await waitMs(1800)
     const url = /^https?:\/\//i.test(term) ? term : `https://www.google.com/search?q=${encodeURIComponent(term)}`
-    await pcDo({ op: 'app.launch', name: url })
-    lines.push(`بُحث في جوجل عن: ${term}`)
-    await waitMs(3600)
+    /* تنقّل بشري حقيقي: تركيز كروم ← شريط العنوان ← كتابة ← Enter (لا تشغيل نظامي للرابط) */
+    const navOk = await navigateChromeByMouse(url, /بحث|google/i)
+    lines.push(navOk ? `بُحث في جوجل عن: ${term} — كُتب الرابط في شريط العنوان وتحقّق العنوان` : `بُحث في جوجل عن: ${term} — كُتب الرابط في شريط العنوان لكن العنوان لم يتغير كما هو متوقع (راجع اللقطة)`)
+    await waitMs(1800)
+    let titleNow = ''
+    try {
+      const wl = await pcDo({ op: 'window.list' })
+      titleNow = (wl.windows || []).find((w) => /chrome/i.test(w.app || '') || /chrome/i.test(w.title || ''))?.title || ''
+    } catch { /* تجاهل */ }
     try { const r = await pcDo({ op: 'shot.capture' }); if (r?.dataUrl) { setShot(r.dataUrl); lines.push('📸 نتائج البحث') } } catch { /* تجاهل */ }
+    lines.push(titleNow ? `عنوان نافذة كروم الآن: ${titleNow}` : '⚠️ لم أتحقق من عنوان نافذة كروم بعد البحث — راجع اللقطة')
     return lines.join('\n')
   }
 
   const openUrlFlow = async (url) => {
     const lines = []
     lines.push(await visualOpenAppFlow(VISUAL_APPS.find((a) => a.search === 'Chrome')))
-    await waitMs(2600)
-    await pcDo({ op: 'app.launch', name: url })
-    lines.push(`فُتح الرابط: ${url}`)
+    await waitMs(1800)
+    /* فتح الرابط كإنسان: شريط العنوان في كروم المكبّرة والمركّزة، لا تشغيل نظامي */
+    await navigateChromeByMouse(url)
+    lines.push(`فُتح الرابط بكتابتِه في شريط العنوان: ${url}`)
     await waitMs(3200)
     try { const r = await pcDo({ op: 'shot.capture' }); if (r?.dataUrl) { setShot(r.dataUrl); lines.push('📸 بعد الفتح') } } catch { /* تجاهل */ }
     return lines.join('\n')
@@ -1304,6 +1552,8 @@ ${context}${desktopObservation}`
     const lines = []
     lines.push(await visualOpenAppFlow(VISUAL_APPS.find((x) => x.search === 'Calculator')))
     await waitMs(2200)
+    try { await pcDo({ op: 'window.focus', title: 'Calculator' }) } catch { /* تجاهل */ }
+    await waitMs(500)
     try {
       await pcExec("Add-Type -Namespace W -Name U -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport(\"user32.dll\")] public static extern bool ShowWindow(IntPtr h,int n);'; $ps = Get-Process | Where-Object { $_.MainWindowTitle -like '*Calculator*' -and $_.MainWindowHandle -ne 0 }; foreach ($p in $ps) { [W.U]::ShowWindow($p.MainWindowHandle,9) | Out-Null; if ([W.U]::SetForegroundWindow($p.MainWindowHandle)) { break } }", undefined, { shell: 'powershell.exe' })
     } catch { /* التركيز قد يكون حاصلًا */ }
@@ -1327,7 +1577,7 @@ ${context}${desktopObservation}`
       await waitMs(2000)
       lines.push(await visualOpenAppFlow(VISUAL_APPS.find((a) => a.search === 'Notepad')))
       await waitMs(900)
-      try { await pcDo({ op: 'key.press', keys: 'ctrl+n' }); await waitMs(600) } catch { /* تجاهل */ }
+      await newNotepadTab()
       await pcDo({ op: 'key.type', text: `صباح الخير — ${new Date().toLocaleString('ar-EG-u-nu-latn')}\nأهداف اليوم:\n1) \n2) \n3) \n` })
       lines.push('كُتبت صفحة أهداف اليوم في المفكرة')
       await snap('بداية اليوم')
@@ -1351,7 +1601,7 @@ ${context}${desktopObservation}`
       await waitMs(2000)
       lines.push(await visualOpenAppFlow(VISUAL_APPS.find((a) => a.search === 'Notepad')))
       await waitMs(900)
-      try { await pcDo({ op: 'key.press', keys: 'ctrl+n' }); await waitMs(600) } catch { /* تجاهل */ }
+      await newNotepadTab()
       await pcDo({ op: 'key.type', text: 'أجندة الاجتماع:\n1) \n2) \n3) قرارات:\n' })
       lines.push('فُتح المتصفح والمفكرة بأجندة اجتماع جاهزة')
       await snap('تجهيز الاجتماع')
@@ -1364,43 +1614,473 @@ ${context}${desktopObservation}`
   }
 
   /* لعب لعبة: بحث جوجل أولًا (إن طُلب) ثم لعبة ثعبان جوجل وتحريكها بالأسهم */
-  const playGameFlow = async (term) => {
+  const playGameFlow = async (term, targetApples = 20) => {
     const lines = []
     if (term) {
       lines.push(await googleSearchFlow(term))
     } else {
       lines.push(await visualOpenAppFlow(VISUAL_APPS.find((a) => a.search === 'Chrome')))
     }
-    await waitMs(2200)
-    await pcDo({ op: 'app.launch', name: 'https://www.google.com/fbx?fbx=snake_arcade' })
-    lines.push('فُتحت لعبة الثعبان (Google Snake)')
-    await waitMs(6500)
+    await waitMs(1500)
+    /* فتح اللعبة كإنسان: تركيز كروم ← شريط العنوان ← كتابة الرابط ← Enter */
+    const navOk = await navigateChromeByMouse('https://www.google.com/fbx?fbx=snake_arcade', /snake/i, 11000)
+    lines.push(navOk ? 'فُتحت لعبة الثعبان (Google Snake) بكتابة رابطها في شريط العنوان وتحقّق العنوان' : 'كُتب رابط اللعبة في شريط العنوان لكن العنوان لم يصبح Snake كما هو متوقع (راجع اللقطة)')
+    await waitMs(2500)
+    let chromeTitle0 = ''
     try {
       const wl0 = await pcDo({ op: 'window.list' })
-      const cw = (wl0.windows || []).find((w) => /chrome/i.test(w.app || ''))
-      if (cw?.title) await pcDo({ op: 'window.focus', title: cw.title })
+      chromeTitle0 = (wl0.windows || []).find((w) => /snake/i.test(w.title || ''))?.title || ''
     } catch { /* تجاهل */ }
-    await waitMs(700)
+    await ensureChromeForeground()
     try { const r = await pcDo({ op: 'shot.capture' }); if (r?.dataUrl) { setShot(r.dataUrl); lines.push('📸 شاشة لعبة الثعبان') } } catch { /* تجاهل */ }
-    await glideClick(1015, 688)
-    await waitMs(900)
-    const moves = []
-    for (const k of ['down', 'left', 'up', 'right', 'down', 'left']) {
-      await pcDo({ op: 'key.press', keys: k })
-      moves.push(k)
-      await waitMs(650)
+    /* زر «بدء اللعب» يُحدَّد من بكسلات اللقطة نفسها (أزرار جوجل الزرقاء #1a73e8):
+       محتوى كروم لا يظهر في شجرة UIA، والإحداثيات الثابتة تخطئ باختلاف موضع النافذة */
+    const analyzePlayButton = async (dataUrl) => {
+      try {
+        const img = await new Promise((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = reject; i.src = dataUrl })
+        const w = img.naturalWidth, h = img.naturalHeight
+        if (!w || !h) return { clusters: 0, point: null }
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = h
+        const cx = cv.getContext('2d', { willReadFrequently: true })
+        cx.drawImage(img, 0, 0)
+        const px = cx.getImageData(0, 0, w, h).data
+        /* لون أزرار جوجل الفعلي rgb(17,85,204) — وبطاقة النتيجة السماوية rgb(77,193,249) مستبعدة بشرط r<60 */
+        const isBtnBlue = (i) => { const r = px[i], g = px[i + 1], b = px[i + 2]; return r < 60 && g > 60 && g < 150 && b > 180 }
+        const step = 3
+        const rows = []
+        const yStart = Math.floor(h * 0.1), yEnd = Math.floor(h * 0.88)
+        for (let y = yStart; y < yEnd; y += step) {
+          let minX = Infinity, maxX = -Infinity
+          for (let x = 0; x < w; x += step) {
+            if (isBtnBlue((y * w + x) * 4)) { if (x < minX) minX = x; if (x > maxX) maxX = x }
+          }
+          if (maxX - minX >= 90) rows.push({ y, minX, maxX })
+        }
+        if (!rows.length) return { clusters: 0, point: null }
+        const clusters = []
+        let cur = [rows[0]]
+        for (let k = 1; k < rows.length; k++) {
+          if (rows[k].y - cur[cur.length - 1].y <= step * 2) cur.push(rows[k])
+          else { clusters.push(cur); cur = [rows[k]] }
+        }
+        clusters.push(cur)
+        const valid = clusters.filter((c) => (c[c.length - 1].y - c[0].y) >= 16)
+        if (!valid.length) return { clusters: 0, point: null }
+        const top = valid[0]
+        const avg = (f) => top.reduce((s, r) => s + f(r), 0) / top.length
+        return { clusters: valid.length, point: { x: Math.round((avg((r) => r.minX) + avg((r) => r.maxX)) / 2), y: Math.round((top[0].y + top[top.length - 1].y) / 2) } }
+      } catch { return { clusters: 0, point: null } }
     }
-    lines.push(`حُرّكت الثعبان بالأسهم: ${moves.join(' ← ')}`)
-    await waitMs(700)
-    try { const r = await pcDo({ op: 'shot.capture' }); if (r?.dataUrl) { setShot(r.dataUrl); lines.push('📸 الثعبان بعد الحركة') } } catch { /* تجاهل */ }
-    let snakeOk = false
+    let det = null
     try {
-      const wlEnd = await pcDo({ op: 'window.list' })
-      const chromeTitle = (wlEnd.windows || []).find((w) => /chrome/i.test(w.app || ''))?.title
-      lines.push(`نافذة المتصفح الآن: ${chromeTitle || 'غير معروفة'}`)
-      snakeOk = /snake/i.test(String(chromeTitle || ''))
+      const s1 = await pcDo({ op: 'shot.capture' })
+      if (s1?.dataUrl) { setShot(s1.dataUrl); det = await analyzePlayButton(s1.dataUrl) }
     } catch { /* تجاهل */ }
-    lines.push(snakeOk ? '✅ لُعبت لعبة الثعبان — تحقق من اللقطة أعلاه' : '⚠️ لم أتحقق من تحميل لعبة الثعبان (راجع اللقطة — قد تكون صفحة خطأ خصوصية)')
+    if (!det?.point) {
+      /* قد تكون نافذة أخرى (تطبيق المنصة مثلًا) في المقدمة فلا تظهر الأزرار: أعد التركيز والتكبير والتقاط */
+      try {
+        await pcDo({ op: 'window.focus', title: chromeTitle0 || 'Snake' })
+        await waitMs(500)
+        await pcDo({ op: 'window.state', title: chromeTitle0 || 'Snake', action: 'maximize' })
+        await waitMs(1100)
+        await ensureChromeForeground()
+        const s1b = await pcDo({ op: 'shot.capture' })
+        if (s1b?.dataUrl) { setShot(s1b.dataUrl); det = await analyzePlayButton(s1b.dataUrl) }
+      } catch { /* تجاهل */ }
+    }
+    let started = false
+    const fgHeadText = async () => {
+      try {
+        const fg = await pcDo({ op: 'screen.text' })
+        return String(fg?.text || '').split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 2).join(' ')
+      } catch { return '' }
+    }
+    for (let attempt = 0; attempt < 6 && !started; attempt++) {
+      /* المقدمة واللقطة طازجة مباشرة قبل النقر: أي تبديل نافذة بين التحليل والنقر يبطل الإحداثية */
+      await ensureChromeForeground()
+      const sFresh = await pcDo({ op: 'shot.capture' }).catch(() => null)
+      if (sFresh?.dataUrl) { setShot(sFresh.dataUrl); det = await analyzePlayButton(sFresh.dataUrl) }
+      if (det && det.clusters === 0 && !det.point && (await chromeHeadIsFront())) {
+        /* لا أزرار زرقاء: تعمل اللعبة بالفعل فقط إن وُجدت رقعة الشطرنج الخضراء في اللقطة */
+        let hasBoard = false
+        try {
+          const imgB = await new Promise((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = reject; i.src = sFresh.dataUrl })
+          const bw = imgB.naturalWidth
+          const bh = imgB.naturalHeight
+          const cvB = document.createElement('canvas')
+          cvB.width = bw
+          cvB.height = bh
+          const cxB = cvB.getContext('2d', { willReadFrequently: true })
+          cxB.drawImage(imgB, 0, 0)
+          const pxB = cxB.getImageData(0, 0, bw, bh).data
+          let greens = 0
+          for (let yy = Math.floor(bh * 0.2); yy < Math.floor(bh * 0.9); yy += 6) {
+            for (let xx = Math.floor(bw * 0.2); xx < Math.floor(bw * 0.8); xx += 6) {
+              const ii = (yy * bw + xx) * 4
+              const r = pxB[ii], g = pxB[ii + 1], b = pxB[ii + 2]
+              if ((Math.abs(r - 170) <= 16 && Math.abs(g - 215) <= 16 && Math.abs(b - 81) <= 16) || (Math.abs(r - 162) <= 16 && Math.abs(g - 209) <= 16 && Math.abs(b - 73) <= 16)) greens++
+            }
+          }
+          hasBoard = greens > 800
+        } catch { /* تجاهل */ }
+        if (hasBoard) { started = true; break }
+      }
+      if (det?.point) {
+        /* تحقق قبل الانزلاق وبعده: أي تبديل نافذة في النافذة الزمنية بينهما يبطل النقرة */
+        if (!(await chromeHeadIsFront())) { lines.push('تحقق قبل النقر: كروم ليست أمامية — أعيد المحاولة'); continue }
+        await glideOnly(det.point.x, det.point.y, 300)
+        if (!(await chromeHeadIsFront())) { lines.push('تحقق بعد الانزلاق: كروم ليست أمامية — أعيد المحاولة'); continue }
+        await pcDo({ op: 'mouse.click', x: det.point.x, y: det.point.y, button: 'left', count: 1 })
+        lines.push(attempt === 0 ? `حُدّد زر «بدء اللعب» الأزرق من اللقطة عند (${det.point.x}, ${det.point.y}) ونُقر بالانزلاق` : 'أُعيد النقر على زر البدء في موضعه المحسوب من اللقطة')
+      } else {
+        await glideClick(1015, 688)
+        lines.push('لم يُعثر على زر أزرق في اللقطة — ضُغط الموضع المعتاد احتياطيًا')
+      }
+      await waitMs(1500)
+      try {
+        const s2 = await pcDo({ op: 'shot.capture' })
+        if (s2?.dataUrl) {
+          det = await analyzePlayButton(s2.dataUrl)
+          if (det.clusters > 0) {
+            /* قد تكون القائمة في منتصف تلاشٍ بعد بدء اللعبة: أعد اللقطة بعد مهلة قبل الحكم */
+            await waitMs(1600)
+            const s2b = await pcDo({ op: 'shot.capture' })
+            if (s2b?.dataUrl) det = await analyzePlayButton(s2b.dataUrl)
+          }
+          if (det.clusters === 0) {
+            /* اختفاء الأزرار + كروم أمامية موثّقة = اللعبة تعمل (لا نشترط كلمة Snake في نص المقدمة) */
+            if (await chromeHeadIsFront()) {
+              started = true
+            } else {
+              await waitMs(800)
+              if (await chromeHeadIsFront()) started = true
+              else lines.push('تحقق إضافي: نافذة اللعبة ليست أمامية في اللقطة — أعيد التركيز والمحاولة')
+            }
+          }
+        }
+      } catch { /* تجاهل */ }
+    }
+    if (!started) {
+      lines.push('⚠️ أزرار قائمة البدء الزرقاء ما زالت ظاهرة في اللقطة — لم تبدأ اللعبة فعليًا (راجع اللقطة)')
+      return lines.join('\n')
+    }
+    /* ===== لعب ذكي كامل: تحليل اللوحة من اللقطة ← مسار BFS آمن ← تنفيذ بدفعات مضبوطة على نبضة اللعبة ← عدّ التفاح ===== */
+    const TICK_MS = 135
+    const GW = 17
+    const GH = 15
+    const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }
+    const REV = { up: 'down', down: 'up', left: 'right', right: 'left' }
+    const analyzeBoard = async (dataUrl, headHint = null) => {
+      try {
+        const img = await new Promise((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = reject; i.src = dataUrl })
+        const nw = img.naturalWidth
+        const nh = img.naturalHeight
+        if (!nw || !nh) return null
+        /* تصغير للنصف: فكّ وتحليل أسرع بكثير = فترة عمياء أقصر أثناء اللعب */
+        const w = Math.ceil(nw / 2)
+        const h = Math.ceil(nh / 2)
+        const cv = document.createElement('canvas')
+        cv.width = w
+        cv.height = h
+        const cx = cv.getContext('2d', { willReadFrequently: true })
+        cx.drawImage(img, 0, 0, w, h)
+        const px = cx.getImageData(0, 0, w, h).data
+        const nearC = (x, y, tr, tg, tb, tol) => { const i = (y * w + x) * 4; return Math.abs(px[i] - tr) <= tol && Math.abs(px[i + 1] - tg) <= tol && Math.abs(px[i + 2] - tb) <= tol }
+        let mnX = Infinity, mxX = -1, mnY = Infinity, mxY = -1
+        for (let y = Math.floor(h * 0.08); y < Math.floor(h * 0.95); y += 4) {
+          for (let x = Math.floor(w * 0.15); x < Math.floor(w * 0.85); x += 4) {
+            if (nearC(x, y, 170, 215, 81, 16) || nearC(x, y, 162, 209, 73, 16)) {
+              if (x < mnX) mnX = x
+              if (x > mxX) mxX = x
+              if (y < mnY) mnY = y
+              if (y > mxY) mxY = y
+            }
+          }
+        }
+        if (mxX - mnX < 300 || mxY - mnY < 250) return null
+        const cw = (mxX - mnX) / GW
+        const ch = (mxY - mnY) / GH
+        const cells = new Uint8Array(GW * GH)
+        const whiteVotes = new Int16Array(GW * GH)
+        let apple = null
+        const sample = (x, y) => { const i = (Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))) * 4; return [px[i], px[i + 1], px[i + 2]] }
+        for (let gy = 0; gy < GH; gy++) {
+          for (let gx = 0; gx < GW; gx++) {
+            const cxp = mnX + (gx + 0.5) * cw
+            const cyp = mnY + (gy + 0.5) * ch
+            let sn = 0, ap = 0, wh = 0
+            for (const [ox, oy] of [[-0.28, -0.28], [0, -0.28], [0.28, -0.28], [-0.28, 0], [0, 0], [0.28, 0], [-0.28, 0.28], [0, 0.28], [0.28, 0.28]]) {
+              const [r, g, b] = sample(Math.round(cxp + ox * cw), Math.round(cyp + oy * ch))
+              if (b > 150 && b > r + 40 && r > 40 && r < 150 && g > 40 && g < 175) sn++
+              else if (r > 180 && g < 115 && b < 115) ap++
+              if (r > 205 && g > 205 && b > 205) wh++
+            }
+            const idx = gy * GW + gx
+            whiteVotes[idx] = wh
+            if (sn >= 3) cells[idx] = 1
+            else if (ap >= 3) { cells[idx] = 2; apple = { x: gx, y: gy } }
+          }
+        }
+        const isSnake = (x, y) => x >= 0 && y >= 0 && x < GW && y < GH && cells[y * GW + x] === 1
+        const snakeCells = []
+        for (let i = 0; i < cells.length; i++) if (cells[i] === 1) snakeCells.push({ x: i % GW, y: Math.floor(i / GW) })
+        if (snakeCells.length < 2) return { cells, head: null, apple, len: snakeCells.length, body: [] }
+        const endpoints = snakeCells.filter((c) => Object.values(DIRS).filter(([dx, dy]) => isSnake(c.x + dx, c.y + dy)).length === 1)
+        let head = endpoints[0] || snakeCells[0]
+        if (endpoints.length >= 2) {
+          if (headHint) {
+            head = endpoints.reduce((best, c) => (Math.abs(c.x - headHint.x) + Math.abs(c.y - headHint.y) < Math.abs(best.x - headHint.x) + Math.abs(best.y - headHint.y) ? c : best), endpoints[0])
+          } else {
+            /* بداية الجولة: الثعبان يواجه اليمين دائمًا — الرأس أقصى خلية يمينية */
+            head = endpoints.reduce((best, c) => (c.x > best.x ? c : best), endpoints[0])
+          }
+        }
+        const body = []
+        const seen = new Set()
+        let cur = head
+        let prevKey = ''
+        while (cur && !seen.has(cur.x + ',' + cur.y)) {
+          body.push(cur)
+          seen.add(cur.x + ',' + cur.y)
+          const next = Object.values(DIRS).map(([dx, dy]) => ({ x: cur.x + dx, y: cur.y + dy }))
+            .filter((n) => isSnake(n.x, n.y) && (n.x + ',' + n.y) !== prevKey && !seen.has(n.x + ',' + n.y))[0]
+          prevKey = cur.x + ',' + cur.y
+          cur = next || null
+        }
+        let dir = 'right'
+        if (body.length >= 2) {
+          const dx = body[0].x - body[1].x
+          const dy = body[0].y - body[1].y
+          dir = Object.keys(DIRS).find((k) => DIRS[k][0] === dx && DIRS[k][1] === dy) || 'right'
+        }
+        return { cells, head: body[0] || head, dir, apple, len: snakeCells.length, body }
+      } catch { return null }
+    }
+    const bfsTo = (bodySet, head, target) => {
+      if (!target || !head) return null
+      const key = (x, y) => y * GW + x
+      const tail = bodySet.tail
+      const q = [[head.x, head.y]]
+      const from = new Map()
+      const dirFrom = new Map()
+      from.set(key(head.x, head.y), null)
+      while (q.length) {
+        const [x, y] = q.shift()
+        if (x === target.x && y === target.y) {
+          const dirs = []
+          let ck = key(x, y)
+          while (from.get(ck) !== null && from.get(ck) !== undefined) { dirs.unshift(dirFrom.get(ck)); ck = from.get(ck) }
+          return dirs
+        }
+        for (const [name, [dx, dy]] of Object.entries(DIRS)) {
+          const nx = x + dx
+          const ny = y + dy
+          if (nx < 0 || ny < 0 || nx >= GW || ny >= GH) continue
+          const nk = key(nx, ny)
+          if (from.has(nk)) continue
+          if (bodySet.set.has(nk) && nk !== tail) continue
+          from.set(nk, key(x, y))
+          dirFrom.set(nk, name)
+          q.push([nx, ny])
+        }
+      }
+      return null
+    }
+    const simulate = (body, apple, dirs) => {
+      const b = body.map((c) => ({ ...c }))
+      let dir = null
+      for (const d of dirs) {
+        const [dx, dy] = DIRS[d]
+        const nh = { x: b[0].x + dx, y: b[0].y + dy }
+        if (nh.x < 0 || nh.y < 0 || nh.x >= GW || nh.y >= GH) return null
+        const ate = apple && nh.x === apple.x && nh.y === apple.y
+        const collision = b.some((c, i) => c.x === nh.x && c.y === nh.y && (ate || i < b.length - 1))
+        if (collision) return null
+        b.unshift(nh)
+        if (!ate) b.pop()
+        dir = d
+      }
+      return { body: b, head: b[0], dir }
+    }
+    const floodFree = (body) => {
+      const set = new Set(body.map((c) => c.y * GW + c.x))
+      const seen = new Set([body[0].y * GW + body[0].x])
+      const q = [body[0]]
+      let count = 0
+      while (q.length) {
+        const c = q.pop()
+        for (const [dx, dy] of Object.values(DIRS)) {
+          const nx = c.x + dx
+          const ny = c.y + dy
+          if (nx < 0 || ny < 0 || nx >= GW || ny >= GH) continue
+          const k = ny * GW + nx
+          if (seen.has(k) || set.has(k)) continue
+          seen.add(k)
+          count++
+          q.push({ x: nx, y: ny })
+        }
+      }
+      return count
+    }
+    const runwayCells = (body, dir) => {
+      if (!dir || !body.length) return 0
+      const [dx, dy] = DIRS[dir]
+      const set = new Set(body.map((c) => c.y * GW + c.x))
+      let { x, y } = body[0]
+      let n = 0
+      for (let k = 0; k < 12; k++) {
+        x += dx
+        y += dy
+        if (x < 0 || y < 0 || x >= GW || y >= GH || set.has(y * GW + x)) break
+        n++
+      }
+      return n
+    }
+    const greedySurvivalStep = (body, dirNow, apple) => {
+      let bestName = null
+      let bestSim = null
+      let bestScore = -Infinity
+      for (const name of Object.keys(DIRS)) {
+        if (name === REV[dirNow]) continue
+        const sim = simulate(body, apple, [name])
+        if (!sim) continue
+        let score = floodFree(sim.body) * 10 + runwayCells(sim.body, sim.dir) * 300
+        if (sim.head.x === 0 || sim.head.y === 0 || sim.head.x === GW - 1 || sim.head.y === GH - 1) score -= 5000
+        if (score > bestScore) { bestScore = score; bestName = name; bestSim = sim }
+      }
+      return bestName ? { dir: bestName, sim: bestSim } : null
+    }
+    /* خطة_segment كاملة: مسار تفاحة آمن + إطالة بقاء حتى ممر مباشرة آمن ≥8 خلايا
+       (يغطي زمن اللقطة والتحليل وإطلاق الدفعة التالية ~0.7 ثانية ≈ 5 خلايا) */
+    const planSegment = (board) => {
+      const dirs = []
+      let sim = { body: board.body, dir: board.dir }
+      const bodySet = {
+        set: new Set(board.body.map((c) => c.y * GW + c.x)),
+        tail: board.body.length ? board.body[board.body.length - 1].y * GW + board.body[board.body.length - 1].x : -1,
+      }
+      /* هامش أمان: الحلقة الحدّية محظورة في المسار (عدا خلية التفاحة) لامتصاص انحراف نبضة واحدة عند المناورات */
+      const pathSet = new Set(bodySet.set)
+      if (board.apple) {
+        const ak = board.apple.y * GW + board.apple.x
+        for (let x = 0; x < GW; x++) { if (x !== board.apple.x) { pathSet.add(x); pathSet.add((GH - 1) * GW + x) } }
+        for (let y = 0; y < GH; y++) { if (y !== board.apple.y) { pathSet.add(y * GW); pathSet.add(y * GW + GW - 1) } }
+        pathSet.delete(ak)
+      }
+      const path = board.apple ? bfsTo({ set: pathSet, tail: bodySet.tail }, board.head, board.apple) : null
+      if (path && path.length) {
+        const simFull = simulate(board.body, board.apple, path)
+        if (simFull && floodFree(simFull.body) >= Math.max(36, board.len + 12)) {
+          dirs.push(...path)
+          sim = simFull
+        }
+      }
+      let guard = 0
+      while ((dirs.length < 10 || runwayCells(sim.body, sim.dir) < 8) && dirs.length < 20 && guard++ < 60) {
+        const step = greedySurvivalStep(sim.body, sim.dir, board.apple)
+        if (!step) break
+        dirs.push(step.dir)
+        sim = step.sim
+      }
+      return dirs.length ? dirs : null
+    }
+    const burstDirs = async (dirs) => {
+      if (!dirs.length) return
+      const VK = { up: 38, down: 40, left: 37, right: 39 }
+      const seq = dirs.map((d) => VK[d]).join(',')
+      /* تعويض زمن حلقة PowerShell (~16ms/مفتاح مقاس عمليًا) ليطابق تباعد النبضة 135ms بدقة */
+      const rest = Math.max(60, TICK_MS - 41)
+      const ps = "Add-Type -Namespace A -Name K -MemberDefinition '[DllImport(\"user32.dll\")] public static extern void keybd_event(byte b, byte s, uint f, UIntPtr e);'; foreach ($v in @(" + seq + ")) { [A.K]::keybd_event($v, 0, 0, [System.UIntPtr]::Zero); Start-Sleep -Milliseconds 25; [A.K]::keybd_event($v, 0, 2, [System.UIntPtr]::Zero); Start-Sleep -Milliseconds " + rest + " }"
+      await pcExec(ps, undefined, { shell: 'powershell.exe' })
+    }
+    const smartPlay = async () => {
+      let eatenRun = 0
+      let best = 0
+      let restarts = 0
+      let prevLen = -1
+      let lastHead = null
+      let runIter = 0
+      let noBoardStreak = 0
+      let recoveries = 0
+      let reason = 'انتهت مهلة اللعب'
+      const deadline = Date.now() + 12 * 60 * 1000
+      for (let iter = 0; iter < 600 && Date.now() < deadline; iter++) {
+        if (abortRef.current) { reason = 'أوقف المستخدم اللعب'; break }
+        const shot = await pcDo({ op: 'shot.capture' }).catch(() => null)
+        if (!shot?.dataUrl) { await waitMs(600); continue }
+        /* لا setShot هنا: إعادة عرض صورة ضخمة كل تكرار تُبطئ الحلقة وتطيل الفترة العمياء */
+        let board = await analyzeBoard(shot.dataUrl, lastHead)
+        if (!board) {
+          await ensureChromeForeground()
+          const shot2 = await pcDo({ op: 'shot.capture' }).catch(() => null)
+          if (shot2?.dataUrl) board = await analyzeBoard(shot2.dataUrl, lastHead)
+        }
+        if (!board || !board.head || board.len > 34) {
+          /* شريط رسم القائمة (طول وهمي >34) أثناء تلاشيها: انتظر اكتمال الانتقال دون استهلاك محاولات */
+          if (board && board.len > 34) { await waitMs(1200); continue }
+          noBoardStreak++
+          /* لا رأس ثعبان صالح: إما ماتت (لوحة انتهاء بأزرار زرقاء) أو لقطة قائمة (جسم وهمي طويل) أو نافذة أخرى */
+          const detMenu = await analyzePlayButton(shot.dataUrl).catch(() => null)
+          if (detMenu?.clusters > 0 && detMenu?.point) {
+            if (!(await chromeHeadIsFront())) { await ensureChromeForeground(); continue }
+            if (restarts >= 8) { reason = 'ماتت الثعبان مرات متكررة قبل الهدف'; break }
+            lines.push(`💀 انتهت الجولة عند ${eatenRun} تفاحة — إعادة البدء (${restarts + 1}/8)`)
+            if (eatenRun > best) best = eatenRun
+            restarts++
+            eatenRun = 0
+            prevLen = -1
+            lastHead = null
+            runIter = 0
+            await glideOnly(detMenu.point.x, detMenu.point.y, 300)
+            if (!(await chromeHeadIsFront())) { await ensureChromeForeground(); continue }
+            await pcDo({ op: 'mouse.click', x: detMenu.point.x, y: detMenu.point.y, button: 'left', count: 1 })
+            await waitMs(1600)
+            continue
+          }
+          if (noBoardStreak >= 3 && recoveries < 4) {
+            /* لقطات بلا لوحة مرارًا (صفحة أخرى مثلًا): أعد تحميل اللعبة بدل الدوران حتى المهلة */
+            recoveries++
+            noBoardStreak = 0
+            lines.push(`🔄 لا لوحة لعب في اللقطات — إعادة تحميل صفحة اللعبة (${recoveries}/4)`)
+            await navigateChromeByMouse('https://www.google.com/fbx?fbx=snake_arcade', /snake/i, 11000)
+            await waitMs(2000)
+            lastHead = null
+            prevLen = -1
+            continue
+          }
+          await waitMs(800)
+          continue
+        }
+        noBoardStreak = 0
+        lastHead = board.head
+        if (prevLen > 0 && board.len > prevLen) {
+          eatenRun += board.len - prevLen
+          if (eatenRun > best) best = eatenRun
+          lines.push(`🍎 التفاحة رقم ${eatenRun} في هذه الجولة (طول الثعبان ${board.len})`)
+          if (eatenRun >= targetApples) { reason = 'تحقق الهدف'; break }
+        }
+        prevLen = board.len
+        const bodySet = {
+          set: new Set(board.body.map((c) => c.y * GW + c.x)),
+          tail: board.body.length ? board.body[board.body.length - 1].y * GW + board.body[board.body.length - 1].x : -1,
+        }
+        const execDirs = planSegment(board)
+        if (!execDirs) { reason = 'لا حركة آمنة متاحة (محاصرة)'; break }
+        if (runIter < 3) lines.push(`🎯 جولة${restarts + 1} خطوة${runIter}: رأس (${board.head.x},${board.head.y}) ${board.dir} تفاحة ${board.apple ? `(${board.apple.x},${board.apple.y})` : '-'} طول ${board.len} جسم ${board.body.length} خطة ${execDirs.length} خطوة`)
+        runIter++
+        await burstDirs(execDirs)
+      }
+      if (eatenRun > best) best = eatenRun
+      return { eaten: eatenRun, best, restarts, reason }
+    }
+    try {
+      const res = await smartPlay()
+      try { const r = await pcDo({ op: 'shot.capture' }); if (r?.dataUrl) setShot(r.dataUrl) } catch { /* تجاهل */ }
+      lines.push(`🍎 نتيجة اللعب الذكي: أفضل جولة ${res.best} تفاحة من هدف ${targetApples} بعد ${res.restarts} إعادة بدء — ${res.reason}`)
+      lines.push(res.best >= targetApples ? `✅ تحقّق الهدف: أكلت الثعبان ${res.best} تفاحة` : `⚠️ لم يتحقق هدف ${targetApples} بعد (الأفضل ${res.best}) — راجع اللقطة أعلاه`)
+    } catch (e) {
+      lines.push(`⚠️ توقّف اللعب الذكي: ${e?.message || 'خطأ غير معروف'}`)
+    }
     return lines.join('\n')
   }
 
@@ -1764,8 +2444,9 @@ ${context}${desktopObservation}`
                 {planBusy && (
                   <div className="flex items-start justify-end gap-3">
                     <span className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-indigo-300/10 bg-indigo-400/10 text-indigo-200"><Icon name="Sparkles" size={15} /></span>
-                    <div className="flex items-center gap-2 rounded-2xl rounded-tl-md border border-white/[0.07] bg-white/[0.035] px-4 py-3 text-[12px] text-slate-400">
+                    <div className="flex flex-wrap items-center gap-2 rounded-2xl rounded-tl-md border border-white/[0.07] bg-white/[0.035] px-4 py-3 text-[12px] text-slate-400">
                       <Icon name="Loader2" size={15} className="animate-spin text-indigo-300" /> أفهم طلبك وأجهز خطة مناسبة…
+                      <button type="button" onClick={() => { abortRef.current = true; try { answerStepApproval(false) } catch { /* ignore */ } pcDo({ op: 'cursor.overlay', action: 'stop' }).catch(() => {}); pushToast('أُوقف كل شيء فورًا', 'warn') }} className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-rose-400/40 bg-rose-500/20 px-3 text-[11px] font-bold text-rose-100 transition hover:bg-rose-500/35"><Icon name="OctagonX" size={13} /> إيقاف فوري</button>
                     </div>
                   </div>
                 )}

@@ -939,6 +939,7 @@ function buildSlidesHtml(title, slides, theme = 'emerald') {
   <div class="num">${i + 1} / ${slides.length}</div>
   <h1>${esc(s.title)}</h1>
   <ul>${(s.bullets || []).map((b) => `<li>${esc(b)}</li>`).join('')}</ul>
+  ${s.notes ? `<div class="notes">ملاحظات المقدّم: ${esc(s.notes)}</div>` : ''}
 </section>`).join('')
   return `<!doctype html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -951,6 +952,7 @@ body { margin:0; font-family: Tahoma, Arial, sans-serif; background:#070a12; col
 .slide h1 { font-size:clamp(26px,5vw,52px); margin:0 0 22px; line-height:1.25; }
 .slide ul { font-size:clamp(16px,2.4vw,24px); line-height:1.9; margin:0; padding-right:22px; }
 .num { color:${accent}; font-size:13px; font-weight:bold; margin-bottom:14px; }
+.notes { margin-top:18px; font-size:clamp(13px,1.6vw,18px); color:#cbd5e1; border-right:4px solid ${accent}; padding:10px 14px; background:rgba(255,255,255,.04); border-radius:10px; line-height:1.8; }
 .controls { position:fixed; bottom:14px; left:14px; display:flex; gap:8px; z-index:5; }
 .controls button { background:${accent}; color:#fff; border:0; border-radius:10px; padding:8px 14px; font-weight:bold; cursor:pointer; font-family:inherit; }
 .hint { position:fixed; bottom:14px; right:14px; color:#94a3b8; font-size:12px; z-index:5; }
@@ -1671,6 +1673,10 @@ export default function Education() {
   const [slides, setSlides] = useState([])
   const [deckTitle, setDeckTitle] = useState('')
   const [slideIndex, setSlideIndex] = useState(0)
+  const [slideSize, setSlideSize] = useState('standard')
+  const [editingSlide, setEditingSlide] = useState(false)
+  const [presenting, setPresenting] = useState(false)
+  const [autoPlay, setAutoPlay] = useState(false)
   const [mindmap, setMindmap] = useState(null)
   const [mindOffsets, setMindOffsets] = useState({})
   const [mindCollapsed, setMindCollapsed] = useState([])
@@ -1688,6 +1694,24 @@ export default function Education() {
   const chartRef = useRef(null)
 
   useEffect(() => () => { try { window.speechSynthesis?.cancel() } catch { /* ignore */ } }, [])
+
+  /* وضع العرض ملء الشاشة: تنقّل بالأسهم + تشغيل تلقائي اختياري */
+  useEffect(() => {
+    if (!presenting) return
+    const onKey = (e) => {
+      if (e.key === 'Escape') setPresenting(false)
+      else if (e.key === 'ArrowLeft') setSlideIndex((i) => Math.min(slides.length - 1, i + 1))
+      else if (e.key === 'ArrowRight') setSlideIndex((i) => Math.max(0, i - 1))
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [presenting, slides.length])
+
+  useEffect(() => {
+    if (!presenting || !autoPlay || slides.length < 2) return undefined
+    const t = setInterval(() => setSlideIndex((i) => (i + 1) % slides.length), 6000)
+    return () => clearInterval(t)
+  }, [presenting, autoPlay, slides.length])
 
   const stopSpeech = () => {
     try { window.speechSynthesis?.cancel() } catch { /* ignore */ }
@@ -1792,15 +1816,22 @@ export default function Education() {
     const topicText = topic.trim()
     const source = sourceText.trim()
     if (!topicText && !source) { pushToast('اكتب موضوع الشرائح أو الصق مصدرها أولاً', 'warn'); return }
+    const sizeRule = slideSize === 'short' ? '5 إلى 7 شرائح' : slideSize === 'deep' ? '13 إلى 18 شريحة مع فواصل قسمية منظمة' : '8 إلى 12 شريحة'
     const text = await callAI(
-      'أنت مصمم عروض تقديمية تعليمية. أعد JSON فقط بلا أي نص خارجي:\n{"title":"عنوان العرض","slides":[{"title":"عنوان الشريحة","bullets":["نقطة قصيرة","نقطة قصيرة"]}]}\nقواعد: 6 إلى 10 شرائح، أول شريحة عنوان وهدف العرض، كل شريحة 3-5 نقاط قصيرة واضحة، الأخيرة خلاصة وأسئلة نقاش.',
+      'أنت مصمم عروض تقديمية تعليمية محترف. أعد JSON فقط بلا أي نص خارجي:\n{"title":"عنوان العرض","slides":[{"type":"title|section|content|summary|qa","title":"عنوان الشريحة","bullets":["نقطة قصيرة تبدأ بكلمة مفتاحية","نقطة"],"notes":"ملاحظة مقدّم من جملة إلى جملتين تشرح كيف يقدّم هذه الشريحة"}]}\nقواعد: ' + sizeRule + '، أول شريحة type=title وفيها هدف العرض كنقطة أولى، شرائح type=section عناوين أقسام بنقاط قليلة جدًا، كل شريحة content فيها 3-5 نقاط قصيرة واضحة مع أمثلة وأرقام حيث يناسب، notes لكل شريحة، الأخيرة type=summary أو qa بخلاصة وأسئلة نقاش.',
       `الموضوع: ${topicText || '(من النص المرفق)'}\n\n${source ? `المصدر — ابنِ الشرائح منه:\n${source.slice(0, 12000)}` : ''}`,
     )
     const data = parseJsonObject(text)
+    const TYPES = ['title', 'section', 'content', 'summary', 'qa']
     const list = (Array.isArray(data?.slides) ? data.slides : [])
-      .map((s) => ({ title: String(s?.title || '').trim(), bullets: (Array.isArray(s?.bullets) ? s.bullets : []).map((b) => String(b).trim()).filter(Boolean).slice(0, 6) }))
+      .map((s) => ({
+        type: TYPES.includes(s?.type) ? s.type : 'content',
+        title: String(s?.title || '').trim(),
+        bullets: (Array.isArray(s?.bullets) ? s.bullets : []).map((b) => String(b).trim()).filter(Boolean).slice(0, 6),
+        notes: String(s?.notes || '').trim().slice(0, 400),
+      }))
       .filter((s) => s.title)
-      .slice(0, 12)
+      .slice(0, 20)
     if (!list.length) throw new Error(`لم تُنتج شرائح صالحة. ردّ النموذج بدأ بـ: ${String(text || '').slice(0, 180) || 'فارغ'}`)
     setSlides(list)
     setDeckTitle(String(data?.title || topicText || 'عرض تقديمي').slice(0, 90))
@@ -2696,6 +2727,14 @@ export default function Education() {
                     <option value="mono">رمادي أحادي</option>
                   </select>
                 </div>
+                <div>
+                  <label htmlFor="edu-slide-size" className={labelCls}>حجم العرض</label>
+                  <select id="edu-slide-size" value={slideSize} onChange={(e) => setSlideSize(e.target.value)} className={fieldCls}>
+                    <option value="short">قصير (5-7 شرائح)</option>
+                    <option value="standard">قياسي (8-12 شريحة)</option>
+                    <option value="deep">عميق (13-18 شريحة بأقسام)</option>
+                  </select>
+                </div>
                 <button type="button" onClick={generateSlides} disabled={busy} className={`${primaryBtn} w-full justify-center`}><Icon name="Presentation" size={14} /> {busy ? 'جارٍ الإنشاء…' : 'أنشئ مجموعة الشرائح'}</button>
                 <p className="text-[10px] leading-relaxed text-slate-500">يُبنى عرض كامل (عنوان، أقسام، خلاصة) يُعاين هنا ويُنزَّل كملف شرائح HTML يفتح في المتصفح ويُطبع PDF بشرائح منفصلة.</p>
               </div>
@@ -2711,19 +2750,39 @@ export default function Education() {
               {!!slides.length && slides[slideIndex] && (
                 <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.025]">
                   <div className="flex aspect-[16/9] flex-col justify-center p-6 sm:p-10" style={{ background: `radial-gradient(ellipse 700px 400px at 50% 0%, ${(SLIDE_THEMES[slideTheme] || SLIDE_THEMES.emerald)}2E, transparent 70%)` }}>
-                    <span className="text-[11px] font-bold text-emerald-300">شريحة {slideIndex + 1} / {slides.length}</span>
-                    <h3 className="mt-2 text-[22px] font-black leading-snug text-white sm:text-[28px]">{slides[slideIndex].title}</h3>
-                    <ul className="mt-4 list-disc space-y-1.5 ps-5 text-[13px] leading-relaxed text-slate-200">
-                      {slides[slideIndex].bullets.map((b, bi) => <li key={bi}>{b}</li>)}
-                    </ul>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-bold text-emerald-300">شريحة {slideIndex + 1} / {slides.length}</span>
+                      <span className="rounded-full border border-emerald-300/25 bg-emerald-300/[0.08] px-2 py-0.5 text-[10px] font-bold text-emerald-200">{{ title: 'عنوان', section: 'قسم', content: 'محتوى', summary: 'خلاصة', qa: 'أسئلة ونقاش' }[slides[slideIndex].type] || 'محتوى'}</span>
+                    </div>
+                    {editingSlide ? (
+                      <div className="mt-3 space-y-2">
+                        <input value={slides[slideIndex].title} onChange={(e) => setSlides((prev) => prev.map((s, i) => (i === slideIndex ? { ...s, title: e.target.value } : s)))} className={fieldCls} aria-label="عنوان الشريحة" />
+                        <textarea value={(slides[slideIndex].bullets || []).join('\n')} onChange={(e) => setSlides((prev) => prev.map((s, i) => (i === slideIndex ? { ...s, bullets: e.target.value.split('\n') } : s)))} rows={5} className={`${fieldCls} resize-y`} aria-label="نقاط الشريحة (كل نقطة في سطر)" />
+                        <textarea value={slides[slideIndex].notes || ''} onChange={(e) => setSlides((prev) => prev.map((s, i) => (i === slideIndex ? { ...s, notes: e.target.value } : s)))} rows={2} placeholder="ملاحظات المقدّم…" className={`${fieldCls} resize-y`} aria-label="ملاحظات المقدّم" />
+                      </div>
+                    ) : (
+                      <>
+                        <h3 className="mt-2 text-[22px] font-black leading-snug text-white sm:text-[28px]">{slides[slideIndex].title}</h3>
+                        <ul className="mt-4 list-disc space-y-1.5 ps-5 text-[13px] leading-relaxed text-slate-200">
+                          {slides[slideIndex].bullets.map((b, bi) => <li key={bi}>{b}</li>)}
+                        </ul>
+                        {slides[slideIndex].notes ? <p className="mt-4 max-w-2xl rounded-xl border-r-4 border-emerald-400/70 bg-white/[0.04] px-3 py-2 text-[12px] leading-relaxed text-slate-300">📝 ملاحظات المقدّم: {slides[slideIndex].notes}</p> : null}
+                      </>
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 border-t border-white/[0.07] p-3">
                     <button type="button" onClick={() => setSlideIndex((i) => Math.max(0, i - 1))} disabled={slideIndex === 0} className={ghostBtn}><Icon name="ArrowRight" size={11} /> السابق</button>
                     <button type="button" onClick={() => setSlideIndex((i) => Math.min(slides.length - 1, i + 1))} disabled={slideIndex >= slides.length - 1} className={ghostBtn}>التالي <Icon name="ArrowLeft" size={11} /></button>
+                    <button type="button" onClick={() => setEditingSlide((v) => !v)} className={ghostBtn}><Icon name="Pencil" size={11} /> {editingSlide ? 'إنهاء التعديل' : 'تعديل الشريحة'}</button>
+                    <button type="button" onClick={() => setPresenting(true)} className={ghostBtn}><Icon name="Play" size={11} /> عرض ملء الشاشة</button>
+                    <button type="button" onClick={() => setSlides((prev) => { const next = [...prev]; const [one] = next.splice(slideIndex, 1); next.splice(Math.min(next.length, slideIndex + 1), 0, { ...one, title: `${one.title} (نسخة)` }); return next })} className={ghostBtn}><Icon name="Copy" size={11} /> تكرار</button>
+                    <button type="button" disabled={slideIndex === 0} onClick={() => setSlides((prev) => { const next = [...prev]; const [one] = next.splice(slideIndex, 1); next.splice(slideIndex - 1, 0, one); return next })} className={ghostBtn}>تقديم ‹</button>
+                    <button type="button" disabled={slideIndex >= slides.length - 1} onClick={() => setSlides((prev) => { const next = [...prev]; const [one] = next.splice(slideIndex, 1); next.splice(slideIndex + 1, 0, one); return next })} className={ghostBtn}>تأخير ›</button>
+                    <button type="button" disabled={slides.length <= 1} onClick={() => { setSlides((prev) => prev.filter((_, i) => i !== slideIndex)); setSlideIndex((i) => Math.max(0, i - 1)); setEditingSlide(false) }} className={ghostBtn}><Icon name="Trash2" size={11} /> حذف الشريحة</button>
                     <span className="ms-auto flex flex-wrap gap-1.5">
                       <button type="button" onClick={downloadSlidesHtml} className={primaryBtn}><Icon name="Download" size={12} /> تنزيل الشرائح HTML</button>
                       <button type="button" onClick={downloadPptx} className={ghostBtn}><Icon name="Presentation" size={11} /> تنزيل PowerPoint</button>
-                      <button type="button" onClick={async () => { await saveTextFile(`# ${deckTitle || topic}\n\n${slides.map((s, i) => `## ${i + 1}. ${s.title}\n${(s.bullets || []).map((b) => `- ${b}`).join('\n')}`).join('\n\n')}\n`, fileName(deckTitle || topic || 'شرائح', 'md'), 'text/markdown;charset=utf-8'); pushToast('نُزّل مخطط الشرائح', 'ok') }} className={ghostBtn}>تنزيل المخطط</button>
+                      <button type="button" onClick={async () => { await saveTextFile(`# ${deckTitle || topic}\n\n${slides.map((s, i) => `## ${i + 1}. ${s.title} [${s.type || 'content'}]\n${(s.bullets || []).map((b) => `- ${b}`).join('\n')}${s.notes ? `\n> ملاحظات المقدّم: ${s.notes}` : ''}`).join('\n\n')}\n`, fileName(deckTitle || topic || 'شرائح', 'md'), 'text/markdown;charset=utf-8'); pushToast('نُزّل مخطط الشرائح', 'ok') }} className={ghostBtn}>تنزيل المخطط</button>
                     </span>
                   </div>
                   <div className="flex gap-1.5 overflow-x-auto scroll-thin border-t border-white/[0.07] p-2">
@@ -2734,6 +2793,30 @@ export default function Education() {
                 </div>
               )}
             </section>
+          </div>
+        )}
+
+        {presenting && slides[slideIndex] && (
+          <div className="fixed inset-0 z-[90] flex flex-col bg-[#05070d]/[.98] p-6 sm:p-10" role="dialog" aria-label="وضع العرض ملء الشاشة">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12px] font-bold text-emerald-300">شريحة {slideIndex + 1} / {slides.length} — {deckTitle || topic}</span>
+              <div className="flex gap-1.5">
+                <button type="button" onClick={() => setAutoPlay((v) => !v)} className={autoPlay ? primaryBtn : ghostBtn}>{autoPlay ? 'إيقاف التشغيل التلقائي' : 'تشغيل تلقائي'}</button>
+                <button type="button" onClick={() => setPresenting(false)} className={ghostBtn}>إغلاق (Esc)</button>
+              </div>
+            </div>
+            <div className="flex flex-1 flex-col justify-center">
+              <h3 className="text-[34px] font-black leading-snug text-white sm:text-[52px]">{slides[slideIndex].title}</h3>
+              <ul className="mt-6 list-disc space-y-3 ps-6 text-[17px] leading-relaxed text-slate-100 sm:text-[22px]">
+                {slides[slideIndex].bullets.map((b, bi) => <li key={bi}>{b}</li>)}
+              </ul>
+              {slides[slideIndex].notes ? <p className="mt-8 max-w-3xl rounded-xl border-r-4 border-emerald-400 bg-white/[0.04] px-4 py-3 text-[14px] leading-relaxed text-slate-300">ملاحظات المقدّم: {slides[slideIndex].notes}</p> : null}
+            </div>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={() => setSlideIndex((i) => Math.max(0, i - 1))} disabled={slideIndex === 0} className={ghostBtn}>السابق</button>
+              <button type="button" onClick={() => setSlideIndex((i) => Math.min(slides.length - 1, i + 1))} disabled={slideIndex >= slides.length - 1} className={ghostBtn}>التالي</button>
+              <span className="ms-auto text-[11px] text-slate-500">الأسهم للتنقل · Esc للإغلاق</span>
+            </div>
           </div>
         )}
 
