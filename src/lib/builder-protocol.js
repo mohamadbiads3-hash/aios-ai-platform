@@ -337,6 +337,180 @@ export function validateProjectFiles(files, html) {
   return out.slice(0, 12)
 }
 
+function countMatches(text, re) {
+  return (String(text || '').match(re) || []).length
+}
+
+function escapeXml(value) {
+  return String(value || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+}
+
+/** Small deterministic FNV-1a checksum used in deployment manifests (not cryptographic). */
+export function fnv1aHash(text) {
+  let hash = 0x811c9dc5
+  const source = String(text || '')
+  for (let i = 0; i < source.length; i += 1) {
+    hash ^= source.charCodeAt(i) & 0xff
+    hash = Math.imul(hash, 0x01000193) >>> 0
+  }
+  return hash.toString(16).padStart(8, '0')
+}
+
+/**
+ * Extended deterministic audit for generated projects: accessibility basics,
+ * responsiveness signals, SEO/meta completeness, likely secrets, and size /
+ * external-resource metrics. Values that look secret are never echoed.
+ */
+export function auditProject(files, html = '') {
+  const safeFiles = Array.isArray(files) ? files : []
+  const allText = safeFiles.map((f) => String(f.content || '')).join('\n')
+  const htmlText = [html || '', ...safeFiles.filter((f) => /\.html?$/i.test(f.name)).map((f) => f.content || '')].join('\n')
+  const labelFors = new Set([...htmlText.matchAll(/<label[^>]*\bfor\s*=\s*["']([^"']+)["']/gi)].map((m) => m[1]))
+  let images = 0
+  let imagesWithoutAlt = 0
+  for (const m of htmlText.matchAll(/<img\b[^>]*>/gi)) {
+    images += 1
+    if (!/\balt\s*=/i.test(m[0])) imagesWithoutAlt += 1
+  }
+  let controls = 0
+  let unlabeledControls = 0
+  for (const m of htmlText.matchAll(/<(input|select|textarea)\b[^>]*>/gi)) {
+    const tag = m[0]
+    if (/\btype\s*=\s*["']hidden["']/i.test(tag)) continue
+    controls += 1
+    const id = (tag.match(/\bid\s*=\s*["']([^"']+)["']/i) || [])[1] || ''
+    if (!/\b(aria-label|aria-labelledby|title)\s*=/i.test(tag) && !(id && labelFors.has(id))) unlabeledControls += 1
+  }
+  let buttons = 0
+  let emptyButtons = 0
+  for (const m of htmlText.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/gi)) {
+    buttons += 1
+    const text = String(m[2] || '').replace(/<[^>]+>/g, '').trim()
+    if (!text && !/\b(aria-label|aria-labelledby|title)\s*=/i.test(m[1] || '')) emptyButtons += 1
+  }
+  const externalHosts = new Set()
+  for (const m of allText.matchAll(/(?:src|href)\s*=\s*["'](?:https?:)?\/\/([^/"'\s]+)/gi)) externalHosts.add(m[1].toLowerCase())
+  for (const m of allText.matchAll(/url\(\s*["']?(?:https?:)?\/\/([^)"'\s]+)/gi)) externalHosts.add(m[1].toLowerCase())
+  const secretPatterns = [
+    /service_role/gi,
+    /-----BEGIN [A-Z ]*PRIVATE KEY-----/g,
+    /AKIA[0-9A-Z]{16}/g,
+    /ghp_[A-Za-z0-9]{30,}/g,
+    /sk-[A-Za-z0-9_-]{20,}/g,
+    /(?:api[_-]?key|client[_-]?secret|access[_-]?token|password)\s*[:=]\s*["'][^"'\n]{12,}["']/gi,
+  ]
+  const secretHits = secretPatterns.reduce((sum, re) => sum + countMatches(allText, re), 0)
+  const mediaQueries = countMatches(allText, /@media\b/g)
+  const fluidSignals = countMatches(allText, /\b(?:clamp|minmax)\s*\(|\d(?:\.\d+)?(?:vw|dvw|svw)\b|\b(?:sm|md|lg|xl):/g)
+  const metrics = {
+    files: safeFiles.length,
+    lines: safeFiles.reduce((sum, f) => sum + String(f.content || '').split('\n').length, 0),
+    bytes: safeFiles.reduce((sum, f) => sum + new TextEncoder().encode(String(f.content || '')).length, 0),
+    externalResources: externalHosts.size,
+    externalHosts: [...externalHosts].slice(0, 8),
+    images,
+    imagesWithoutAlt,
+    controls,
+    unlabeledControls,
+    buttons,
+    emptyButtons,
+    inlineStyles: countMatches(htmlText, /\sstyle\s*=/gi),
+    inlineHandlers: countMatches(htmlText, /\son(?:click|change|input|submit|keyup|keydown)\s*=/gi),
+    consoleLogs: countMatches(allText, /\bconsole\.(?:log|debug|trace)\s*\(/g),
+    mediaQueries,
+    fluidSignals,
+    hasViewport: /<meta[^>]*name=["']viewport/i.test(htmlText),
+    hasTitle: /<title[^>]*>\s*[^<]+<\/title>/i.test(htmlText),
+    hasMetaDescription: /<meta[^>]*name=["']description["'][^>]*content=["'][^"']+/i.test(htmlText),
+    secretHits,
+  }
+  const rows = [
+    {
+      id: 'accessibility-basics',
+      label: 'إتاحة أساسية (نص بديل وتسميات وأزرار)',
+      status: imagesWithoutAlt || unlabeledControls || emptyButtons ? 'fail' : 'pass',
+      detail: imagesWithoutAlt
+        ? `${imagesWithoutAlt} صورة بلا alt`
+        : unlabeledControls
+          ? `${unlabeledControls} حقل إدخال بلا تسمية أو aria-label`
+          : emptyButtons
+            ? `${emptyButtons} زر بلا نص أو aria-label`
+            : `صور ${images} · حقول ${controls} · أزرار ${buttons} — بلا عناصر مكسورة التسمية`,
+    },
+    {
+      id: 'responsive-basics',
+      label: 'أساسيات التجاوب مع الشاشات',
+      status: metrics.hasViewport && (mediaQueries > 0 || fluidSignals > 0) ? 'pass' : metrics.hasViewport ? 'warn' : 'fail',
+      detail: !metrics.hasViewport
+        ? 'لا يوجد meta viewport في المصدر أو المعاينة المُركّبة'
+        : mediaQueries || fluidSignals
+          ? `viewport موجود · ${mediaQueries} استعلام وسائط · ${fluidSignals} إشارة مرنة`
+          : 'viewport موجود لكن بلا @media أو وحدات/كلاسات مرنة ظاهرة',
+    },
+    {
+      id: 'seo-meta',
+      label: 'عنوان ووصف الصفحة',
+      status: metrics.hasTitle && metrics.hasMetaDescription ? 'pass' : metrics.hasTitle || metrics.hasMetaDescription ? 'warn' : 'fail',
+      detail: `title ${metrics.hasTitle ? 'موجود' : 'مفقود'} · meta description ${metrics.hasMetaDescription ? 'موجود' : 'مفقود'}`,
+    },
+    {
+      id: 'secrets-scan',
+      label: 'فحص أسرار ظاهرة في ملفات الواجهة',
+      status: secretHits ? 'fail' : 'pass',
+      detail: secretHits ? `وُجدت ${secretHits} إشارة محتملة لسر — أزلها من الواجهة وانقلها للخادم` : 'لا إشارات ظاهرة لمفاتيح أو أسرار',
+    },
+    {
+      id: 'external-resources',
+      label: 'الموارد الخارجية',
+      status: externalHosts.size ? 'warn' : 'pass',
+      detail: externalHosts.size ? `${externalHosts.size} مضيف خارجي: ${[...externalHosts].slice(0, 4).join('، ')}` : 'لا موارد خارجية — يعمل ذاتياً',
+    },
+  ]
+  return { rows, metrics }
+}
+
+/**
+ * Build a deploy-ready file bundle description: existing project files plus
+ * only missing README/manifest/favicon/robots and a checksum manifest.
+ * Existing user files are never overwritten.
+ */
+export function buildDeploymentBundle(files, { name = 'AIOS App', exportedAt = new Date().toISOString() } = {}) {
+  const safeFiles = (Array.isArray(files) ? files : []).map((f) => ({ name: String(f.name || ''), content: String(f.content || '') })).filter((f) => f.name)
+  const cleanName = String(name || 'AIOS App').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90) || 'AIOS App'
+  const existing = new Set(safeFiles.map((f) => f.name.toLowerCase()))
+  const additions = []
+  const initials = (cleanName.replace(/[^A-Za-z0-9\u0600-\u06FF ]/g, '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('') || 'A').toUpperCase()
+  if (!existing.has('readme-aios.md')) {
+    additions.push({
+      name: 'README-AIOS.md',
+      content: `# ${cleanName}\n\nتم إنشاء هذه الحزمة من AIOS Builder بتاريخ ${exportedAt}.\n\n## التشغيل محلياً\n\nافتح \`index.html\` مباشرة أو قدّم المجلد عبر أي خادم ملفات ثابت، مثال:\n\n\`\`\`bash\nnpx serve .\n\`\`\`\n\n## الملفات\n\n${safeFiles.map((f) => `- \`${f.name}\``).join('\n') || '- لا ملفات بعد'}\n\n## ملاحظات\n\n- هذه حزمة واجهة ثابتة؛ أي اتصال خادمي يحتاج إعداداته الخاصة ولا تُحفظ أسرار الخادم في الواجهة.\n- راجع \`deploy-info.json\` لقائمة الملفات وبصمات FNV-1a السريعة للتحقق من اكتمال النسخة (ليست بصمة تشفيرية).\n`,
+    })
+  }
+  if (!existing.has('manifest.webmanifest')) {
+    additions.push({
+      name: 'manifest.webmanifest',
+      content: `${JSON.stringify({ name: cleanName, short_name: cleanName.slice(0, 12), start_url: '.', scope: '.', display: 'standalone', background_color: '#070A12', theme_color: '#2563eb', icons: [{ src: 'favicon.svg', sizes: 'any', type: 'image/svg+xml' }] }, null, 2)}\n`,
+    })
+  }
+  if (!existing.has('favicon.svg')) {
+    additions.push({
+      name: 'favicon.svg',
+      content: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#2563eb"/><text x="32" y="42" font-family="Arial,sans-serif" font-size="24" font-weight="700" fill="#fff" text-anchor="middle">${escapeXml(initials)}</text></svg>\n`,
+    })
+  }
+  if (!existing.has('robots.txt')) additions.push({ name: 'robots.txt', content: 'User-agent: *\nAllow: /\n' })
+  const bundled = [...safeFiles, ...additions]
+  const manifest = {
+    app: 'aios-deployment-bundle',
+    name: cleanName,
+    exportedAt,
+    entry: safeFiles.some((f) => /^index\.html?$/i.test(f.name)) ? 'index.html' : (safeFiles.find((f) => /\.html?$/i.test(f.name))?.name || null),
+    files: bundled.map((f) => ({ name: f.name, bytes: new TextEncoder().encode(f.content).length, fnv1a: fnv1aHash(f.content) })),
+  }
+  if (!existing.has('deploy-info.json')) additions.push({ name: 'deploy-info.json', content: `${JSON.stringify(manifest, null, 2)}\n` })
+  return { files: [...safeFiles, ...additions], manifest, additions: additions.map((f) => f.name) }
+}
+
 /**
  * Mandatory quality gate for generated projects. Deterministic checks that
  * run regardless of model claims: structure (delegates to
@@ -403,6 +577,11 @@ export function qualityGate(files, html) {
     unwrittenReads.length === 0,
     unwrittenReads.length ? `مفاتيح تُقرأ ولا تُكتب أبدًا: ${unwrittenReads.join('، ')}` : 'كل المفاتيح المقروءة تُكتب من التطبيق نفسه',
   )
+
+  for (const row of auditProject(files, html).rows) {
+    if (row.id === 'external-resources') continue // informational: CDN/fonts are allowed by design
+    push(row.id, row.label, row.status === 'pass', row.detail)
+  }
 
   const okCount = rows.filter((r) => r.ok).length
   return { rows, ok: okCount === rows.length, okCount, total: rows.length }

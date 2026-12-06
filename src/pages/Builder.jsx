@@ -9,7 +9,8 @@ import { db } from '../lib/db'
 import { ollamaChat, cloudChat, webLookup, keyedCloudChat } from '../engine'
 import { saveTextFile, saveBlobFile } from '../fileExport'
 import { storage, AIOS_GAME_ASSET_BUCKET } from '../lib/storage'
-import { parseFiles, composeHtml, mergeProjectFiles, validateImportedProject, getBoundaryWarnings, extractPlan, validateProjectFiles, findMissingPlannedFiles, findIncompleteFiles, qualityGate, sanitizeFileName } from '../lib/builder-protocol'
+import { parseFiles, composeHtml, mergeProjectFiles, validateImportedProject, getBoundaryWarnings, extractPlan, validateProjectFiles, findMissingPlannedFiles, findIncompleteFiles, qualityGate, auditProject, buildDeploymentBundle, sanitizeFileName } from '../lib/builder-protocol'
+import { fetchUrlText } from '../weblive'
 import { needsFreshInfo } from '../capabilities'
 import PlanPanel from './builder/PlanPanel'
 import BuildLogPanel from './builder/BuildLogPanel'
@@ -274,6 +275,7 @@ export default function Builder() {
   const previewDoc = useMemo(() => withCapture(html, previewChannel, window.location.origin, previewStorageRef.current, previewAssets(files)), [html, previewChannel])
   const warnings = useMemo(() => validateProjectFiles(files, html), [files, html])
   const gate = useMemo(() => qualityGate(files, html), [files, html])
+  const audit = useMemo(() => auditProject(files, html), [files, html])
   const boundaryWarnings = useMemo(() => getBoundaryWarnings(files), [files])
   const current = files.find((f) => f.name === activeFile) || files[0] || null
   const errors = consoleLines.filter((c) => c.level === 'error')
@@ -743,7 +745,7 @@ ${fileContext}`
     if (research?.notes) {
       extra += `
 
-[معلومات حقيقية من الويب — اعتمدها واذكر مصدرها في شرحك]
+[معلومات ومحتوى مرجعي حقيقي من الويب — اعتمد الحقائق والبنية والوظائف، واذكر مصدرها في شرحك، ولا تنسخ نصوصاً طويلة حرفياً من صفحة مرجعية]
 ${research.notes}`
     }
     return `${SYSTEM}
@@ -827,6 +829,31 @@ ${research.notes}`
     const appendThinking = (piece) => setMessages((prev) => prev.map((m) => (m.id === assistantId ? { ...m, thinking: (m.thinking || '') + piece } : m)))
 
     try {
+      const referenceUrls = [...new Set((typed.match(/https?:\/\/[^\s<>"')]+/g) || []).map((u) => u.replace(/[.,;:!?)\]]+$/, '')))].slice(0, 2)
+      if (referenceUrls.length) {
+        pushLog('أجلب محتوى الرابط المرجعي فعلياً للبناء منه…', 'start')
+        const fetchedBlocks = []
+        const fetchedSources = []
+        for (const url of referenceUrls) {
+          try {
+            const fetched = await fetchUrlText(url, { signal: requestController.signal })
+            if (fetched?.notes) {
+              fetchedBlocks.push(`--- رابط مرجعي: ${fetched.title} (${url}) ---\n${fetched.notes}`)
+              for (const s of fetched.sources || []) fetchedSources.push(s)
+            }
+          } catch { /* جرّب الرابط التالي أو البحث العام */ }
+        }
+        if (fetchedBlocks.length) {
+          const notes = fetchedBlocks.join('\n\n')
+          planCtx.current.research = {
+            notes: planCtx.current.research?.notes ? `${notes}\n\n${planCtx.current.research.notes}` : notes,
+            sources: [...fetchedSources, ...(planCtx.current.research?.sources || [])],
+          }
+          pushLog('وصل محتوى الرابط المرجعي — سيُبنى التطبيق ببنيته ووظائفه مع ذكر المصدر', 'done')
+        } else {
+          pushLog('تعذّر جلب الرابط المرجعي مباشرة — سأعتمد على البحث العام إن أمكن', 'fail')
+        }
+      }
       if (!planCtx.current.research && (needsFreshInfo(typed) || /https?:\/\//i.test(typed))) {
         pushLog('أبحث في الويب عن معلومات موثقة للبناء…', 'start')
         try {
@@ -1140,6 +1167,18 @@ ${research.notes}`
 
   const stop = () => { cancelRef.current = true; try { abortRef.current?.abort() } catch { /* ignore */ } }
 
+  const useReferenceLink = () => {
+    if (busy || planBusy) return
+    setDraft((prev) => {
+      const current = String(prev || '')
+      const instruction = 'ابنِ تطبيقاً أصلياً مستوحى من بنية ووظيفة ومحتوى هذا الرابط المرجعي، مع ذكر المصدر وعدم نسخ النصوص الطويلة حرفياً:'
+      if (/https?:\/\//i.test(current)) return current.includes(instruction) ? current : `${instruction}\n${current.trim()}`
+      return current.trim() ? `${instruction}\n${current.trim()}\n` : `${instruction}\n`
+    })
+    window.setTimeout(() => document.getElementById('builder-prompt')?.focus(), 30)
+    pushToast('الصق الرابط في الطلب ثم أرسل — سيُجلب محتواه فعلياً قبل البناء', 'ok')
+  }
+
   const send = (override, opts = {}) => {
     const typed = String((override ?? draft) || '').trim()
     if (!typed || busy || planBusy) return
@@ -1375,6 +1414,26 @@ ${research.notes}`
       pushToast('تم تصدير المشروع كملف ZIP', 'ok')
     } catch (err) {
       pushToast(err?.say || err?.message || 'تعذّر تصدير ZIP', 'error')
+    }
+  }
+
+  const exportDeployBundle = async () => {
+    try {
+      if (!files.length) throw new Error('لا توجد ملفات مشروع لتصديرها.')
+      const { default: JSZip } = await import('jszip')
+      const bundle = buildDeploymentBundle(files, {
+        name: projectTitleRef.current || 'AIOS App',
+        exportedAt: new Date().toISOString(),
+      })
+      const zip = new JSZip()
+      for (const f of bundle.files) zip.file(f.name, f.content)
+      const blob = await zip.generateAsync({ type: 'blob' })
+      await saveBlobFile(blob, `aios-deploy-${Date.now()}.zip`)
+      pushLog(`حزمة نشر كاملة: ${bundle.files.length} ملفاً (أُضيف: ${bundle.additions.join('، ') || 'لا شيء — كل الأساسيات موجودة'})`, 'done')
+      pushToast('نُزّلت حزمة النشر الكاملة مع manifest وبصمات الملفات', 'ok')
+      recordActivity({ title: 'تصدير حزمة نشر', area: 'استوديو التطبيقات', status: 'success', detail: `${bundle.files.length} ملفاً` })
+    } catch (err) {
+      pushToast(err?.say || err?.message || 'تعذّر إنشاء حزمة النشر', 'error')
     }
   }
 
@@ -1687,9 +1746,24 @@ ${research.notes}`
     pushToast(`استُبدل ${total} تطابقاً في ${touched.length} ملف — يمكن التراجع من النسخ`, 'ok')
   }
 
+  const qualityReportText = () => [
+    `تقرير حارس الجودة — ${gate.ok ? 'ناجح' : 'يحتاج مراجعة'} (${gate.okCount}/${gate.total})`,
+    ...gate.rows.map((r) => `${r.ok ? '✓' : '✗'} ${r.label} — ${r.detail}`),
+    '',
+    'تدقيق موسّع:',
+    ...audit.rows.map((r) => `${r.status === 'pass' ? '✓' : r.status === 'warn' ? '!' : '✗'} ${r.label} [${r.status}] — ${r.detail}`),
+    `مقاييس: ملفات ${audit.metrics.files} · أسطر ${audit.metrics.lines} · حجم ${kb(audit.metrics.bytes)} · موارد خارجية ${audit.metrics.externalResources} · صور ${audit.metrics.images} (بلا alt: ${audit.metrics.imagesWithoutAlt}) · حقول بلا تسمية ${audit.metrics.unlabeledControls} · console.log ${audit.metrics.consoleLogs} · استعلامات وسائط ${audit.metrics.mediaQueries}`,
+  ].join('\n')
+
   const copyQualityReport = async () => {
-    const text = [`تقرير حارس الجودة — ${gate.ok ? 'ناجح' : 'يحتاج مراجعة'} (${gate.okCount}/${gate.total})`, ...gate.rows.map((r) => `${r.ok ? '✓' : '✗'} ${r.label} — ${r.detail}`)].join('\n')
-    try { await navigator.clipboard.writeText(text); pushToast('نُسخ تقرير الجودة', 'ok') } catch { pushToast('تعذّر النسخ', 'error') }
+    try { await navigator.clipboard.writeText(qualityReportText()); pushToast('نُسخ تقرير الجودة والتدقيق', 'ok') } catch { pushToast('تعذّر النسخ', 'error') }
+  }
+
+  const downloadAuditReport = async () => {
+    try {
+      await saveTextFile(qualityReportText(), `aios-audit-${Date.now()}.txt`, 'text/plain')
+      pushToast('نُزّل تقرير التدقيق', 'ok')
+    } catch { pushToast('تعذّر تنزيل تقرير التدقيق', 'error') }
   }
 
   const clearProject = () => {
@@ -1893,6 +1967,7 @@ ${research.notes}`
             <div className="flex items-end gap-1.5">
               <div className="flex-1 min-w-0 px-1">
                 <textarea
+                  id="builder-prompt"
                   aria-label="وصف التطبيق أو طلب التعديل"
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
@@ -1926,6 +2001,7 @@ ${research.notes}`
               <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300/25 bg-emerald-400/[0.08] px-2.5 py-1 text-[10px] font-bold text-emerald-200"><Icon name="Sparkles" size={11} /> إنشاء</span>
               <button type="button" onClick={() => setShowLog((v) => !v)} aria-pressed={showLog} className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[10px] font-semibold text-slate-300 transition hover:text-white"><Icon name="ListTree" size={11} /> السجل</button>
               <button type="button" onClick={() => navigate('/settings')} className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[10px] font-semibold text-slate-300 transition hover:text-white"><Icon name="Cloud" size={11} /> {settings.provider === 'local' ? 'محلي' : settings.provider === 'cloudkey' ? 'بمفتاحي' : 'سحابي'} <Icon name="ChevronDown" size={9} /></button>
+              <button type="button" onClick={useReferenceLink} disabled={busy || planBusy} title="البناء من رابط مرجعي: يُجلب محتوى الرابط فعلياً ويُستخدم في البناء" className="inline-flex items-center gap-1 rounded-full border border-sky-300/25 bg-sky-400/[0.08] px-2.5 py-1 text-[10px] font-semibold text-sky-200 transition hover:bg-sky-400/[0.16] disabled:opacity-40"><Icon name="Link2" size={11} /> ابنِ من رابط</button>
             </div>
             <div className="flex items-center gap-1.5 mt-1 overflow-x-auto scroll-thin">
               {IMPROVEMENTS.slice(0, 5).map((im) => (
@@ -2051,6 +2127,7 @@ ${research.notes}`
             <button onClick={exportZip} aria-label="تصدير المشروع كملف ZIP" title="تصدير ZIP" className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-300 hover:bg-emerald-400/[0.08] shrink-0">
               <Icon name="Download" size={13} />
             </button>
+            <button onClick={exportDeployBundle} aria-label="تصدير حزمة نشر كاملة ZIP مع manifest وبصمات الملفات" title="حزمة نشر كاملة: ملفات المشروع + README وmanifest وfavicon وبصمات FNV" className="chip shrink-0 hover:text-emerald-300">حزمة نشر</button>
             <button onClick={publishProject} aria-label="نشر المعاينة سحابيًا" title="نشر المعاينة (رابط عام)" className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-300 hover:bg-emerald-400/[0.08] shrink-0">
               <Icon name="Globe" size={13} />
             </button>
@@ -2411,12 +2488,18 @@ ${research.notes}`
                     <Icon name="ShieldCheck" size={11} className={gate.ok ? 'text-emerald-300' : 'text-amber-300'} />
                     <span className="text-[10.5px] font-bold text-slate-200">حارس الجودة الإجباري</span>
                     <span className="chip ms-auto shrink-0">{gate.okCount}/{gate.total} فحوص ناجحة</span>
-                    <button type="button" onClick={copyQualityReport} className="p-1 rounded-md text-slate-400 hover:text-emerald-300 hover:bg-white/[0.06] shrink-0" title="نسخ تقرير الجودة كنص" aria-label="نسخ تقرير الجودة">
+                    <button type="button" onClick={copyQualityReport} className="p-1 rounded-md text-slate-400 hover:text-emerald-300 hover:bg-white/[0.06] shrink-0" title="نسخ تقرير الجودة والتدقيق" aria-label="نسخ تقرير الجودة والتدقيق">
                       <Icon name="Copy" size={11} />
+                    </button>
+                    <button type="button" onClick={downloadAuditReport} className="p-1 rounded-md text-slate-400 hover:text-emerald-300 hover:bg-white/[0.06] shrink-0" title="تنزيل تقرير التدقيق الموسع" aria-label="تنزيل تقرير التدقيق الموسع">
+                      <Icon name="Download" size={11} />
                     </button>
                   </div>
                   <p className="text-[9px] text-slate-500 mb-1.5">
                     إجمالي المشروع: {files.length} ملف · {files.reduce((s, f) => s + String(f.content || '').split('\n').length, 0)} سطر · {kb(files.reduce((s, f) => s + String(f.content || '').length, 0))}
+                  </p>
+                  <p className="text-[9px] text-slate-500 mb-1.5">
+                    تدقيق موسّع: موارد خارجية {audit.metrics.externalResources} · صور بلا alt ‏{audit.metrics.imagesWithoutAlt} · حقول بلا تسمية {audit.metrics.unlabeledControls} · أزرار فارغة {audit.metrics.emptyButtons} · console.log {audit.metrics.consoleLogs} · إشارات أسرار {audit.metrics.secretHits}
                   </p>
                   <div className="space-y-1">
                     {gate.rows.map((row) => (

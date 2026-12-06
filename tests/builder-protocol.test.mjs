@@ -7,6 +7,8 @@ import {
   mergeProjectFiles,
   parseFiles,
   qualityGate,
+  auditProject,
+  buildDeploymentBundle,
   sanitizeFileName,
   validateProjectFiles,
 } from '../src/lib/builder-protocol.js'
@@ -195,9 +197,10 @@ test('composeHtml placeholders missing ids and stubs undefined inline handlers o
 
 test('qualityGate passes a clean app and fails dirty patterns by check id', () => {
   const clean = qualityGate([
-    { name: 'index.html', content: '<html><head><meta charset="UTF-8"></head><body><div id="app"></div><script src="app.js"></script></body></html>' },
+    { name: 'index.html', content: '<html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Clean app"><title>Clean</title><link href="style.css" rel="stylesheet"></head><body><div id="app"></div><script src="app.js"></script></body></html>' },
+    { name: 'style.css', content: '@media (max-width:600px){body{font-size:14px}}' },
     { name: 'app.js', content: "localStorage.setItem('k', '1'); const v = localStorage.getItem('k'); document.getElementById('app').textContent = v;" },
-  ], '<html><body></body></html>')
+  ], '<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Clean app"><title>Clean</title></head><body><div id="app"></div></body></html>')
   assert.equal(clean.ok, true)
   assert.equal(clean.okCount, clean.total)
 
@@ -212,4 +215,42 @@ test('qualityGate passes a clean app and fails dirty patterns by check id', () =
   for (const id of ['no-fake-images', 'no-native-dialogs', 'no-inline-handlers', 'storage-keys']) {
     assert.ok(failedIds.includes(id), `expected gate check ${id} to fail`)
   }
+})
+
+test('auditProject flags accessibility, meta, and secret issues without echoing secrets', () => {
+  const dirty = auditProject([
+    { name: 'index.html', content: '<html><body><img src="x.png"><input id="name"><button></button><script>const api_key = "123456789012345";</script></body></html>' },
+  ], '<html><body></body></html>')
+  assert.equal(dirty.metrics.imagesWithoutAlt, 1)
+  assert.equal(dirty.metrics.unlabeledControls, 1)
+  assert.equal(dirty.metrics.emptyButtons, 1)
+  assert.ok(dirty.metrics.secretHits >= 1)
+  assert.equal(dirty.rows.find((r) => r.id === 'accessibility-basics').status, 'fail')
+  assert.equal(dirty.rows.find((r) => r.id === 'seo-meta').status, 'fail')
+  assert.equal(dirty.rows.find((r) => r.id === 'secrets-scan').status, 'fail')
+  assert.doesNotMatch(JSON.stringify(dirty.rows), /123456789012345/)
+
+  const clean = auditProject([
+    { name: 'index.html', content: '<html><head><meta name="viewport" content="width=device-width"><meta name="description" content="x"><title>T</title></head><body><label for="n">الاسم</label><input id="n"><img src="x.png" alt="صورة"><button>حفظ</button></body></html>' },
+    { name: 'style.css', content: 'body{width:min(90vw,900px)}' },
+  ], '')
+  assert.equal(clean.rows.find((r) => r.id === 'accessibility-basics').status, 'pass')
+  assert.equal(clean.rows.find((r) => r.id === 'responsive-basics').status, 'pass')
+  assert.equal(clean.rows.find((r) => r.id === 'seo-meta').status, 'pass')
+})
+
+test('buildDeploymentBundle adds only missing deploy essentials and a checksum manifest', () => {
+  const bundle = buildDeploymentBundle([
+    { name: 'index.html', content: '<html></html>' },
+    { name: 'favicon.svg', content: '<svg>user</svg>' },
+  ], { name: 'My App', exportedAt: '2026-01-01T00:00:00.000Z' })
+  const names = bundle.files.map((f) => f.name)
+  assert.ok(names.includes('README-AIOS.md'))
+  assert.ok(names.includes('manifest.webmanifest'))
+  assert.ok(names.includes('robots.txt'))
+  assert.ok(names.includes('deploy-info.json'))
+  assert.equal(bundle.files.find((f) => f.name === 'favicon.svg').content, '<svg>user</svg>')
+  assert.equal(bundle.manifest.entry, 'index.html')
+  assert.ok(bundle.manifest.files.every((f) => /^[0-9a-f]{8}$/.test(f.fnv1a)))
+  assert.ok(bundle.files.find((f) => f.name === 'deploy-info.json').content.includes('"aios-deployment-bundle"'))
 })
