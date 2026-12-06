@@ -575,7 +575,7 @@ async function doOp(body) {
         '  $ps2 = Get-Process | Where-Object { $_.MainWindowTitle -like ("*" + ' + psq(stripped) + ' + "*") -and $_.MainWindowHandle -ne 0 }',
         '  foreach ($p in $ps2) { if ([AIOS]::SetForegroundWindow($p.MainWindowHandle)) { $done = $true; break } }',
         '}',
-        'if (-not $done) { $h = [AIOS]::FindByTitle(' + psq(stripped) + '); if ($h -ne [IntPtr]::Zero) { [AIOS]::SetForegroundWindow($h) | Out-Null; $done = $true } }',
+        'if (-not $done) { $h = [AIOS]::FindByTitle(' + psq(stripped) + '); if ($h -ne [IntPtr]::Zero) { $rc = New-Object -TypeName "AIOS+RECT"; [AIOS]::GetWindowRect($h, [ref]$rc) | Out-Null; [AIOS]::SetForegroundWindow($h) | Out-Null; [AIOS]::SetCursorPos([int](($rc.Left + $rc.Right) / 2), $rc.Top + 12) | Out-Null; Start-Sleep -Milliseconds 80; [AIOS]::mouse_event(2,0,0,0,' + ZERO + '); [AIOS]::mouse_event(4,0,0,0,' + ZERO + '); $done = $true } }',
         'if ($done) { "ok" } else { throw "لم أجد نافذة بهذا العنوان" }'
       ]))
       if (out.code !== 0) return { ok: false, op: op, error: out.err || 'لم أجد النافذة' }

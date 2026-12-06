@@ -93,6 +93,13 @@ function matchMegaMission(q) {
 }
 
 /* عمليات حتمية قصيرة تُلتقط قبل تخطيط النموذج */
+function matchPlayGame(q) {
+  const t = String(q || '')
+  if (!/(العب|شغّل لعبة|شغل لعبة|play)/i.test(t)) return null
+  const m = t.match(/ابحث\s+(?:في\s+)?(?:جوجل|google)?\s*(?:عن\s+)?(.+?)(?:\s+والعب|\s+ثم|\s+وبعدها|$)/)
+  return { term: m?.[1]?.trim() || null }
+}
+
 function matchGoogleSearch(q) {
   const t = String(q || '')
   if (!/(ابحث|دور\s+عن|فتّش|search)/i.test(t)) return null
@@ -647,6 +654,8 @@ export default function ControlDeck({ online, info, onConnect, conversationOnly 
         await runDeterministic(async () => { const r = await pcDo({ op: 'screen.text' }); const t = String(r?.text || '').trim(); if (!t) throw new Error('لا نص مقروء في النافذة الأمامية'); return `نص النافذة الأمامية:\n${t.slice(0, 1600)}` }, 'قراءة نص الشاشة', 'تعذّرت قراءة الشاشة')
         return
       }
+      const playJob = matchPlayGame(q)
+      if (playJob) { await runDeterministic(() => playGameFlow(playJob.term), 'بحث ولعب لعبة', 'تعذّر لعب اللعبة'); return }
       const gSearch = matchGoogleSearch(q)
       if (gSearch) { await runDeterministic(() => googleSearchFlow(gSearch.term), `بحث جوجل: ${gSearch.term}`, 'تعذّر بحث جوجل'); return }
       const oUrl = matchOpenUrl(q)
@@ -971,6 +980,10 @@ ${context}${desktopObservation}`
       openedTitle = await checkOpen()
       await snap('بعد التشغيل الاحتياطي')
     }
+    if (openedTitle) {
+      // تركيز النافذة الجديدة بالعنوان الكامل الموثّق قبل أي كتابة لاحقة
+      try { await pcDo({ op: 'window.focus', title: openedTitle }); await waitMs(600) } catch { /* تجاهل */ }
+    }
     lines.push(openedTitle ? `✅ فُتح «${app.label}» — النافذة الظاهرة: ${openedTitle}` : `⚠️ لم أتحقق من فتح «${app.label}» في قائمة النوافذ — راجع اللقطة أعلاه في المحادثة`)
     return lines.join('\n')
   }
@@ -1190,11 +1203,8 @@ ${context}${desktopObservation}`
     const lines = []
     lines.push(await visualOpenAppFlow(VISUAL_APPS.find((a) => a.search === 'Chrome')))
     await waitMs(2600)
-    await pcDo({ op: 'key.press', keys: 'ctrl+l' })
-    await waitMs(350)
     const url = /^https?:\/\//i.test(term) ? term : `https://www.google.com/search?q=${encodeURIComponent(term)}`
-    await pcDo({ op: 'key.type', text: url })
-    await pcDo({ op: 'key.press', keys: 'enter' })
+    await pcDo({ op: 'app.launch', name: url })
     lines.push(`بُحث في جوجل عن: ${term}`)
     await waitMs(3600)
     try { const r = await pcDo({ op: 'shot.capture' }); if (r?.dataUrl) { setShot(r.dataUrl); lines.push('📸 نتائج البحث') } } catch { /* تجاهل */ }
@@ -1205,10 +1215,7 @@ ${context}${desktopObservation}`
     const lines = []
     lines.push(await visualOpenAppFlow(VISUAL_APPS.find((a) => a.search === 'Chrome')))
     await waitMs(2600)
-    await pcDo({ op: 'key.press', keys: 'ctrl+l' })
-    await waitMs(350)
-    await pcDo({ op: 'key.type', text: url })
-    await pcDo({ op: 'key.press', keys: 'enter' })
+    await pcDo({ op: 'app.launch', name: url })
     lines.push(`فُتح الرابط: ${url}`)
     await waitMs(3200)
     try { const r = await pcDo({ op: 'shot.capture' }); if (r?.dataUrl) { setShot(r.dataUrl); lines.push('📸 بعد الفتح') } } catch { /* تجاهل */ }
@@ -1353,6 +1360,47 @@ ${context}${desktopObservation}`
       await pcDo({ op: 'sys.power', action: 'lock' })
       lines.push('قُفل سطح المكتب — نهاية اليوم')
     }
+    return lines.join('\n')
+  }
+
+  /* لعب لعبة: بحث جوجل أولًا (إن طُلب) ثم لعبة ثعبان جوجل وتحريكها بالأسهم */
+  const playGameFlow = async (term) => {
+    const lines = []
+    if (term) {
+      lines.push(await googleSearchFlow(term))
+    } else {
+      lines.push(await visualOpenAppFlow(VISUAL_APPS.find((a) => a.search === 'Chrome')))
+    }
+    await waitMs(2200)
+    await pcDo({ op: 'app.launch', name: 'https://www.google.com/fbx?fbx=snake_arcade' })
+    lines.push('فُتحت لعبة الثعبان (Google Snake)')
+    await waitMs(6500)
+    try {
+      const wl0 = await pcDo({ op: 'window.list' })
+      const cw = (wl0.windows || []).find((w) => /chrome/i.test(w.app || ''))
+      if (cw?.title) await pcDo({ op: 'window.focus', title: cw.title })
+    } catch { /* تجاهل */ }
+    await waitMs(700)
+    try { const r = await pcDo({ op: 'shot.capture' }); if (r?.dataUrl) { setShot(r.dataUrl); lines.push('📸 شاشة لعبة الثعبان') } } catch { /* تجاهل */ }
+    await glideClick(1015, 688)
+    await waitMs(900)
+    const moves = []
+    for (const k of ['down', 'left', 'up', 'right', 'down', 'left']) {
+      await pcDo({ op: 'key.press', keys: k })
+      moves.push(k)
+      await waitMs(650)
+    }
+    lines.push(`حُرّكت الثعبان بالأسهم: ${moves.join(' ← ')}`)
+    await waitMs(700)
+    try { const r = await pcDo({ op: 'shot.capture' }); if (r?.dataUrl) { setShot(r.dataUrl); lines.push('📸 الثعبان بعد الحركة') } } catch { /* تجاهل */ }
+    let snakeOk = false
+    try {
+      const wlEnd = await pcDo({ op: 'window.list' })
+      const chromeTitle = (wlEnd.windows || []).find((w) => /chrome/i.test(w.app || ''))?.title
+      lines.push(`نافذة المتصفح الآن: ${chromeTitle || 'غير معروفة'}`)
+      snakeOk = /snake/i.test(String(chromeTitle || ''))
+    } catch { /* تجاهل */ }
+    lines.push(snakeOk ? '✅ لُعبت لعبة الثعبان — تحقق من اللقطة أعلاه' : '⚠️ لم أتحقق من تحميل لعبة الثعبان (راجع اللقطة — قد تكون صفحة خطأ خصوصية)')
     return lines.join('\n')
   }
 
