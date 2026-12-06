@@ -746,18 +746,19 @@ function CloudTab() {
       <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3">
         <div className="flex items-center gap-2 mb-1">
           <Icon name="Server" size={13} className="text-emerald-300" />
-          <h3 className="text-[12px] font-bold text-slate-100">الحاسوب السحابي المجاني (استضافة المنصة)</h3>
-          <span className="chip ms-auto">مجاني للأبد</span>
+          <h3 className="text-[12px] font-bold text-slate-100">الحاسوب السحابي المجاني الحالي (يبقى الآن)</h3>
+          <span className="chip ms-auto">يبقى الآن</span>
         </div>
         <p className="text-[10px] text-slate-500 leading-relaxed mb-2">
-          التوصية الأقوى مجانًا حاليًا: <b className="text-slate-200">Oracle Cloud Always Free — VM.Standard.A1.Flex</b>.
-          حاسوب افتراضي ARM دائم (لا ينام بجدولة)، مناسب لاستضافة واجهة AIOS وواجهاتها الخادمية على منفذ واحد.
+          يبقى هذا الخيار الحالي لاستضافة المنصة: <b className="text-slate-200">Oracle Cloud Always Free — VM.Standard.A1.Flex</b>،
+          بحدود Always Free الرسمية الحالية (1,500 ساعة OCPU و9,000 ساعة GB شهريًا، أي عمليًا حتى 2 OCPU و12GB).
+          حاسوب افتراضي ARM دائم على مدار الساعة، مناسب لواجهة AIOS وواجهاتها الخادمية على منفذ واحد.
           يحتاج بطاقة تحقق من الهوية عند إنشاء الحساب، ولا تُخصم مبالغ من الطبقة المجانية عند الالتزام بالحدود.
         </p>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5 mb-2" aria-label="مواصفات الحاسوب السحابي المجاني">
           {[
-            ['المعالج', 'حتى 4 OCPU ARM Ampere A1'],
-            ['الذاكرة', 'حتى 24GB RAM'],
+            ['المعالج', 'حتى 2 OCPU ARM Ampere A1'],
+            ['الذاكرة', 'حتى 12GB RAM'],
             ['التخزين', 'حتى 200GB Block Volume'],
             ['النقل', 'حتى 10TB شهرياً'],
           ].map(([label, value]) => (
@@ -773,6 +774,7 @@ function CloudTab() {
             <li>واجهة المنصة المبنية (<span className="font-mono" dir="ltr">dist</span>) وخادم Express عبر <span className="font-mono" dir="ltr">/healthz</span> و<span className="font-mono" dir="ltr">/api/*</span>.</li>
             <li>حزمة النشر الجاهزة في <span className="font-mono" dir="ltr">deploy/</span>: Dockerfile متعدد المراحل + docker-compose + دليل عربي كامل.</li>
             <li>لن تستضيف السحابة: جسر التحكم بالكمبيوتر (8090)، Ollama، أو ComfyUI — هذه تبقى على جهاز المستخدم لأسباب الصلاحيات والخصوصية.</li>
+            <li>قد تسترد Oracle النسخة المجانية إذا بقيت خاملة 7 أيام (CPU وشبكة وذاكرة دون 20%) — شغّل حركة حقيقية وراقب الاستخدام.</li>
             <li>بديل تطويري فقط: GitHub Codespaces (60 ساعة نواة شهريًا مجانًا) وينام عند الخمول، فلا يصلح استضافة دائمة.</li>
           </ul>
         </div>
@@ -785,6 +787,41 @@ function CloudTab() {
           نشر سريع: حساب Oracle ← إنشاء Instance‏ Ubuntu (شكل A1) ← فتح المنفذ 8787 ← تثبيت Docker ← من مجلد deploy: ‏<span className="font-mono" dir="ltr">docker compose up -d --build</span>.
           الأسرار تُضبط في بيئة الخادم فقط (<span className="font-mono" dir="ltr">.env.server.local</span>) ولا تُوضع في متغيرات الواجهة.
         </p>
+      </div>
+
+      <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3">
+        <div className="flex items-center gap-2 mb-1">
+          <Icon name="Cpu" size={13} className="text-amber-300" />
+          <h3 className="text-[12px] font-bold text-slate-100">حواسيب أقوى مجانية للنماذج والاختبارات (طبقة ثانية)</h3>
+          <span className="chip ms-auto">GPU مؤقت / ائتماني</span>
+        </div>
+        <p className="text-[10px] text-slate-500 leading-relaxed mb-2">
+          لا يوجد خادم دائم مجاني أقوى من Oracle للاستضافة العامة؛ الأقوى مجانًا للنماذج هو GPU مؤقت أو ائتمانات حوسبة.
+          الخطة: يبقى Oracle للمنصة والاختبارات الخفيفة، وتُنقل النماذج والاختبارات الثقيلة إلى الطبقات التالية مع حفظ النتائج في تخزين المنصة.
+        </p>
+        <div className="grid md:grid-cols-2 gap-1.5 mb-2">
+          {[
+            ['Kaggle Notebooks', 'الأقوى متكررًا للاختبارات', 'T4 ×2 أو P100 مع 29GB رام، جلسات حتى 12 ساعة و20GB مخرجات محفوظة — شغّل الاختبارات بـ Save & Run All أو الجدولة، وليس خادمًا دائمًا.'],
+            ['Modal', 'نقل النماذج كنقاط GPU عند الطلب', 'خطة Starter: $30/شهر ائتمان حوسبة مجاني، GPUs حتى B200/H100، تخزين دائم ونقل 1TiB — الائتمان للحوسبة فقط لا Model APIs.'],
+            ['Lightning AI', 'تدريب واختبار GPU دفعات', 'حتى ~50 ساعة GPU مجانية مقاطعة من الائتمانات، 50GB تخزين دائم، وStudio مجاني يُعاد كل 4 ساعات.'],
+            ['Google Colab', 'اختبارات تفاعلية سريعة', 'GPU مجاني حتى ~12 ساعة لكن الحدود غير معلنة ومتغيرة، ولا يصلح في المجاني لاستضافة أو SSH.'],
+            ['Hugging Face Spaces', 'عروض نماذج عامة', 'CPU Basic: 2 vCPU و16GB و50GB، وGPU بالمنح المجتمعية أحيانًا — ينام بعد 48 ساعة خمول.'],
+            ['E2B', 'صناديق اختبار CPU معزولة', 'ائتمان مرة واحدة $100، حتى 8 vCPU و8GB وساعة/جلسة في Hobby — بلا GPU، مناسب لاختبارات الكود القصيرة.'],
+          ].map(([name, role, desc]) => (
+            <article key={name} className="rounded-xl border border-white/[0.06] bg-black/20 px-2.5 py-2">
+              <div className="flex items-center gap-1.5">
+                <h4 className="text-[11px] font-bold text-slate-100" dir="ltr">{name}</h4>
+                <span className="chip ms-auto shrink-0">{role}</span>
+              </div>
+              <p className="text-[10px] text-slate-400 leading-relaxed mt-1">{desc}</p>
+            </article>
+          ))}
+        </div>
+        <ul className="list-disc ps-5 space-y-1 text-[10px] text-slate-500 leading-relaxed">
+          <li>ائتمانات تجريبية مؤقتة فقط: AWS حتى $200 لستة أشهر، وGCP ‏$300 لتسعين يومًا (بلا GPU في التجربة المجانية)، وAzure ‏$200 لثلاثين يومًا — فعّل ميزانيات تنبيه قبل أي تشغيل.</li>
+          <li>إذا نفد المجاني لاحقًا، أرخص GPU مدفوع بالثانية حاليًا في الجداول العامة: RunPod Community مثل RTX A5000 من $0.16/ساعة — مدفوع وليس مجانيًا.</li>
+          <li>المعمارية المقترحة: Oracle للواجهة والاختبارات الخفيفة ← Kaggle/Lightning للاختبارات الدفعية المجدولة ← Modal لنقاط نماذج GPU عند الطلب ← حفظ كل النتائج والمخرجات في تخزين المنصة الدائم.</li>
+        </ul>
       </div>
 
       <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3">
