@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from './Icon'
-import { pcDo, pcExec, pcFile, formatBytes, cloudChat, keyedCloudChat, ollamaChat } from '../engine'
+import { pcDo, pcExec, pcFile, formatBytes, cloudChat, keyedCloudChat, ollamaChat, webLookup } from '../engine'
 import { useApp } from '../hooks/useAppState'
 
 const COMBOS = [
@@ -1731,42 +1731,166 @@ ${context}${desktopObservation}`
       return { player, pLane, lanes, sy }
     } catch { return null }
   }
-  const runnerPlayFlow = async () => {
+  /* معلومات اللعبة وكيف تُلعب قبل البدء (قاعدة معرفة محلية + ويب للباقي) */
+  const GAME_KB = {
+    subway: {
+      name: 'Subway Surfers',
+      info: 'لعبة جري لا نهائية (SYBO): تركض على 3 مسارات سكة حديد بين القطارات والحواجز واللافتات، وتجمع العملات وتتجنب الاصطدام.',
+      controls: '←/→ تبديل المسار، ↑ قفز فوق الحواجز المنخفضة، ↓ انزلاق تحت اللافتات. الاصطدام بقطار أو حاجز ينهي الجولة.',
+    },
+    snake: {
+      name: 'Snake',
+      info: 'ثعبان يطول بأكل التفاح؛ الاصطدام بالجدران أو بالجسم ينهي الجولة.',
+      controls: 'الأسهم الأربعة للتوجيه (بلا انعكاس مباشر).',
+    },
+  }
+  const gameBriefing = async (gameKey, displayName) => {
+    const kb = GAME_KB[gameKey]
+    if (kb) return [`🎮 ${kb.name} — معلومات: ${kb.info}`, `🎮 كيف تُلعب: ${kb.controls}`]
+    let extra = ''
+    try {
+      const r = await webLookup(`${displayName} game how to play controls`)
+      const raw = typeof r === 'string' ? r : (r?.text || r?.answer || r?.summary || '')
+      extra = String(raw).replace(/\s+/g, ' ').trim().slice(0, 220)
+    } catch { /* تجاهل */ }
+    return [`🎮 ${displayName}: سأفتحها وألعبها بالفأرة ولوحة المفاتيح${extra ? ` — ${extra}` : ''}`]
+  }
+  /* ذاكرة التعلم من الأخطاء: أسباب موت مسجلة تُعدّل عتبات رد الفعل في الجولات التالية */
+  const LESSONS_KEY = 'aios_game_lessons_v1'
+  const loadLessons = () => { try { return JSON.parse(localStorage.getItem(LESSONS_KEY) || '{}') } catch { return {} } }
+  const saveLessons = (o) => { try { localStorage.setItem(LESSONS_KEY, JSON.stringify(o)) } catch { /* ignore */ } }
+  const runnerParams = (gameKey) => {
+    const base = { jumpY: 600, slideY: 500, switchMargin: 0 }
+    const causes = (loadLessons()[gameKey] || {}).causes || {}
+    if (causes.barrier) base.jumpY = Math.max(440, 600 - causes.barrier * 35)
+    if (causes.sign) base.slideY = Math.min(560, 500 + causes.sign * 35)
+    if (causes.train) base.switchMargin = Math.min(200, causes.train * 60)
+    return base
+  }
+  const recordLesson = (gameKey, cause) => {
+    if (!cause || cause === 'timeout' || cause === 'stopped') return null
+    const all = loadLessons()
+    const cur = all[gameKey] || { deaths: 0, causes: {} }
+    cur.deaths = (cur.deaths || 0) + 1
+    cur.causes[cause] = (cur.causes[cause] || 0) + 1
+    cur.lastCause = cause
+    cur.updatedAt = new Date().toISOString()
+    all[gameKey] = cur
+    saveLessons(all)
+    return cur
+  }
+  /* لعب حي سريع: حلقة إدراك-قرار-فعل داخل عملية PowerShell واحدة (إطارات متتالية ~5-10/ثانية)
+     بدل لقطة ثم تفكير ثم ضغطة عبر HTTP. النتيجة وسبب الخسارة تُكتبان في ملف يقرأه التدفق. */
+  const runnerFastFlow = async () => {
     const t0 = Date.now()
-    const deadline = t0 + 4 * 60 * 1000
-    let lastJump = 0, lastSlide = 0, misses = 0, actions = 0
-    for (let iter = 0; iter < 400 && Date.now() < deadline; iter++) {
-      if (abortRef.current) return { seconds: Math.round((Date.now() - t0) / 1000), actions, reason: 'أوقف المستخدم' }
-      const shot = await pcDo({ op: 'shot.capture' }).catch(() => null)
-      if (!shot?.dataUrl) { await waitMs(400); continue }
-      const a = await analyzeRunnerFrame(shot.dataUrl)
-      if (!a || !a.player) {
-        misses++
-        if (misses >= 4) return { seconds: Math.round((Date.now() - t0) / 1000), actions, reason: 'انتهت الجولة' }
-        await waitMs(700)
-        continue
+    const fail = (reason) => ({ seconds: Math.round((Date.now() - t0) / 1000), actions: 0, reason, cause: null, learned: '' })
+    const params = runnerParams('subway')
+    let tmpDir = ''
+    try {
+      const tr = await pcExec('[System.IO.Path]::GetTempPath()', undefined, { shell: 'powershell.exe' })
+      tmpDir = String(tr.output || '').trim()
+    } catch { /* تجاهل */ }
+    if (!tmpDir) return fail('تعذر تحديد مجلد مؤقت')
+    const stopFile = `${tmpDir}aios_runner_stop.txt`
+    const resultFile = `${tmpDir}aios_runner_result.json`
+    const scriptFile = `${tmpDir}aios_runner.ps1`
+    const psLines = [
+      'Add-Type -AssemblyName System.Drawing',
+      'Add-Type -AssemblyName System.Windows.Forms',
+      "Add-Type -Namespace A -Name K -MemberDefinition '[DllImport(\"user32.dll\")] public static extern void keybd_event(byte b, byte s, uint f, UIntPtr e); [DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow(); [DllImport(\"user32.dll\", CharSet=CharSet.Auto)] public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder sb, int n);'",
+      'try { $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $W = $b.Width; $H = $b.Height } catch { $W = 1920; $H = 1080 }',
+      '$sx = $W / 1920.0; $sy = $H / 1080.0',
+      '$bmp = New-Object System.Drawing.Bitmap $W, $H',
+      '$g = [System.Drawing.Graphics]::FromImage($bmp)',
+      `$stopFile = '${stopFile}'`,
+      `$resultFile = '${resultFile}'`,
+      '$deadline = (Get-Date).AddSeconds(300)',
+      `$jumpY0 = ${params.jumpY}; $slideY0 = ${params.slideY}; $switchMargin = ${params.switchMargin}`,
+      "$VK = @{ up = 38; down = 40; left = 37; right = 39 }",
+      '$actions = 0; $misses = 0; $lastJump = [DateTime]::MinValue; $lastSlide = [DateTime]::MinValue; $cause = \'timeout\'; $lastLow = $false; $lastHigh = $false; $reason = \'timeout\'',
+      'function Send-Key($k) { $v = $VK[$k]; [A.K]::keybd_event($v, 0, 0, [System.UIntPtr]::Zero); Start-Sleep -Milliseconds 30; [A.K]::keybd_event($v, 0, 2, [System.UIntPtr]::Zero) }',
+      'function Lane-Center($lane, $y) { return 960 * $sx + ($lane - 1) * (140 * $sx + [Math]::Max(0, $y - 300 * $sy) * 0.62) }',
+      '$startTime = Get-Date',
+      'while ($true) {',
+      '  if (Test-Path $stopFile) { $reason = \'stopped\'; break }',
+      '  if ((Get-Date) -gt $deadline) { $reason = \'timeout\'; break }',
+      "  $fgSb = New-Object System.Text.StringBuilder 256; [A.K]::GetWindowText([A.K]::GetForegroundWindow(), $fgSb, 256) | Out-Null; if ($fgSb.ToString() -notmatch 'Chrome') { Start-Sleep -Milliseconds 300; continue }",
+      '  $g.CopyFromScreen(0, 0, 0, 0, $bmp.Size)',
+      '  $rect = New-Object System.Drawing.Rectangle 0, 0, $W, $H',
+      '  $data = $bmp.LockBits($rect, [System.Drawing.Imaging.ImageLockMode]::ReadOnly, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)',
+      '  $stride = $data.Stride; $bytes = New-Object byte[] ($stride * $H); [System.Runtime.InteropServices.Marshal]::Copy($data.Scan0, $bytes, 0, $bytes.Length); $bmp.UnlockBits($data)',
+      '  $wx = 0; $wy = 0; $wn = 0',
+      '  for ($y = [int](620 * $sy); $y -lt 900 * $sy; $y += 6) { for ($x = [int](350 * $sx); $x -lt 1570 * $sx; $x += 6) { $i = ($y * $stride) + ($x * 4); if ($bytes[$i + 2] -gt 215 -and $bytes[$i + 1] -gt 215 -and $bytes[$i] -gt 205) { $wn++; $wx += $x; $wy += $y } } }',
+      '  if ($wn -lt 25) { $misses++; if ($misses -ge 6) { $reason = \'death\'; break }; Start-Sleep -Milliseconds 120; continue }',
+      '  $misses = 0; $px = $wx / $wn; $py = $wy / $wn',
+      '  $pLane = 1; $bestD = 1e18; for ($L = 0; $L -lt 3; $L++) { $d = [Math]::Abs($px - (Lane-Center $L $py)); if ($d -lt $bestD) { $bestD = $d; $pLane = $L } }',
+      '  $lanes = @()',
+      '  for ($L = 0; $L -lt 3; $L++) {',
+      '    $nearY = -1; $lowB = $false; $highB = $false',
+      '    for ($y = [int](700 * $sy); $y -ge 360 * $sy; $y -= [int](14 * $sy)) {',
+      '      $cx = Lane-Center $L $y; $hw = (55 + [Math]::Max(0, $y - 320 * $sy) * 0.34) * $sx',
+      '      $blocked = 0; $total = 0',
+      '      for ($x = [int]($cx - $hw); $x -le $cx + $hw; $x += 8) {',
+      '        if ([Math]::Abs($x - $px) -lt 70 * $sx -and [Math]::Abs($y - $py) -lt 90 * $sy) { continue }',
+      '        $total++; $i = ($y * $stride) + ($x * 4); $r = $bytes[$i + 2]; $gg = $bytes[$i + 1]; $b = $bytes[$i]',
+      '        if ((($r -ge 60) -and ($r -le 145) -and ($gg -ge 40) -and ($gg -le 115) -and ($b -ge 120) -and ($b -le 205)) -or (($r -gt 205) -and ($gg -gt 150) -and ($b -lt 135)) -or (($r -gt 170) -and ($gg -lt 105) -and ($b -lt 105))) { $blocked++ }',
+      '      }',
+      '      if ($total -gt 0 -and ($blocked / $total) -gt 0.3) { if ($nearY -lt 0) { $nearY = $y }; if ($y -gt 580 * $sy) { $lowB = $true }; if ($y -lt 500 * $sy) { $highB = $true } }',
+      '    }',
+      '    $lanes += @{ lane = $L; nearY = $nearY; low = $lowB; high = $highB }',
+      '  }',
+      '  $my = $lanes[$pLane]; $lastLow = $my.low; $lastHigh = $my.high',
+      '  $key = $null',
+      '  if ($my.nearY -ge 0) {',
+      '    if (($my.nearY -gt $jumpY0 * $sy) -and $my.low -and (((Get-Date) - $lastJump).TotalMilliseconds -gt 900)) { $key = \'up\'; $lastJump = Get-Date }',
+      '    elseif ($my.high -and -not $my.low -and ($my.nearY -lt $slideY0 * $sy) -and (((Get-Date) - $lastSlide).TotalMilliseconds -gt 900)) { $key = \'down\'; $lastSlide = Get-Date }',
+      '    else {',
+      '      $others = $lanes | Where-Object { $_.lane -ne $pLane } | Sort-Object @{ Expression = { if ($_.nearY -lt 0) { 99999 } else { $_.nearY } }; Descending = $true }',
+      '      $tgt = $others[0]',
+      '      if ($tgt -and (($tgt.nearY -lt 0) -or (($tgt.nearY - $switchMargin * $sy) -lt $my.nearY))) { if ($tgt.lane -gt $pLane) { $key = \'right\' } else { $key = \'left\' } }',
+      '      elseif (($my.nearY -gt $jumpY0 * $sy) -and (((Get-Date) - $lastJump).TotalMilliseconds -gt 900)) { $key = \'up\'; $lastJump = Get-Date }',
+      '    }',
+      '  }',
+      '  if ($key) { Send-Key $key; $actions++ }',
+      '  Start-Sleep -Milliseconds 55',
+      '}',
+      "if ($reason -eq 'death') { if ($lastLow -and -not $lastHigh) { $cause = 'barrier' } elseif ($lastHigh -and -not $lastLow) { $cause = 'sign' } else { $cause = 'train' } }",
+      "$res = @{ seconds = [int]((Get-Date) - $startTime).TotalSeconds; actions = $actions; reason = $reason; cause = $cause }",
+      '$res | ConvertTo-Json | Set-Content -Path $resultFile -Encoding ASCII',
+      'exit',
+    ]
+    const psScript = psLines.join('\r\n')
+    try { await pcFile({ action: 'write', path: scriptFile, content: psScript }) } catch { /* تجاهل */ }
+    await pcExec(`Remove-Item -LiteralPath '${stopFile}' -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath '${resultFile}' -Force -ErrorAction SilentlyContinue`, undefined, { shell: 'powershell.exe' }).catch(() => {})
+    await pcExec(`Start-Process powershell -ArgumentList '-ExecutionPolicy','Bypass','-File','${scriptFile}' -WindowStyle Hidden`, undefined, { shell: 'powershell.exe' })
+    const deadline = Date.now() + 6 * 60 * 1000
+    let result = null
+    while (Date.now() < deadline) {
+      if (abortRef.current) {
+        try { await pcFile({ action: 'write', path: stopFile, content: 'stop' }) } catch { /* ignore */ }
+        await waitMs(1600)
+        break
       }
-      misses = 0
-      const my = a.lanes[a.pLane]
-      let key = null
-      if (my.nearY !== null) {
-        if (my.nearY > 600 * a.sy && my.lowBlocked && Date.now() - lastJump > 900) {
-          key = 'up'
-          lastJump = Date.now()
-        } else if (my.highBlocked && !my.lowBlocked && Date.now() - lastSlide > 900) {
-          key = 'down'
-          lastSlide = Date.now()
-        } else {
-          const others = a.lanes.filter((l) => l.lane !== a.pLane).sort((p, q) => (q.nearY ?? Infinity) - (p.nearY ?? Infinity))
-          const target = others[0]
-          if (target && (target.nearY === null || target.nearY < my.nearY)) key = target.lane > a.pLane ? 'right' : 'left'
-          else if (my.nearY > 600 * a.sy && Date.now() - lastJump > 900) { key = 'up'; lastJump = Date.now() }
-        }
-      }
-      if (key) { await pcDo({ op: 'key.press', keys: key }); actions++ }
-      await waitMs(320)
+      await waitMs(2500)
+      try {
+        const rf = await pcFile({ action: 'read', path: resultFile })
+        const txt = String(rf?.content || '')
+        if (txt.trim()) { result = JSON.parse(txt.replace(/^\uFEFF/, '')); break }
+      } catch { /* بعد */ }
     }
-    return { seconds: Math.round((Date.now() - t0) / 1000), actions, reason: 'انتهت مهلة الجري' }
+    if (!result) {
+      try { await pcFile({ action: 'write', path: stopFile, content: 'stop' }) } catch { /* ignore */ }
+      return fail('انتهت مهلة انتظار نتيجة اللعب الحي')
+    }
+    const lesson = recordLesson('subway', result.cause)
+    const learned = lesson && result.cause ? ` (درس مسجل ضد «${result.cause}» — عُدّلت العتبات للجولة التالية حتى لا يتكرر الخطأ)` : ''
+    return {
+      seconds: Number(result.seconds) || 0,
+      actions: Number(result.actions) || 0,
+      reason: result.reason === 'death' ? 'خسر الجولة' : result.reason === 'stopped' ? 'أوقف المستخدم' : 'انتهت مهلة الجري',
+      cause: result.cause || null,
+      learned,
+    }
   }
 
   const playGameFlow = async (term, targetApples = 20, game = 'snake') => {
@@ -1781,6 +1905,7 @@ ${context}${desktopObservation}`
     if (game === 'subway') {
       const navSub = await navigateChromeByMouse('https://poki.com/en/g/subway-surfers', /subway/i, 11000)
       lines.push(navSub ? 'فُتحت Subway Surfers من بوكي بالفأرة وتحقّق العنوان' : 'كُتب رابط بوكي لكن العنوان لم يصبح Subway كما هو متوقع (راجع اللقطة)')
+      for (const bl of await gameBriefing('subway', 'Subway Surfers')) lines.push(bl)
       await waitMs(5000)
       const adsClosedSub = await dismissAdsFlow()
       if (adsClosedSub) lines.push(`أُغلقت ${adsClosedSub} علامة إعلان (×)`)
@@ -1794,9 +1919,9 @@ ${context}${desktopObservation}`
       } catch { /* تجاهل */ }
       lines.push('ضُغط PRESS TO PLAY — بدء الجري بين القطارات')
       await waitMs(2200)
-      const res = await runnerPlayFlow()
+      const res = await runnerFastFlow()
       try { const r = await pcDo({ op: 'shot.capture' }); if (r?.dataUrl) setShot(r.dataUrl) } catch { /* تجاهل */ }
-      lines.push(`🚆 نتيجة جري القطارات: صمدت ${res.seconds} ثانية بـ${res.actions} حركة (قفز/انزلاق/تبديل مسار) — ${res.reason}`)
+      lines.push(`🚆 نتيجة جري القطارات (حلقة فيديو حية): صمدت ${res.seconds} ثانية بـ${res.actions} حركة (قفز/انزلاق/تبديل مسار) — ${res.reason}${res.learned}`)
       lines.push(res.seconds >= 20 ? '✅ لعب الذكاء فعليًا: جري وتفادٍ بين القطارات' : '⚠️ توقّف الجري مبكرًا — راجع اللقطة النهائية')
       return lines.join('\n')
     }
@@ -2252,6 +2377,7 @@ ${context}${desktopObservation}`
       if (eatenRun > best) best = eatenRun
       return { eaten: eatenRun, best, restarts, reason }
     }
+    for (const bl of await gameBriefing('snake', 'Snake')) lines.push(bl)
     try {
       const res = await smartPlay()
       try { const r = await pcDo({ op: 'shot.capture' }); if (r?.dataUrl) setShot(r.dataUrl) } catch { /* تجاهل */ }
