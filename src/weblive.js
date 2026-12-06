@@ -354,14 +354,22 @@ export async function fetchUrlText(rawUrl, { signal } = {}) {
   if (target.protocol !== 'https:' && target.protocol !== 'http:') return null
   try {
     const res = await http.fetch(`https://r.jina.ai/${target.href}`, { signal, timeoutMs: 30000 })
-    if (res.status < 200 || res.status >= 300 || !String(res.body || '').trim()) return null
-    const body = String(res.body)
-    const titleLine = body.split('\n').find((l) => l.startsWith('Title:'))
-    const title = titleLine ? titleLine.replace(/^Title:\s*/, '').trim().slice(0, 160) : target.hostname
-    return { kind: 'page', title, notes: body.slice(0, 9000), sources: [{ title, url: target.href, host: target.hostname }] }
-  } catch {
-    return null
-  }
+    if (res.status >= 200 && res.status < 300 && String(res.body || '').trim()) {
+      const body = String(res.body)
+      const titleLine = body.split('\n').find((l) => l.startsWith('Title:'))
+      const title = titleLine ? titleLine.replace(/^Title:\s*/, '').trim().slice(0, 160) : target.hostname
+      return { kind: 'page', title, notes: body.slice(0, 9000), sources: [{ title, url: target.href, host: target.hostname }] }
+    }
+  } catch { /* احتياط عبر خادمنا أدناه */ }
+  /* احتياط: وكيل الخادم /api/fetch (نفس حارس الروابط العامة) عندما يفشل Jina */
+  try {
+    const data = await http.getJSON(`/api/fetch?url=${encodeURIComponent(target.href)}`, { signal, timeoutMs: 20000 })
+    if (data?.text) {
+      const title = String(data.title || target.hostname).slice(0, 160)
+      return { kind: 'page', title, notes: String(data.text).slice(0, 9000), sources: [{ title, url: target.href, host: target.hostname }] }
+    }
+  } catch { /* ignore */ }
+  return null
 }
 
 /** بحث عام عبر DuckDuckGo Instant API (بلا مفتاح) — ملخصات ونتائج ذات صلة. */

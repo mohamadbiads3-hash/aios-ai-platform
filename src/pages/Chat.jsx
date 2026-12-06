@@ -8,7 +8,7 @@ import {
   ollamaChat, ollamaUnload, comfyGenerate, comfyPing, translateImagePrompt, cloudChat, cloudVision, fileToBase64, webLookup, keyedCloudChat,
 } from '../engine'
 import { storage } from '../lib/storage'
-import { wantsTimeInfo } from '../weblive'
+import { wantsTimeInfo, fetchUrlText } from '../weblive'
 import { useRecognition, useSpeaking } from '../hooks/useSpeech'
 import { saveGeneratedImage, saveTextFile, saveBlobFile } from '../fileExport'
 
@@ -467,6 +467,20 @@ export default function Chat({ capabilityId, setCapabilityId }) {
     for (const t of textAtts) {
       fullPrompt += `\n\n--- ملف مرفق: ${t.name} ---\n${t.text}`
     }
+    /* روابط داخل الرسالة: اجلب محتوى الصفحة فعليًا (أي موقع) واحقنه في السياق قبل التوليد */
+    const urlSources = []
+    let urlNotesText = ''
+    const foundUrls = [...new Set(typed.match(/https?:\/\/[^\s<>"')]+/g) || [])].slice(0, 2)
+    for (const u of foundUrls) {
+      try {
+        const fetched = await fetchUrlText(u)
+        if (fetched?.notes) {
+          fullPrompt += `\n\n--- محتوى الرابط: ${fetched.title} (${u}) ---\n${fetched.notes}`
+          urlNotesText += `\n\n### ${fetched.title}\n${u}\n\n${fetched.notes}`
+          for (const s of fetched.sources || []) urlSources.push(s)
+        }
+      } catch { /* تجاهل — سيجيب بالبحث العام */ }
+    }
 
     let convId = activeId
     const currentConv = conversations.find((c) => c.id === convId)
@@ -513,7 +527,7 @@ export default function Chat({ capabilityId, setCapabilityId }) {
       let notes = ''
       let sources = []
       let directResult = null
-      const wantWeb = !!settings.webSearch && (activeCaps.some((c) => c.id === 'web-search' || c.mode === 'web') || needsFreshInfo(typed) || wantsTimeInfo(typed) || /https?:\/\//.test(typed) || /^\s*\/(بحث|search)\b/.test(typed))
+      const wantWeb = !!settings.webSearch && !urlSources.length && (activeCaps.some((c) => c.id === 'web-search' || c.mode === 'web') || needsFreshInfo(typed) || wantsTimeInfo(typed) || /https?:\/\//.test(typed) || /^\s*\/(بحث|search)\b/.test(typed))
       if (wantWeb) {
         setStage(convId, assistantMsg.id, STAGE_LABEL.search, 'active')
         /* القدرة الخارقة «الباحث المعمّق» تُجري جولتي بحث حقيقيتين بزوايا مختلفة */
@@ -569,7 +583,9 @@ export default function Chat({ capabilityId, setCapabilityId }) {
         setStage(convId, assistantMsg.id, STAGE_LABEL.search, notes ? 'done' : 'fail')
         finalText = notes
           ? `### نتائج بحث الويب\n\n**الموضوع:** ${typed}\n\n${notes}\n\n---\n_عُرضت نتائج البحث فقط لعدم اختيار نموذج بعد — اختر نموذجًا من الإعدادات للحصول على إجابة محلّلة من هذه النتائج._`
-          : `### لم يُعثر على نتائج\n\nتعذّر جلب معلومات من الويب عن: ${typed}. أعد صياغة الطلب أو تحقق من الاتصال.`
+          : urlNotesText
+            ? `### محتوى الرابط المجلب فعليًا\n${urlNotesText}\n\n---\n_جُلب هذا المحتوى من الرابط مباشرة — اختر نموذجًا من الإعدادات للحصول على إجابة محلّلة منه._`
+            : `### لم يُعثر على نتائج\n\nتعذّر جلب معلومات من الويب عن: ${typed}. أعد صياغة الطلب أو تحقق من الاتصال.`
         patchAssistant(convId, assistantMsg.id, { content: finalText, streaming: false })
       } else if (directResult?.via === 'time') {
         setStage(convId, assistantMsg.id, STAGE_LABEL.search, 'done')

@@ -283,6 +283,60 @@ app.get('/api/rss', async (req, res) => {
   }
 })
 
+// قارئ صفحات عام: يجلب أي صفحة https عامة ويحوّلها نصًا (تجاوز CORS) — نفس حارس RSS + حد معدل وحجم.
+app.get('/api/fetch', async (req, res) => {
+  const url = String(req.query?.url || '').trim()
+  if (!isPublicFeedUrl(url)) {
+    return res.status(400).json({ error: { code: 'BAD_URL', message: 'الرابط يجب أن يكون https عامًا.' } })
+  }
+  const key = req.ip || 'local'
+  const now = Date.now()
+  const recent = (newsBuckets.get(key) || []).filter((t) => now - t < 60000)
+  if (recent.length >= 30) {
+    return res.status(429).json({ error: { code: 'RATE_LIMITED', message: 'طلبات جلب كثيرة — حاول بعد قليل.' } })
+  }
+  recent.push(now)
+  newsBuckets.set(key, recent)
+  try {
+    const ctl = new AbortController()
+    const timer = setTimeout(() => ctl.abort(), 15000)
+    let upstream
+    try {
+      upstream = await fetch(url, { signal: ctl.signal, redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (compatible; AIOS-Reader/1.0)', Accept: 'text/html,text/plain;q=0.9' } })
+    } finally {
+      clearTimeout(timer)
+    }
+    if (!upstream.ok) return res.status(502).json({ error: { code: 'UPSTREAM_ERROR', message: `تعذر جلب الصفحة (${upstream.status}).` } })
+    if (!isPublicFeedUrl(upstream.url)) return res.status(400).json({ error: { code: 'BAD_REDIRECT', message: 'الرابط حوّل إلى موقع خاص.' } })
+    const ct = String(upstream.headers.get('content-type') || '')
+    if (!/text\/html|text\/plain|application\/xhtml/i.test(ct)) return res.status(415).json({ error: { code: 'UNSUPPORTED_TYPE', message: 'ليس صفحة HTML/نصية.' } })
+    const reader = upstream.body.getReader()
+    let total = 0
+    const chunks = []
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      total += value.length
+      if (total > 2 * 1024 * 1024) { try { await reader.cancel() } catch { /* ignore */ } break }
+      chunks.push(Buffer.from(value))
+    }
+    const html = Buffer.concat(chunks).toString('utf8')
+    const titleM = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)
+    const title = titleM ? titleM[1].replace(/\s+/g, ' ').trim().slice(0, 160) : ''
+    const text = html
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+      .replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n\n').trim().slice(0, 12000)
+    res.setHeader('Cache-Control', 'public, max-age=300')
+    return res.json({ title, text, url: upstream.url })
+  } catch {
+    return res.status(502).json({ error: { code: 'FETCH_UPSTREAM_ERROR', message: 'تعذّر جلب الصفحة حاليًا.' } })
+  }
+})
+
 app.use('/api/llm', (_req, res) => res.status(404).json({ error: { code: 'NOT_FOUND', message: 'مسار خدمة النماذج غير معروف.' } }))
 
 // A single Node deployment can serve the built Vite app and its API under one

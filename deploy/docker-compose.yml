@@ -1,0 +1,15 @@
+services:
+  aios:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: aios
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      - NODE_ENV=production
+      - PORT=8787
+    env_file:
+      - path: ../.env.server.local
+        required: false
