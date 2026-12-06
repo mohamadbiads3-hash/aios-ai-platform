@@ -95,7 +95,7 @@ function matchMegaMission(q) {
 /* عمليات حتمية قصيرة تُلتقط قبل تخطيط النموذج */
 function matchPlayGame(q) {
   const t = String(q || '')
-  if (!/(العب|شغّل لعبة|شغل لعبة|play)/i.test(t)) return null
+  if (!/(العب|جرّب|جرب|شغّل لعبة|شغل لعبة|play)/i.test(t)) return null
   const m = t.match(/ابحث\s+(?:في\s+)?(?:جوجل|google)?\s*(?:عن\s+)?(.+?)(?:\s+والعب|\s+ثم|\s+وبعدها|$)/)
   let target = 20
   const numM = t.match(/(\d{1,3}|[٠-٩]{1,3})/)
@@ -104,7 +104,7 @@ function matchPlayGame(q) {
     if (Number.isFinite(n) && n >= 1 && n <= 100) target = n
   } else if (/ثلاثين|ثلاثون/.test(t)) target = 30
   else if (/خمسين|خمسون/.test(t)) target = 50
-  return { term: m?.[1]?.trim() || null, target }
+  return { term: m?.[1]?.trim() || null, target, game: /subway|سبواي|سيرفرز|قطار|train/i.test(t) ? 'subway' : 'snake' }
 }
 
 function matchInstallApp(q) {
@@ -716,7 +716,7 @@ export default function ControlDeck({ online, info, onConnect, conversationOnly 
         return
       }
       const playJob = matchPlayGame(q)
-      if (playJob) { await runDeterministic(() => playGameFlow(playJob.term, playJob.target), 'بحث ولعب لعبة', 'تعذّر لعب اللعبة'); return }
+      if (playJob) { await runDeterministic(() => playGameFlow(playJob.term, playJob.target, playJob.game), 'بحث ولعب لعبة', 'تعذّر لعب اللعبة'); return }
       const gSearch = matchGoogleSearch(q)
       if (gSearch) { await runDeterministic(() => googleSearchFlow(gSearch.term), `بحث جوجل: ${gSearch.term}`, 'تعذّر بحث جوجل'); return }
       const oUrl = matchOpenUrl(q)
@@ -1614,7 +1614,162 @@ ${context}${desktopObservation}`
   }
 
   /* لعب لعبة: بحث جوجل أولًا (إن طُلب) ثم لعبة ثعبان جوجل وتحريكها بالأسهم */
-  const playGameFlow = async (term, targetApples = 20) => {
+  /* كشف أزرار إغلاق الإعلانات (علامة × بيضاء على خلفية داكنة) من بكسلات اللقطة */
+  const findAdCloseMarks = async (dataUrl) => {
+    try {
+      const img = await new Promise((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = reject; i.src = dataUrl })
+      const w = img.naturalWidth
+      const h = img.naturalHeight
+      if (!w || !h) return []
+      const cv = document.createElement('canvas')
+      cv.width = w
+      cv.height = h
+      const cx = cv.getContext('2d', { willReadFrequently: true })
+      cx.drawImage(img, 0, 0)
+      const px = cx.getImageData(0, 0, w, h).data
+      const whiteAt = (x, y) => { if (x < 0 || y < 0 || x >= w || y >= h) return false; const i = (y * w + x) * 4; return px[i] > 205 && px[i + 1] > 205 && px[i + 2] > 205 }
+      const darkAt = (x, y) => { if (x < 0 || y < 0 || x >= w || y >= h) return false; const i = (y * w + x) * 4; return px[i] + px[i + 1] + px[i + 2] < 320 }
+      const candidates = []
+      for (let y = Math.floor(h * 0.04); y < Math.floor(h * 0.9); y += 5) {
+        for (let x = Math.floor(w * 0.04); x < Math.floor(w * 0.98); x += 5) {
+          let hits = 0
+          let total = 0
+          for (let t = -9; t <= 9; t += 3) {
+            total++
+            if (whiteAt(x + t, y + t)) hits++
+            if (t !== 0) { total++; if (whiteAt(x + t, y - t)) hits++ }
+          }
+          if (hits / total < 0.62) continue
+          const darks = [[13, 0], [-13, 0], [0, 13], [0, -13], [11, 11], [-11, -11]].filter(([dx, dy]) => darkAt(x + dx, y + dy)).length
+          if (darks < 2) continue
+          candidates.push({ x, y, score: hits / total, right: x > w * 0.6 })
+        }
+      }
+      candidates.sort((a, b) => (Number(b.right) - Number(a.right)) || (b.score - a.score))
+      const picked = []
+      for (const c of candidates) {
+        if (picked.some((p) => Math.abs(p.x - c.x) < 30 && Math.abs(p.y - c.y) < 30)) continue
+        picked.push(c)
+        if (picked.length >= 4) break
+      }
+      return picked
+    } catch { return [] }
+  }
+  /* إغلاق الإعلانات الظاهرة (×) بتكرار حتى تختفي أو تنفد المحاولات */
+  const dismissAdsFlow = async (maxTries = 6) => {
+    let closed = 0
+    for (let i = 0; i < maxTries; i++) {
+      const shot = await pcDo({ op: 'shot.capture' }).catch(() => null)
+      if (!shot?.dataUrl) break
+      const marks = await findAdCloseMarks(shot.dataUrl)
+      if (!marks.length) break
+      await glideClick(marks[0].x, marks[0].y)
+      closed++
+      await waitMs(1600)
+    }
+    return closed
+  }
+
+  /* تحليل إطار لعبة الجري (Subway Surfers): موضع اللاعب ومساراته والعوائق */
+  const analyzeRunnerFrame = async (dataUrl) => {
+    try {
+      const img = await new Promise((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = reject; i.src = dataUrl })
+      const w = img.naturalWidth
+      const h = img.naturalHeight
+      if (!w || !h) return null
+      const cv = document.createElement('canvas')
+      cv.width = w
+      cv.height = h
+      const cx = cv.getContext('2d', { willReadFrequently: true })
+      cx.drawImage(img, 0, 0)
+      const px = cx.getImageData(0, 0, w, h).data
+      const sx = w / 1920
+      const sy = h / 1080
+      const at = (x, y) => { const i = (Math.min(h - 1, Math.max(0, Math.round(y))) * w + Math.min(w - 1, Math.max(0, Math.round(x)))) * 4; return [px[i], px[i + 1], px[i + 2]] }
+      let wx = 0, wy = 0, wn = 0
+      for (let y = Math.round(620 * sy); y < 900 * sy; y += 4) {
+        for (let x = Math.round(350 * sx); x < 1570 * sx; x += 4) {
+          const [r, g, b] = at(x, y)
+          if (r > 215 && g > 215 && b > 205) { wn++; wx += x; wy += y }
+        }
+      }
+      const player = wn >= 25 ? { x: wx / wn, y: wy / wn } : null
+      const laneCenter = (lane, y) => 960 * sx + (lane - 1) * (140 * sx + Math.max(0, y - 300 * sy) * 0.62)
+      const laneHalfW = (y) => (55 + Math.max(0, y - 320 * sy) * 0.34) * sx
+      let pLane = 1
+      if (player) {
+        let best = Infinity
+        for (let L = 0; L < 3; L++) { const d = Math.abs(player.x - laneCenter(L, player.y)); if (d < best) { best = d; pLane = L } }
+      }
+      const isObstacle = (r, g, b) =>
+        (r >= 60 && r <= 145 && g >= 40 && g <= 115 && b >= 120 && b <= 205) ||
+        (r > 205 && g > 150 && b < 135) ||
+        (r > 170 && g < 105 && b < 105)
+      const lanes = []
+      for (let L = 0; L < 3; L++) {
+        let nearY = null
+        let lowBlocked = false
+        let highBlocked = false
+        for (let y = Math.round(700 * sy); y >= Math.round(360 * sy); y -= Math.max(6, Math.round(14 * sy))) {
+          const cxp = laneCenter(L, y)
+          const hw = laneHalfW(y)
+          let blocked = 0, total = 0
+          for (let x = Math.round(cxp - hw); x <= cxp + hw; x += 8) {
+            if (player && Math.abs(x - player.x) < 70 * sx && Math.abs(y - player.y) < 90 * sy) continue
+            total++
+            const [r, g, b] = at(x, y)
+            if (isObstacle(r, g, b)) blocked++
+          }
+          if (total > 0 && blocked / total > 0.3) {
+            if (nearY === null) nearY = y
+            if (y > 580 * sy) lowBlocked = true
+            if (y < 500 * sy) highBlocked = true
+          }
+        }
+        lanes.push({ lane: L, nearY, lowBlocked, highBlocked })
+      }
+      return { player, pLane, lanes, sy }
+    } catch { return null }
+  }
+  const runnerPlayFlow = async () => {
+    const t0 = Date.now()
+    const deadline = t0 + 4 * 60 * 1000
+    let lastJump = 0, lastSlide = 0, misses = 0, actions = 0
+    for (let iter = 0; iter < 400 && Date.now() < deadline; iter++) {
+      if (abortRef.current) return { seconds: Math.round((Date.now() - t0) / 1000), actions, reason: 'أوقف المستخدم' }
+      const shot = await pcDo({ op: 'shot.capture' }).catch(() => null)
+      if (!shot?.dataUrl) { await waitMs(400); continue }
+      const a = await analyzeRunnerFrame(shot.dataUrl)
+      if (!a || !a.player) {
+        misses++
+        if (misses >= 4) return { seconds: Math.round((Date.now() - t0) / 1000), actions, reason: 'انتهت الجولة' }
+        await waitMs(700)
+        continue
+      }
+      misses = 0
+      const my = a.lanes[a.pLane]
+      let key = null
+      if (my.nearY !== null) {
+        if (my.nearY > 600 * a.sy && my.lowBlocked && Date.now() - lastJump > 900) {
+          key = 'up'
+          lastJump = Date.now()
+        } else if (my.highBlocked && !my.lowBlocked && Date.now() - lastSlide > 900) {
+          key = 'down'
+          lastSlide = Date.now()
+        } else {
+          const others = a.lanes.filter((l) => l.lane !== a.pLane).sort((p, q) => (q.nearY ?? Infinity) - (p.nearY ?? Infinity))
+          const target = others[0]
+          if (target && (target.nearY === null || target.nearY < my.nearY)) key = target.lane > a.pLane ? 'right' : 'left'
+          else if (my.nearY > 600 * a.sy && Date.now() - lastJump > 900) { key = 'up'; lastJump = Date.now() }
+        }
+      }
+      if (key) { await pcDo({ op: 'key.press', keys: key }); actions++ }
+      await waitMs(320)
+    }
+    return { seconds: Math.round((Date.now() - t0) / 1000), actions, reason: 'انتهت مهلة الجري' }
+  }
+
+  const playGameFlow = async (term, targetApples = 20, game = 'snake') => {
     const lines = []
     if (term) {
       lines.push(await googleSearchFlow(term))
@@ -1623,6 +1778,28 @@ ${context}${desktopObservation}`
     }
     await waitMs(1500)
     /* فتح اللعبة كإنسان: تركيز كروم ← شريط العنوان ← كتابة الرابط ← Enter */
+    if (game === 'subway') {
+      const navSub = await navigateChromeByMouse('https://poki.com/en/g/subway-surfers', /subway/i, 11000)
+      lines.push(navSub ? 'فُتحت Subway Surfers من بوكي بالفأرة وتحقّق العنوان' : 'كُتب رابط بوكي لكن العنوان لم يصبح Subway كما هو متوقع (راجع اللقطة)')
+      await waitMs(5000)
+      const adsClosedSub = await dismissAdsFlow()
+      if (adsClosedSub) lines.push(`أُغلقت ${adsClosedSub} علامة إعلان (×)`)
+      await ensureChromeForeground()
+      try {
+        const scr = await pcDo({ op: 'screen.info' })
+        const sw = Number(scr?.screen?.width) || 1920
+        const sh = Number(scr?.screen?.height) || 1080
+        await glideOnly(Math.round(sw * 0.58), Math.round(sh * 0.444), 300)
+        await pcDo({ op: 'mouse.click', x: Math.round(sw * 0.58), y: Math.round(sh * 0.444), button: 'left', count: 1 })
+      } catch { /* تجاهل */ }
+      lines.push('ضُغط PRESS TO PLAY — بدء الجري بين القطارات')
+      await waitMs(2200)
+      const res = await runnerPlayFlow()
+      try { const r = await pcDo({ op: 'shot.capture' }); if (r?.dataUrl) setShot(r.dataUrl) } catch { /* تجاهل */ }
+      lines.push(`🚆 نتيجة جري القطارات: صمدت ${res.seconds} ثانية بـ${res.actions} حركة (قفز/انزلاق/تبديل مسار) — ${res.reason}`)
+      lines.push(res.seconds >= 20 ? '✅ لعب الذكاء فعليًا: جري وتفادٍ بين القطارات' : '⚠️ توقّف الجري مبكرًا — راجع اللقطة النهائية')
+      return lines.join('\n')
+    }
     const navOk = await navigateChromeByMouse('https://www.google.com/fbx?fbx=snake_arcade', /snake/i, 11000)
     lines.push(navOk ? 'فُتحت لعبة الثعبان (Google Snake) بكتابة رابطها في شريط العنوان وتحقّق العنوان' : 'كُتب رابط اللعبة في شريط العنوان لكن العنوان لم يصبح Snake كما هو متوقع (راجع اللقطة)')
     await waitMs(2500)
@@ -1632,6 +1809,8 @@ ${context}${desktopObservation}`
       chromeTitle0 = (wl0.windows || []).find((w) => /snake/i.test(w.title || ''))?.title || ''
     } catch { /* تجاهل */ }
     await ensureChromeForeground()
+    const adsClosed = await dismissAdsFlow()
+    if (adsClosed) lines.push(`أُغلقت ${adsClosed} علامة إعلان (×) قبل بدء اللعب`)
     try { const r = await pcDo({ op: 'shot.capture' }); if (r?.dataUrl) { setShot(r.dataUrl); lines.push('📸 شاشة لعبة الثعبان') } } catch { /* تجاهل */ }
     /* زر «بدء اللعب» يُحدَّد من بكسلات اللقطة نفسها (أزرار جوجل الزرقاء #1a73e8):
        محتوى كروم لا يظهر في شجرة UIA، والإحداثيات الثابتة تخطئ باختلاف موضع النافذة */
