@@ -635,6 +635,17 @@ export default function PcControl() {
               >
                 <Icon name="MousePointer2" size={11} /> {bigCursor ? 'إيقاف المؤشر الكبير' : 'المؤشر الكبير المرئي'}
               </button>
+              <button
+                type="button"
+                disabled={!online}
+                onClick={() => {
+                  window.dispatchEvent(new CustomEvent('aios-run-task', { detail: 'مهمة عملاقة معقدة جدا جدا وطويلة بالفأرة والرؤية' }))
+                  document.querySelector('#pc-assistant-prompt')?.scrollIntoView({ block: 'center' })
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-400 px-3 py-1.5 text-[11px] font-extrabold text-[#4c0519] disabled:opacity-40"
+              >
+                <Icon name="Rocket" size={11} /> شغّل المهمة العملاقة
+              </button>
             </span>
           </div>
 

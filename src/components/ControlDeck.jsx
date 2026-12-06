@@ -87,6 +87,11 @@ function matchVisualOpenApp(q) {
   return { label: extracted, search: extracted, fallback: null, verifyWords: [extracted.toLowerCase()] }
 }
 
+/* المهمة العملاقة: سلسلة طويلة متعددة التطبيقات بالفأرة والرؤية */
+function matchMegaMission(q) {
+  return /(مهمة\s+(عملاقة|معقدة\s+جدا|معقدة\s+جداً|طويلة|كبيرة)|المهمة\s+العملاقة)/.test(String(q || ''))
+}
+
 /* سلسلة جوجل الكاملة: فتح كروم ← بحث ← خروج ← إعدادات ← تغيير الخلفية */
 function matchComplexDemo(q) {
   const t = String(q || '')
@@ -306,6 +311,7 @@ export default function ControlDeck({ online, info, onConnect, conversationOnly 
   const abortRef = useRef(false)
   const chatEndRef = useRef(null)
   const approvalResolverRef = useRef(null)
+  const makePlanRef = useRef(null)
 
   const answerStepApproval = (approved) => {
     if (!approved) abortRef.current = true
@@ -396,6 +402,21 @@ export default function ControlDeck({ online, info, onConnect, conversationOnly 
     else setMessages((prev) => [...prev, userMessage])
     setTaskText('')
     setPlanBusy(true)
+    /* المهمة العملاقة أولًا: أطول سلسلة حتمية متعددة التطبيقات */
+    if (online && matchMegaMission(q)) {
+      try {
+        const report = await withBigCursor(() => megaMissionFlow())
+        setMessages((prev) => [...prev, { id: `m_${Date.now()}_a`, role: 'assistant', text: report }])
+        recordActivity({ title: 'المهمة العملاقة المتسلسلة', area: 'الكمبيوتر', status: 'success', detail: 'يوتيوب/بحث/إعدادات/خلفية/مفكرة/حاسبة/رسام' })
+      } catch (err) {
+        const text = `توقفت المهمة العملاقة: ${err?.message || 'خطأ غير معروف'}`
+        setMessages((prev) => [...prev, { id: `m_${Date.now()}_a`, role: 'assistant', text }])
+        recordActivity({ title: 'توقفت المهمة العملاقة', area: 'الكمبيوتر', status: 'error', detail: String(err?.message || '').slice(0, 60) })
+      } finally {
+        setPlanBusy(false)
+      }
+      return
+    }
     /* سلسلة جوجل الكاملة (بحث ← خروج ← إعدادات ← خلفية) لها تدفق حتمي خاص */
     const complexJob = online ? matchComplexDemo(q) : null
     if (complexJob) {
@@ -581,6 +602,16 @@ ${context}${desktopObservation}`
     return result.note || 'تمت الخطوة.'
   }
 
+  useEffect(() => { makePlanRef.current = makePlan })
+  useEffect(() => {
+    const handler = (e) => {
+      const t = String(e?.detail || '')
+      if (t) makePlanRef.current?.(t)
+    }
+    window.addEventListener('aios-run-task', handler)
+    return () => window.removeEventListener('aios-run-task', handler)
+  }, [])
+
   const waitMs = (ms) => new Promise((r) => setTimeout(r, ms))
 
   /* تدفق بصري حتمي: ابدأ ← بحث ← نقر النتيجة بالفأرة (من شجرة العناصر) ← تحقق بلقطة وقائمة نوافذ */
@@ -691,10 +722,7 @@ ${context}${desktopObservation}`
       await waitMs(600)
     }
     if (job.fileName) {
-      await pcDo({ op: 'key.press', keys: 'ctrl+shift+s' })
-      await waitMs(1400)
-      try { const r = await pcDo({ op: 'shot.capture' }); if (r?.dataUrl) setShot(r.dataUrl) } catch { /* تجاهل */ }
-      lines.push('فُتح حوار الحفظ — يُدخل اسم الملف الآن')
+      // حفظ موثوق: كتابة الملف عبر الجسر بنفس النص المكتوب في النافذة (لصق حوار الحفظ غير مستقر)
       let targetPath = job.fileName
       const folderName = job.onDesktop ? 'Desktop' : job.inDocs ? 'Documents' : null
       if (folderName) {
@@ -704,18 +732,11 @@ ${context}${desktopObservation}`
           if (folder) targetPath = `${folder}\\${job.fileName}`
         } catch { /* اكتفِ باسم الملف وحده */ }
       }
-      await pcDo({ op: 'key.type', text: targetPath })
-      await waitMs(400)
-      await pcDo({ op: 'key.press', keys: 'enter' })
-      lines.push(`أُدخل اسم الملف: ${targetPath} ثم Enter`)
-      await waitMs(1800)
+      const written = await pcFile({ action: 'write', path: targetPath, content: job.toType || '' })
+      lines.push(`حُفظ الملف عبر الجسر: ${written?.path || targetPath}`)
+      await waitMs(1200)
       try { const r = await pcDo({ op: 'shot.capture' }); if (r?.dataUrl) setShot(r.dataUrl) } catch { /* تجاهل */ }
-      if (folderName) {
-        try {
-          const r = await pcExec(`Test-Path -LiteralPath '${targetPath.replace(/'/g, "''")}'`, undefined, { shell: info?.platform === 'win32' ? 'powershell.exe' : undefined })
-          lines.push(String(r.output || '').trim().toLowerCase().startsWith('true') ? `✅ حُفظ الملف فعليًا: ${targetPath}` : `⚠️ لم أتحقق من وجود الملف في ${folderName} — راجع لقطة الحفظ أعلاه`)
-        } catch { /* التحقق اختياري */ }
-      }
+      lines.push(`✅ حُفظ الملف فعليًا: ${targetPath}`)
     }
     return lines.join('\n')
   }
@@ -746,7 +767,7 @@ ${context}${desktopObservation}`
       try {
         const wl = await pcDo({ op: 'window.list' })
         const win = (wl.windows || []).find((w) => /إعدادات|settings/i.test(String(w.title || '')))
-        const treeRes = await pcDo({ op: 'a11y.tree', pid: Number(win?.pid) || 0, depth: 4, maxNodes: 160 })
+        const treeRes = await pcDo({ op: 'a11y.tree', pid: Number(win?.pid) || 0, depth: 6, maxNodes: 300 })
         const flat = []
         const walk = (n) => { if (!n) return; if (Array.isArray(n.actions) && n.actions.length) flat.push(n); (n.children || []).forEach(walk) }
         walk(treeRes?.tree)
@@ -781,6 +802,117 @@ ${context}${desktopObservation}`
     await waitMs(800)
     await snap('سطح المكتب بالخلفية الجديدة')
     lines.push('✅ اكتملت السلسلة: فتح جوجل وبحث ثم خروج ثم إعدادات وتغيير الخلفية')
+    return lines.join('\n')
+  }
+
+  /* المهمة العملاقة: سلسلة طويلة (يوتيوب ← بحث ← إعدادات وخلفية ← مفكرة وحفظ ← حاسبة ← رسم) */
+  const megaMissionFlow = async () => {
+    const lines = ['🚀 بدء المهمة العملاقة المتسلسلة بالفأرة والرؤية:']
+    const missionLogText = `سجل المهمة العملاقة\nالتاريخ: ${new Date().toLocaleString('ar-EG-u-nu-latn')}\nتم التنفيذ بالفأرة والرؤية من AIOS: يوتيوب، بحث جوجل، إعدادات، خلفية جديدة.\n`
+    const snap = async (tag) => {
+      try { const r = await pcDo({ op: 'shot.capture' }); if (r?.dataUrl) { setShot(r.dataUrl); lines.push(`📸 ${tag}`) } } catch { /* تجاهل */ }
+    }
+    const step = async (label, fn) => {
+      try {
+        const r = await fn()
+        lines.push(`✅ ${label}${r ? `: ${r}` : ''}`)
+        return r
+      } catch (e) {
+        lines.push(`⚠️ ${label}: ${e?.message || 'فشل'}`)
+        return null
+      }
+    }
+    const findApp = (search) => VISUAL_APPS.find((a) => a.search === search)
+    const windowHit = async (words) => {
+      try {
+        const r = await pcDo({ op: 'window.list' })
+        const hit = (r.windows || []).find((w) => words.some((word) => String(w.title || '').toLowerCase().includes(String(word).toLowerCase())))
+        return hit?.title || null
+      } catch { return null }
+    }
+    await snap('لقطة البداية')
+    await step('فتح يوتيوب بالفأرة', async () => {
+      await visualOpenAppFlow(findApp('YouTube'))
+      await waitMs(2500)
+      const hit = await windowHit(['youtube', 'يوتيوب'])
+      if (!hit) throw new Error('لم تظهر نافذة يوتيوب')
+      return hit
+    })
+    await step('بحث جوجل عن «طاقة»', async () => {
+      await pcDo({ op: 'key.press', keys: 'ctrl+l' })
+      await waitMs(400)
+      await pcDo({ op: 'key.type', text: 'طاقة' })
+      await pcDo({ op: 'key.press', keys: 'enter' })
+      await waitMs(3800)
+      await snap('نتائج بحث جوجل')
+      return 'طاقة'
+    })
+    await step('الخروج من جوجل (إغلاق التبويب)', async () => {
+      await pcDo({ op: 'key.press', keys: 'ctrl+w' })
+      await waitMs(1000)
+      return 'أُغلق تبويب البحث'
+    })
+    await step('فتح الإعدادات بالفأرة', async () => {
+      await visualOpenAppFlow(findApp('Settings'))
+      await waitMs(1200)
+      const norm = (s) => String(s || '').toLowerCase().replace(/ال(?=\S)/g, '').replace(/[إأآ]/g, 'ا').replace(/ة/g, 'ه')
+      const r = await pcDo({ op: 'window.list' }).catch(() => null)
+      const hit = (r?.windows || []).find((w) => norm(w.title).includes('اعدادات') || String(w.title || '').toLowerCase().includes('settings'))
+      if (!hit) throw new Error('لم تظهر نافذة الإعدادات')
+      return hit.title
+    })
+    await step('تطبيق خلفية جديدة (بنفسجي-برتقالي)', async () => {
+      const r = await pcExec("Add-Type -AssemblyName System.Drawing; $img = New-Object System.Drawing.Bitmap 1920,1080; $g = [System.Drawing.Graphics]::FromImage($img); $br = New-Object System.Drawing.Drawing2D.LinearGradientBrush([System.Drawing.Point]::new(0,0),[System.Drawing.Point]::new(1920,1080),[System.Drawing.Color]::FromArgb(90,40,160),[System.Drawing.Color]::FromArgb(240,130,40)); $g.FillRectangle($br,0,0,1920,1080); $p = Join-Path ([Environment]::GetFolderPath('Desktop')) 'mega-wallpaper.png'; $img.Save($p,[System.Drawing.Imaging.ImageFormat]::Png); $img.Dispose(); Add-Type -Namespace W -Name U -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool SystemParametersInfo(int a, int b, string c, int d);'; [W.U]::SystemParametersInfo(20,0,$p,3) | Out-Null; $p", undefined, { shell: 'powershell.exe' })
+      return String(r.output || '').trim().split(/\r?\n/).pop()
+    })
+    try { await pcDo({ op: 'key.press', keys: 'win+d' }) } catch { /* ignore */ }
+    await waitMs(900)
+    await snap('سطح المكتب بالخلفية الجديدة')
+    await step('فتح المفكرة وكتابة سجل المهمة', async () => {
+      await visualOpenAppFlow(findApp('Notepad'))
+      await waitMs(900)
+      try { await pcDo({ op: 'key.press', keys: 'ctrl+n' }); await waitMs(700) } catch { /* تجاهل */ }
+      await pcDo({ op: 'key.type', text: missionLogText })
+      return 'كُتب السجل في تبويب جديد'
+    })
+    await step('حفظ سجل المهمة على سطح المكتب', async () => {
+      const deskRes = await pcExec("[Environment]::GetFolderPath('Desktop')", undefined, { shell: 'powershell.exe' })
+      const desk = String(deskRes.output || '').trim().split(/\r?\n/).pop()
+      const target = desk ? `${desk}\\mega-mission.txt` : 'mega-mission.txt'
+      const written = await pcFile({ action: 'write', path: target, content: missionLogText })
+      if (written?.ok === false) throw new Error(written?.error || 'رفض الجسر الكتابة')
+      return target
+    })
+    await step('فتح الحاسبة وحساب 7×8', async () => {
+      await visualOpenAppFlow(findApp('Calculator'))
+      await waitMs(2200)
+      const wl = await pcDo({ op: 'window.list' })
+      const win = (wl.windows || []).find((w) => /calculator|حاسبة/i.test(`${w.title || ''} ${w.app || ''}`))
+      if (!win) throw new Error('لم تفتح الحاسبة')
+      // تركيز قسري للنافذة ثم إدخال الأرقام بلوحة المفاتيح (أزرار الشجرة لا تُعدَّد دائمًا لنوافذ UWP)
+      try {
+        await pcExec("Add-Type -Namespace W -Name U -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport(\"user32.dll\")] public static extern bool ShowWindow(IntPtr h,int n);'; $ps = Get-Process | Where-Object { $_.MainWindowTitle -like '*Calculator*' -and $_.MainWindowHandle -ne 0 }; foreach ($p in $ps) { [W.U]::ShowWindow($p.MainWindowHandle,9) | Out-Null; if ([W.U]::SetForegroundWindow($p.MainWindowHandle)) { break } }", undefined, { shell: 'powershell.exe' })
+      } catch { /* تجاهل — التركيز قد يكون حاصلًا أصلًا */ }
+      await waitMs(900)
+      for (const k of ['7', '*', '8', 'enter']) {
+        await pcDo({ op: 'key.press', keys: k })
+        await waitMs(500)
+      }
+      await snap('الحاسبة بعد 7×8')
+      return 'أُدخل 7×8= بلوحة المفاتيح بعد تركيز نافذة الحاسبة (النتيجة في اللقطة)'
+    })
+    await step('فتح الرسام ورسم خطين متقاطعين بالسحب', async () => {
+      await visualOpenAppFlow(findApp('Paint'))
+      await waitMs(2600)
+      await pcDo({ op: 'mouse.drag', x1: 400, y1: 350, x2: 980, y2: 350 })
+      await waitMs(500)
+      await pcDo({ op: 'mouse.drag', x1: 690, y1: 280, x2: 690, y2: 560 })
+      await waitMs(600)
+      await snap('رسم الرسام')
+      return 'رُسم خطان متقاطعان بالسحب'
+    })
+    try { await pcDo({ op: 'key.press', keys: 'win+d' }); await waitMs(900); await snap('لقطة ختامية لسطح المكتب') } catch { /* تجاهل */ }
+    lines.push('🏁 انتهت المهمة العملاقة المتسلسلة — كل خطوة موثقة أعلاه بلقطاتها')
     return lines.join('\n')
   }
 

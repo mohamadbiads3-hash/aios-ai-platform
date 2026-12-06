@@ -115,7 +115,7 @@ function psScript(lines) {
   return new Promise((resolve) => {
     const file = path.join(os.tmpdir(), 'aios_' + Date.now() + '_' + Math.floor(Math.random() * 1e6) + '.ps1')
     const head = ['$ErrorActionPreference = "Stop"', '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8']
-    fs.writeFileSync(file, head.concat(lines).join(NL), 'utf8')
+    fs.writeFileSync(file, '\uFEFF' + head.concat(lines).join(NL), 'utf8')
     const cmd = 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + file + '"'
     exec(cmd, { maxBuffer: 32 * 1024 * 1024, windowsHide: true, timeout: 120000 }, (err, out, errOut) => {
       try { fs.unlinkSync(file) } catch (e) {}
@@ -168,7 +168,8 @@ const VK = {
   enter: 0x0D, return: 0x0D, tab: 0x09, esc: 0x1B, escape: 0x1B, space: 0x20,
   backspace: 0x08, delete: 0x2E, del: 0x2E, insert: 0x2D, home: 0x24, end: 0x23,
   pageup: 0x21, pagedown: 0x22, up: 0x26, down: 0x28, left: 0x25, right: 0x27,
-  capslock: 0x14, printscreen: 0x2C, f1: 0x70, f2: 0x71, f3: 0x72, f4: 0x73,
+  capslock: 0x14, printscreen: 0x2C, '*': 0x6A, '+': 0x6B, '-': 0x6D, '/': 0x6F, '=': 0x0D, '.': 0xBE,
+  f1: 0x70, f2: 0x71, f3: 0x72, f4: 0x73,
   f5: 0x74, f6: 0x75, f7: 0x76, f8: 0x77, f9: 0x78, f10: 0x79, f11: 0x7A, f12: 0x7B
 }
 
@@ -440,7 +441,7 @@ async function doOp(body) {
     ]
     try {
       const file = path.join(os.tmpdir(), 'aios_cursor_overlay.ps1')
-      fs.writeFileSync(file, lines.join(NL), 'utf8')
+      fs.writeFileSync(file, '\uFEFF' + lines.join(NL), 'utf8')
       overlayProc = spawn('powershell.exe', ['-ExecutionPolicy', 'Bypass', '-File', file], { stdio: 'ignore', windowsHide: true })
       overlayProc.on('exit', function () { overlayProc = null })
       return r({ started: true, pid: overlayProc.pid })
@@ -520,8 +521,8 @@ async function doOp(body) {
         '$done = $false',
         'foreach ($c in $cands) { if ($w.AppActivate($c)) { $done = $true; break } }',
         'if (-not $done) {',
-        '  $p = Get-Process | Where-Object { $_.MainWindowTitle -like ("*" + ' + psq(stripped) + ' + "*") } | Select-Object -First 1',
-        '  if ($p -and $p.MainWindowHandle) { $done = [AIOS]::SetForegroundWindow($p.MainWindowHandle) }',
+        '  $ps2 = Get-Process | Where-Object { $_.MainWindowTitle -like ("*" + ' + psq(stripped) + ' + "*") -and $_.MainWindowHandle -ne 0 }',
+        '  foreach ($p in $ps2) { if ([AIOS]::SetForegroundWindow($p.MainWindowHandle)) { $done = $true; break } }',
         '}',
         'if ($done) { "ok" } else { throw "لم أجد نافذة بهذا العنوان" }'
       ]))
