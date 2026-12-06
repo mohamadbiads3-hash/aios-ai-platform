@@ -1682,6 +1682,8 @@ export default function Education() {
   const [videoUrl, setVideoUrl] = useState('')
   const [videoProgress, setVideoProgress] = useState('')
   const [videoScenes, setVideoScenes] = useState(4)
+  const [videoMotion, setVideoMotion] = useState('dynamic')
+  const [videoInfo, setVideoInfo] = useState(null)
   const [mindmap, setMindmap] = useState(null)
   const [mindOffsets, setMindOffsets] = useState({})
   const [mindCollapsed, setMindCollapsed] = useState([])
@@ -1874,81 +1876,277 @@ export default function Education() {
     const basePrompt = videoPrompt.trim() || topic.trim()
     if (!basePrompt) { pushToast('اكتب وصف الفيديو أولاً', 'warn'); return }
     setVideoBusy(true)
+    if (videoUrl) { try { URL.revokeObjectURL(videoUrl) } catch { /* ignore */ } }
     setVideoUrl('')
+    setVideoInfo(null)
     try {
       let scenePrompts = []
+      let sceneCaptions = []
       try {
-        const txt = await callAI('أنت مخرج فيديو. أعد JSON فقط: {"scenes":["وصف بصري غني بالإنجليزية للمشهد الأول","وصف المشهد الثاني"]}\nقواعد: عدد المشاهد المطلوب بالضبط، لقطات سينمائية متنوعة متسلسلة لقصة واحدة متماسكة، بلا نصوص داخل الصور.', `الفكرة: ${basePrompt}\nعدد المشاهد: ${videoScenes}`)
+        const txt = await callAI('أنت مخرج فيديو. أعد JSON فقط بهذا الشكل: {"scenes":[{"prompt":"rich English visual description for image generation, one distinct cinematic shot","caption":"تعليق عربي قصير يظهر أسفل المشهد"}]}\nقواعد: عدد المشاهد المطلوب بالضبط، لقطات متنوعة متسلسلة لقصة واحدة متماسكة بنفس الموضوع والشخصية والملابس والبيئة والأسلوب في كل المشاهد (لقطة واسعة، قريبة، منخفضة، علوية، متتبعة...)، كل prompt يذكر الموضوع الرئيسي صراحة، بلا نصوص أو حروف أو أرقام أو شعارات داخل الصور، والتعليقات عربية قصيرة.', `الفكرة: ${basePrompt}\nعدد المشاهد: ${videoScenes}`)
         const data = parseJsonObject(txt)
-        scenePrompts = (Array.isArray(data?.scenes) ? data.scenes : []).map((s) => String(s).trim()).filter(Boolean).slice(0, 8)
+        const rawScenes = Array.isArray(data?.scenes) ? data.scenes : []
+        scenePrompts = rawScenes.map((s) => String(typeof s === 'string' ? s : s?.prompt || '').trim()).filter(Boolean).slice(0, 8)
+        sceneCaptions = rawScenes.map((s) => String(typeof s === 'object' ? s?.caption || '' : '').trim()).slice(0, 8)
       } catch { /* احتياطي تلقائي */ }
-      if (!scenePrompts.length) scenePrompts = Array.from({ length: videoScenes }, (_, i) => `${basePrompt}, scene ${i + 1} of ${videoScenes}, cinematic wide shot, vivid colors`)
+      const wantedScenes = Math.max(1, Math.min(8, Number(videoScenes) || 4))
+      if (scenePrompts.length < wantedScenes) {
+        const shots = ['wide establishing shot', 'close cinematic shot', 'low angle tracking shot', 'high angle revealing shot', 'dramatic push-in shot', 'side tracking shot', 'aerial sweeping shot', 'final hero shot']
+        for (let i = scenePrompts.length; i < wantedScenes; i += 1) scenePrompts.push(`${basePrompt}, ${shots[i % shots.length]}, scene ${i + 1} of ${wantedScenes}, dynamic cinematic composition, vivid colors`)
+      }
+      scenePrompts = scenePrompts.slice(0, wantedScenes).map((prompt) => `${prompt}, same main subject and consistent style in every scene, photorealistic cinematic film still, coherent story, no text, no letters, no numbers, no watermark, no logo, no signs`)
+      const captionPool = [`بداية الرحلة: ${basePrompt}`, 'تقترب الكاميرا من قلب الحدث', 'تتسع اللقطة ويظهر المشهد كاملًا', 'لحظة الذروة في القصة', 'تغيّر سريع في زاوية النظر', 'نتتبع الحركة من الجانب', 'منظر شامل يكشف الاتساع', 'خاتمة بصرية قوية']
+      sceneCaptions = Array.from({ length: wantedScenes }, (_, i) => sceneCaptions[i] || String(captionPool[i] || basePrompt).slice(0, 110))
       const W = 1280
       const H = 720
       const imgs = []
-      for (let i = 0; i < scenePrompts.length; i++) {
-        setVideoProgress(`يولّد المشهد ${i + 1}/${scenePrompts.length}…`)
-        const seed = 1000 + i * 137 + Math.floor(Math.random() * 500)
-        const src = `https://image.pollinations.ai/prompt/${encodeURIComponent(scenePrompts[i])}?width=${W}&height=${H}&seed=${seed}&nologo=true`
+      let fallbackScenes = 0
+      const loadGeneratedImage = (src) => new Promise((resolve, reject) => {
         const img = new Image()
         img.crossOrigin = 'anonymous'
-        await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = src })
-        imgs.push(img)
+        const timer = window.setTimeout(() => reject(new Error('انتهت مهلة تحميل صورة')), 45000)
+        img.onload = () => { window.clearTimeout(timer); resolve(img) }
+        img.onerror = () => { window.clearTimeout(timer); reject(new Error('تعذّر تحميل صورة')) }
+        img.src = src
+      })
+      const makeFallbackScene = (idx) => {
+        const fc = document.createElement('canvas')
+        fc.width = W
+        fc.height = H
+        const f = fc.getContext('2d')
+        const palettes = [['#0f2027', '#2c5364', '#f59e0b'], ['#13073a', '#5b2ee5', '#22d3ee'], ['#06281e', '#0f766e', '#facc15'], ['#2b0a12', '#9d174d', '#fb923c']]
+        const pal = palettes[idx % palettes.length]
+        const grad = f.createLinearGradient(0, 0, W, H)
+        grad.addColorStop(0, pal[0]); grad.addColorStop(0.55, pal[1]); grad.addColorStop(1, pal[2])
+        f.fillStyle = grad
+        f.fillRect(0, 0, W, H)
+        f.globalAlpha = 0.5
+        for (let k = 0; k < 46; k += 1) {
+          const rnd = Math.sin((idx + 1) * 999 + k * 77) * 10000
+          const frac = rnd - Math.floor(rnd)
+          f.fillStyle = k % 3 ? 'rgba(255,255,255,.65)' : 'rgba(255,255,255,.25)'
+          f.beginPath()
+          f.arc(frac * W, ((frac * 7.13) % 1) * H, 1 + (k % 5), 0, Math.PI * 2)
+          f.fill()
+        }
+        f.globalAlpha = 0.16
+        f.fillStyle = '#fff'
+        f.beginPath(); f.arc(W * 0.72, H * 0.32, 150, 0, Math.PI * 2); f.fill()
+        f.globalAlpha = 1
+        f.fillStyle = 'rgba(255,255,255,.92)'
+        f.font = '800 54px Tahoma, Arial'
+        f.textAlign = 'center'
+        f.fillText(String(idx + 1), W / 2, H / 2 + 18)
+        return fc
       }
-      setVideoProgress('يركّب الفيديو (حركة سينمائية وتسجيل)…')
+      const videoSeed = 1000 + Math.floor(Math.random() * 8000)
+      const sleepMs = (ms) => new Promise((res) => window.setTimeout(res, ms))
+      const acceptedHashes = []
+      const imageFingerprint = (im) => {
+        try {
+          const sample = document.createElement('canvas')
+          sample.width = 32; sample.height = 18
+          const sctx = sample.getContext('2d')
+          sctx.drawImage(im, 0, 0, sample.width, sample.height)
+          const pixels = sctx.getImageData(0, 0, sample.width, sample.height).data
+          let white = 0
+          let bottomWhite = 0
+          let bottomTotal = 0
+          let luminanceSum = 0
+          const luminance = []
+          for (let y = 0; y < sample.height; y += 1) {
+            for (let x = 0; x < sample.width; x += 1) {
+              const p = (y * sample.width + x) * 4
+              const r = pixels[p]; const g = pixels[p + 1]; const b = pixels[p + 2]
+              const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+              luminance.push(lum)
+              luminanceSum += lum
+              const isWhite = r > 205 && g > 205 && b > 205 && Math.max(r, g, b) - Math.min(r, g, b) < 42
+              if (isWhite) white += 1
+              if (y >= Math.floor(sample.height * 0.62)) {
+                bottomTotal += 1
+                if (isWhite) bottomWhite += 1
+              }
+            }
+          }
+          const mean = luminanceSum / Math.max(1, luminance.length)
+          const hash = luminance.map((v) => (v >= mean ? '1' : '0')).join('')
+          const hamming = (a, b) => [...a].reduce((sum, ch, idx) => sum + (ch !== b[idx] ? 1 : 0), 0)
+          const duplicate = acceptedHashes.some((prev) => hamming(prev, hash) <= 4)
+          const looksLikeLimitCard = bottomTotal > 0 && bottomWhite / bottomTotal > 0.65 && white / Math.max(1, luminance.length) > 0.22
+          return { hash, placeholder: looksLikeLimitCard || duplicate }
+        } catch {
+          return { hash: '', placeholder: false }
+        }
+      }
+      for (let i = 0; i < scenePrompts.length; i++) {
+        // الخدمة المجانية المجهولة تُرجع صورة "حد الاستخدام" عند الطلبات السريعة المتتالية؛ الإيقاع القصير يتجنبها.
+        if (i > 0) {
+          setVideoProgress(`يولّد المشهد ${i + 1}/${scenePrompts.length}… (انتظار ~45 ثانية لتجنب حد الخدمة المجانية)`)
+          await sleepMs(46000)
+        } else {
+          setVideoProgress(`يولّد المشهد ${i + 1}/${scenePrompts.length}…`)
+        }
+        let loadedImg = null
+        for (let attempt = 0; attempt < 3 && !loadedImg; attempt += 1) {
+          try {
+            const seed = videoSeed + i * 101 + attempt * 7919
+            const src = `https://image.pollinations.ai/prompt/${encodeURIComponent(scenePrompts[i])}?width=${W}&height=${H}&seed=${seed}&nologo=true&enhance=false`
+            const candidate = await loadGeneratedImage(src)
+            const fingerprint = imageFingerprint(candidate)
+            if (fingerprint.placeholder) throw new Error('صورة حد استخدام الخدمة')
+            if (fingerprint.hash) acceptedHashes.push(fingerprint.hash)
+            loadedImg = candidate
+          } catch {
+            if (attempt < 2) await sleepMs(45000)
+          }
+        }
+        if (!loadedImg) { loadedImg = makeFallbackScene(i); fallbackScenes += 1 }
+        imgs.push(loadedImg)
+      }
+      setVideoProgress('يركّب الفيديو — حركة كاميرا حقيقية وتسجيل حي…')
       const cv = document.createElement('canvas')
       cv.width = W
       cv.height = H
       const cx = cv.getContext('2d')
-      const stream = cv.captureStream(30)
-      const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm'
-      const rec = new MediaRecorder(stream, { mimeType: mime })
+      const stream = cv.captureStream(60)
+      const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : MediaRecorder.isTypeSupported('video/webm;codecs=vp8') ? 'video/webm;codecs=vp8' : 'video/webm'
+      const estimatedSeconds = imgs.length * (videoMotion === 'calm' ? 5.2 : videoMotion === 'cinematic' ? 4.6 : 4.2)
+      const videoBitsPerSecond = Math.max(1200000, Math.min(5000000, Math.round((3800000 * 8) / Math.max(1, estimatedSeconds))))
+      const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond })
       const chunks = []
       rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data) }
       const doneRec = new Promise((res) => { rec.onstop = res })
-      rec.start(200)
-      const perScene = 3400
-      const fadeMs = 500
+      const motionStrength = videoMotion === 'calm' ? 0.5 : videoMotion === 'cinematic' ? 0.85 : 1.25
+      const perScene = videoMotion === 'calm' ? 5200 : videoMotion === 'cinematic' ? 4600 : 4200
+      const fadeMs = 550
+      const smooth = (p) => { const x = Math.max(0, Math.min(1, p)); return x * x * (3 - 2 * x) }
+      const lerp = (a, b, p) => a + (b - a) * p
+      // مسارات كاميرا مختلفة لكل مشهد حتى لا تبدو اللقطات نسخاً ثابتة.
+      const cameraPaths = [
+        { s0: 1.08, s1: 1.52, x0: 55, x1: -70, y0: -18, y1: 28, r0: -0.014, r1: 0.016 },
+        { s0: 1.34, s1: 1.42, x0: -150, x1: 150, y0: 14, y1: -22, r0: 0.012, r1: -0.014 },
+        { s0: 1.58, s1: 1.14, x0: 80, x1: -45, y0: 38, y1: -24, r0: 0.016, r1: -0.01 },
+        { s0: 1.4, s1: 1.3, x0: 150, x1: -150, y0: -20, y1: 18, r0: -0.012, r1: 0.014 },
+        { s0: 1.16, s1: 1.56, x0: -45, x1: 65, y0: 45, y1: -35, r0: -0.034, r1: 0.026 },
+        { s0: 1.5, s1: 1.2, x0: -70, x1: 55, y0: 85, y1: -55, r0: 0.02, r1: -0.018 },
+        { s0: 1.22, s1: 1.46, x0: 0, x1: -95, y0: -65, y1: 35, r0: 0.026, r1: -0.022 },
+        { s0: 1.46, s1: 1.18, x0: 95, x1: 0, y0: -30, y1: 15, r0: -0.02, r1: 0.012 },
+      ]
+      // غبار ضوئي متحرك يعطي عمقاً وحركة حتى على الصور الثابتة.
+      const particles = Array.from({ length: 80 }, (_, i) => {
+        const rnd = (n) => { const v = Math.sin((i + 1) * 127.1 + n * 311.7) * 43758.5453; return v - Math.floor(v) }
+        return { x: rnd(1) * W, y: rnd(2) * H, r: 0.8 + rnd(3) * 2.6, speed: 8 + rnd(4) * 34, drift: (rnd(5) - 0.35) * 30, phase: rnd(6) * Math.PI * 2 }
+      })
+      const vignette = cx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.38, W / 2, H / 2, Math.max(W, H) * 0.72)
+      vignette.addColorStop(0, 'rgba(0,0,0,0)')
+      vignette.addColorStop(1, 'rgba(0,0,0,0.34)')
+      const drawScene = (sceneIdx, progRaw, alpha) => {
+        const im = imgs[sceneIdx]
+        if (!im) return
+        const p = smooth(progRaw)
+        const cam = cameraPaths[sceneIdx % cameraPaths.length]
+        const rawScale = lerp(cam.s0, cam.s1, p)
+        const scale = 1 + (rawScale - 1) * motionStrength
+        const iw = im.naturalWidth || im.width || W
+        const ih = im.naturalHeight || im.height || H
+        const cover = Math.max(W / iw, H / ih) * scale
+        const dw = iw * cover
+        const dh = ih * cover
+        const cxp = W / 2 + lerp(cam.x0, cam.x1, p) * motionStrength
+        const cyp = H / 2 + lerp(cam.y0, cam.y1, p) * motionStrength
+        const rot = lerp(cam.r0, cam.r1, p) * motionStrength
+        cx.save()
+        cx.globalAlpha = alpha
+        cx.translate(cxp, cyp)
+        cx.rotate(rot)
+        cx.drawImage(im, -dw / 2, -dh / 2, dw, dh)
+        cx.restore()
+        cx.globalAlpha = 1
+      }
+      const renderAt = (el) => {
+        const clamped = Math.max(0, Math.min(total - 1, el))
+        const idx = Math.min(imgs.length - 1, Math.floor(clamped / perScene))
+        const local = (clamped - idx * perScene) / perScene
+        cx.fillStyle = '#000'
+        cx.fillRect(0, 0, W, H)
+        drawScene(idx, Math.min(1, local), 1)
+        if (idx + 1 < imgs.length && local > 1 - fadeMs / perScene) {
+          drawScene(idx + 1, 0, (local - (1 - fadeMs / perScene)) / (fadeMs / perScene))
+        }
+        // مسح ضوئي متحرك خفيف فوق المشهد.
+        const sweepX = -W * 0.35 + smooth(local) * W * 1.7
+        const sweep = cx.createLinearGradient(sweepX - 180, 0, sweepX + 180, 0)
+        sweep.addColorStop(0, 'rgba(255,255,255,0)')
+        sweep.addColorStop(0.5, 'rgba(255,255,255,0.10)')
+        sweep.addColorStop(1, 'rgba(255,255,255,0)')
+        cx.fillStyle = sweep
+        cx.fillRect(0, 0, W, H)
+        // جسيمات متحركة.
+        const elapsedSec = clamped / 1000
+        cx.save()
+        for (const pt of particles) {
+          const px = ((pt.x + elapsedSec * pt.drift) % (W + 30) + W + 30) % (W + 30) - 15
+          const py = ((pt.y + elapsedSec * pt.speed) % (H + 30) + H + 30) % (H + 30) - 15
+          const tw = 0.35 + 0.65 * Math.abs(Math.sin(elapsedSec * 1.7 + pt.phase))
+          cx.globalAlpha = 0.5 * tw
+          cx.fillStyle = '#fff'
+          cx.beginPath(); cx.arc(px, py, pt.r, 0, Math.PI * 2); cx.fill()
+        }
+        cx.restore()
+        cx.globalAlpha = 1
+        cx.fillStyle = vignette
+        cx.fillRect(0, 0, W, H)
+        // شريط التعليق العربي + رقم المشهد وشريط التقدم.
+        const capGrad = cx.createLinearGradient(0, H - 118, 0, H)
+        capGrad.addColorStop(0, 'rgba(0,0,0,0)')
+        capGrad.addColorStop(1, 'rgba(0,0,0,0.78)')
+        cx.fillStyle = capGrad
+        cx.fillRect(0, H - 118, W, 118)
+        cx.fillStyle = 'rgba(255,255,255,.96)'
+        cx.font = '700 27px Tahoma, Arial'
+        cx.textAlign = 'center'
+        try { cx.direction = 'rtl' } catch { /* ignore */ }
+        cx.fillText(String(sceneCaptions[idx] || '').slice(0, 100), W / 2, H - 34, W - 90)
+        try { cx.direction = 'ltr' } catch { /* ignore */ }
+        cx.fillStyle = 'rgba(255,255,255,.92)'
+        cx.font = '700 19px Tahoma, Arial'
+        cx.textAlign = 'left'
+        cx.fillText(`${idx + 1}/${imgs.length}`, 24, 38)
+        cx.fillStyle = 'rgba(255,255,255,.25)'
+        cx.fillRect(24, H - 14, W - 48, 5)
+        cx.fillStyle = '#34d399'
+        cx.fillRect(24, H - 14, (W - 48) * Math.max(0, Math.min(1, clamped / total)), 5)
+      }
       const t0 = performance.now()
       const total = perScene * imgs.length
+      renderAt(0)
+      rec.start(100)
       await new Promise((resolve) => {
+        let timer = null
         const frame = () => {
           const el = performance.now() - t0
-          if (el >= total) { resolve(); return }
-          const idx = Math.min(imgs.length - 1, Math.floor(el / perScene))
-          const local = (el - idx * perScene) / perScene
-          cx.fillStyle = '#000'
-          cx.fillRect(0, 0, W, H)
-          const drawScene = (im, prog, alpha) => {
-            const scale = 1.08 + prog * 0.12
-            const dw = W * scale
-            const dh = H * scale
-            const dx = (W - dw) / 2 + (idx % 2 === 0 ? -prog * 26 : prog * 26)
-            const dy = (H - dh) / 2 - prog * 12
-            cx.globalAlpha = alpha
-            cx.drawImage(im, dx, dy, dw, dh)
-            cx.globalAlpha = 1
-          }
-          drawScene(imgs[idx], Math.min(1, local), 1)
-          if (idx + 1 < imgs.length && local > 1 - fadeMs / perScene) {
-            drawScene(imgs[idx + 1], 0, (local - (1 - fadeMs / perScene)) / (fadeMs / perScene))
-          }
-          cx.fillStyle = 'rgba(0,0,0,0.35)'
-          cx.fillRect(0, H - 64, W, 64)
-          cx.fillStyle = '#fff'
-          cx.font = '600 24px Tahoma, Arial'
-          cx.textAlign = 'center'
-          cx.fillText(String(scenePrompts[idx] || '').slice(0, 90), W / 2, H - 24, W - 80)
-          requestAnimationFrame(frame)
+          if (el >= total) { renderAt(total); if (timer) window.clearInterval(timer); resolve(); return }
+          renderAt(el)
+          setVideoProgress(`يركّب الفيديو… المشهد ${Math.min(imgs.length, Math.floor(el / perScene) + 1)}/${imgs.length} · ${Math.round((el / total) * 100)}%`)
         }
+        // مؤقت ثابت (لا requestAnimationFrame) حتى يستمر التسجيل حتى لو جُمّدت رسوم التبويب غير النشطة.
+        timer = window.setInterval(frame, 16)
         frame()
       })
       rec.stop()
       await doneRec
       const blob = new Blob(chunks, { type: 'video/webm' })
+      if (!blob.size) throw new Error('أنتج المسجّل ملفاً فارغاً')
       setVideoUrl(URL.createObjectURL(blob))
-      setVideoProgress('')
-      pushToast('اكتمل توليد الفيديو', 'ok')
+      setVideoInfo({
+        scenes: imgs.length,
+        durationSec: Math.round(total / 1000),
+        sizeMb: (blob.size / 1048576).toFixed(2),
+        motion: videoMotion === 'calm' ? 'هادئة' : videoMotion === 'cinematic' ? 'سينمائية' : 'ديناميكية',
+      })
+      setVideoProgress(fallbackScenes ? `اكتمل الفيديو — استُبدل ${fallbackScenes} مشهد تعذّر توليده بمشهد مولّد محلياً` : '')
+      pushToast(fallbackScenes ? 'اكتمل توليد الفيديو مع مشهد احتياطي واحد على الأقل' : 'اكتمل توليد الفيديو بحركة كاميرا واضحة', fallbackScenes ? 'warn' : 'ok')
     } catch (e) {
       setVideoProgress('')
       pushToast(`تعذّر توليد الفيديو: ${e?.message || 'خطأ'}`, 'warn')
@@ -2936,9 +3134,17 @@ export default function Education() {
                     <option value={8}>8 مشاهد</option>
                   </select>
                 </div>
+                <div>
+                  <label htmlFor="edu-video-motion" className={labelCls}>حركة الكاميرا</label>
+                  <select id="edu-video-motion" value={videoMotion} onChange={(e) => setVideoMotion(e.target.value)} className={fieldCls}>
+                    <option value="dynamic">ديناميكية — زوم وبان ودوران واضح</option>
+                    <option value="cinematic">سينمائية — حركة متوسطة سلسة</option>
+                    <option value="calm">هادئة — اقتراب خفيف فقط</option>
+                  </select>
+                </div>
                 <button type="button" onClick={generateVideo} disabled={videoBusy} className={`${primaryBtn} w-full justify-center`}><Icon name="Clapperboard" size={14} /> {videoBusy ? 'جارٍ التوليد…' : 'ولّد الفيديو'}</button>
-                {videoProgress ? <p className="text-center text-[11px] font-bold text-emerald-200">{videoProgress}</p> : null}
-                <p className="text-[10px] leading-relaxed text-slate-500">مجاني وبلا حدود: صور مولّدة لكل مشهد + تحريك سينمائي (زوم وانتقالات) + تسجيل محلي WebM في متصفحك — بلا خادم وبلا مفتاح.</p>
+                {videoProgress ? <p className="text-center text-[11px] font-bold text-emerald-200" role="status">{videoProgress}</p> : null}
+                <p className="text-[10px] leading-relaxed text-slate-500">مجاني وبلا حدود: صور مولّدة لكل مشهد + حركة كاميرا حقيقية متنوعة (زوم للداخل والخارج، بان يمين/يسار، ميلان خفيف، غبار ضوئي متحرك) + تسجيل محلي WebM في متصفحك — بلا خادم وبلا مفتاح.</p>
               </div>
             </section>
             <section className="min-w-0" aria-label="معاينة الفيديو">
@@ -2951,7 +3157,8 @@ export default function Education() {
               )}
               {!!videoUrl && (
                 <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4">
-                  <video src={videoUrl} controls className="w-full rounded-xl bg-black" />
+                  <video src={videoUrl} controls playsInline className="w-full rounded-xl bg-black" />
+                  {videoInfo ? <p className="mt-2 text-[10.5px] leading-relaxed text-slate-400">{videoInfo.scenes} مشاهد · {videoInfo.durationSec} ثانية · {videoInfo.sizeMb}MB · حركة {videoInfo.motion}</p> : null}
                   <div className="mt-3 flex flex-wrap gap-1.5">
                     <a href={videoUrl} download="aios-video.webm" className={primaryBtn}><Icon name="Download" size={12} /> تنزيل الفيديو WebM</a>
                     <button type="button" onClick={generateVideo} disabled={videoBusy} className={ghostBtn}><Icon name="RefreshCw" size={11} /> إعادة توليد</button>
