@@ -153,6 +153,9 @@ const WINAPI = [
   'public class AIOS {',
   '  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);',
   '  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);',
+  '  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);',
+  '  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);',
+  '  public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }',
   '  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);',
   '  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();',
   '  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, int d, UIntPtr e);',
@@ -179,6 +182,7 @@ const VK = {
   backspace: 0x08, delete: 0x2E, del: 0x2E, insert: 0x2D, home: 0x24, end: 0x23,
   pageup: 0x21, pagedown: 0x22, up: 0x26, down: 0x28, left: 0x25, right: 0x27,
   capslock: 0x14, printscreen: 0x2C, '*': 0x6A, '+': 0x6B, '-': 0x6D, '/': 0x6F, '=': 0x0D, '.': 0xBE,
+  mute: 0xAD, volup: 0xAF, voldown: 0xAE, playpause: 0xB3, stop: 0xB2, nexttrack: 0xB0, prevtrack: 0xB1, volumemute: 0xAD, volumeup: 0xAF, volumedown: 0xAE,
   f1: 0x70, f2: 0x71, f3: 0x72, f4: 0x73,
   f5: 0x74, f6: 0x75, f7: 0x76, f8: 0x77, f9: 0x78, f10: 0x79, f11: 0x7A, f12: 0x7B
 }
@@ -580,6 +584,88 @@ async function doOp(body) {
     const out = await shScript('osascript -e ' + quoteShell('tell application "' + title + '" to activate'))
     if (out.code !== 0) return { ok: false, op: op, error: out.err || 'لم أجد التطبيق' }
     return r({ focused: title })
+  }
+
+  if (op === 'screen.text') {
+    if (!WIN) return { ok: false, op: op, error: 'قراءة نص الشاشة متاحة على Windows فقط حاليًا.' }
+    const out = await psScript(WINAPI.concat([
+      'Add-Type -AssemblyName UIAutomationClient',
+      'Add-Type -AssemblyName UIAutomationTypes',
+      '$hwnd = [AIOS]::GetForegroundWindow()',
+      'if (-not $hwnd) { throw "لا نافذة أمامية" }',
+      '$root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)',
+      '$walker = [System.Windows.Automation.TreeWalker]::RawViewWalker',
+      '$script:seen = @{}; $script:out = @(); $script:count = 0',
+      'function Walk($el, $depth) {',
+      '  if ($null -eq $el -or $script:count -ge 160 -or $depth -gt 8) { return }',
+      '  $c = $el.Current',
+      '  if (-not $c.IsPassword) {',
+      '    $t = ([string]$c.Name -replace "[\\r\\n\\t]+", " ").Trim()',
+      '    $bname = $c.BoundingRectangle',
+      '    if ($t.Length -gt 1 -and -not $bname.IsEmpty -and -not $script:seen.ContainsKey($t)) { $script:seen[$t] = $true; $script:out += $t; $script:count++ }',
+      '  }',
+      '  $child = $walker.GetFirstChild($el)',
+      '  while ($null -ne $child) { Walk $child ($depth + 1); $child = $walker.GetNextSibling($child) }',
+      '}',
+      'Walk $root 0',
+      '$script:out -join [string][char]10'
+    ]))
+    if (out.code !== 0) return { ok: false, op: op, error: out.err || 'تعذّرت قراءة نص النافذة الأمامية' }
+    return r({ text: out.out, lines: out.out ? out.out.split(NL).length : 0 })
+  }
+
+  if (op === 'app.list') {
+    if (!WIN) return { ok: false, op: op, error: 'قائمة التطبيقات متاحة على Windows فقط حاليًا.' }
+    const out = await psScript([
+      'Get-StartApps | Sort-Object Name | ForEach-Object { $_.Name + [char]9 + $_.AppID }',
+      '"---RECENT---"',
+      '$r = Join-Path $env:APPDATA "Microsoft\\Windows\\Recent"; Get-ChildItem $r -Filter *.lnk -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 25 | ForEach-Object { $_.BaseName }'
+    ])
+    if (out.code !== 0) return { ok: false, op: op, error: out.err || 'تعذّرت قراءة قائمة التطبيقات' }
+    const parts = out.out.split('---RECENT---')
+    const apps = (parts[0] || '').split(NL).map((l) => l.trim()).filter(Boolean).map((l) => { const t = l.split('\t'); return { name: t[0] || l, appId: t[1] || '' } })
+    const recent = (parts[1] || '').split(NL).map((l) => l.trim()).filter(Boolean)
+    return r({ apps: apps, recent: recent })
+  }
+
+  if (op === 'window.topmost') {
+    const title = String(body.title || '').trim()
+    if (!title) return { ok: false, op: op, error: 'حدّد عنوان النافذة' }
+    if (!WIN) return { ok: false, op: op, error: 'التثبيت في المقدمة متاح على Windows فقط.' }
+    const stripped = title.replace(/^\\*/, '')
+    const out = await psScript(WINAPI.concat([
+      '$h = [AIOS]::FindByTitle(' + psq(stripped) + ')',
+      'if ($h -eq [IntPtr]::Zero) { $p = Get-Process | Where-Object { $_.MainWindowTitle -like ("*" + ' + psq(stripped) + ' + "*") -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1; if ($p) { $h = $p.MainWindowHandle } }',
+      'if ($h -eq [IntPtr]::Zero) { throw "لم أجد نافذة بهذا العنوان" }',
+      body.on ? '[AIOS]::SetWindowPos($h, [IntPtr](-1), 0, 0, 0, 0, 83) | Out-Null' : '[AIOS]::SetWindowPos($h, [IntPtr](-2), 0, 0, 0, 0, 83) | Out-Null',
+      '"ok"'
+    ]))
+    if (out.code !== 0) return { ok: false, op: op, error: out.err || 'تعذّر التثبيت في المقدمة' }
+    return r({ topmost: Boolean(body.on), title: title })
+  }
+
+  if (op === 'window.move') {
+    const title = String(body.title || '').trim()
+    if (!title) return { ok: false, op: op, error: 'حدّد عنوان النافذة' }
+    if (!WIN) return { ok: false, op: op, error: 'نقل النوافذ متاح على Windows فقط.' }
+    const stripped = title.replace(/^\\*/, '')
+    const nx = Math.round(Number(body.x) || 0)
+    const ny = Math.round(Number(body.y) || 0)
+    const nw = Math.round(Number(body.w) || 0)
+    const nh = Math.round(Number(body.h) || 0)
+    const out = await psScript(WINAPI.concat([
+      '$h = [AIOS]::FindByTitle(' + psq(stripped) + ')',
+      'if ($h -eq [IntPtr]::Zero) { $p = Get-Process | Where-Object { $_.MainWindowTitle -like ("*" + ' + psq(stripped) + ' + "*") -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1; if ($p) { $h = $p.MainWindowHandle } }',
+      'if ($h -eq [IntPtr]::Zero) { throw "لم أجد نافذة بهذا العنوان" }',
+      '$rc = New-Object -TypeName "AIOS+RECT"',
+      '[AIOS]::GetWindowRect($h, [ref]$rc) | Out-Null',
+      '$w = ' + nw + '; if ($w -le 0) { $w = $rc.Right - $rc.Left }',
+      '$hh = ' + nh + '; if ($hh -le 0) { $hh = $rc.Bottom - $rc.Top }',
+      '[AIOS]::SetWindowPos($h, [IntPtr]::Zero, ' + nx + ', ' + ny + ', $w, $hh, 64) | Out-Null',
+      '"ok"'
+    ]))
+    if (out.code !== 0) return { ok: false, op: op, error: out.err || 'تعذّر نقل النافذة' }
+    return r({ moved: { x: nx, y: ny, w: nw || undefined, h: nh || undefined }, title: title })
   }
 
   if (op === 'window.state') {

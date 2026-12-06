@@ -146,6 +146,69 @@ function matchMouseMove(q) {
 function matchMaximizeWindow(q) {
   return /(كبّر|كبر|ملأ الشاشة|املأ الشاشة|maximize)/i.test(String(q || '')) && /(نافذة|الشاشة|window)/i.test(String(q || ''))
 }
+function matchMuteIntent(q) {
+  const t = String(q || '')
+  if (/(اكتم|كتم الصوت|أصمت|mute)/i.test(t)) return { action: 'mute' }
+  if (/(ألغِ الكتم|إلغاء الكتم|افتح الصوت|unmute)/i.test(t)) return { action: 'unmute' }
+  return null
+}
+function matchVolumeIntent(q) {
+  const m = String(q || '').match(/(?:ارفع|اخفض|اضبط|ضع|اجعل).*?(?:الصوت|صوت).*?(\d{1,3})\s*%?/) || String(q || '').match(/الصوت\s*(?:على|إلى|:)?\s*(\d{1,3})\s*%?/)
+  if (!m) return null
+  const level = Math.max(0, Math.min(100, Number(m[1])))
+  return { level }
+}
+function matchPowerMode(q) {
+  const t = String(q || '')
+  if (/(توفير الطاقة|وضع التوفير|power saver|اقتصادي)/i.test(t)) return { mode: 'saver', guid: 'a1841308-3541-4fab-b546-fcc2215a8768', label: 'توفير الطاقة' }
+  if (/(أداء عال|أعلى أداء|high performance)/i.test(t)) return { mode: 'high', guid: '8c5e7fda-e8b2-4a96-9a74-0d65b7a166bb', label: 'أداء عالٍ' }
+  if (/(وضع الطاقة|متوازن|balanced)/i.test(t)) return { mode: 'balanced', guid: '381b4222-f694-41f0-9685-ff5bbbc2fcf2', label: 'متوازن' }
+  return null
+}
+function matchServiceRestart(q) {
+  const m = String(q || '').match(/(?:أعد تشغيل|اعد تشغيل|ريستارت|restart)\s+(?:خدمة\s+)?([A-Za-z][\w.-]{1,60})/i)
+  return m ? { name: m[1] } : null
+}
+function matchFileSearch(q) {
+  const t = String(q || '')
+  const m = t.match(/(?:ابحث عن ملف|دور على ملف|find file)\s+(.+?)(?:\s+في\s+(.+))?$/i)
+  if (!m) return null
+  return { query: m[1].trim(), folder: m[2]?.trim() || '' }
+}
+function matchRegionShot(q) {
+  const m = String(q || '').match(/(?:لقطة منطقة|قص الشاشة|التقط منطقة).*?\((\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\)/i)
+  return m ? { x: Number(m[2]), y: Number(m[3]), w: Number(m[4]), h: Number(m[5]) } : null
+}
+function matchHoldIntent(q) {
+  const m = String(q || '').match(/(?:اضغط مطولًا|اضغط مع الاستمرار|hold).*?\((\d+)\s*,\s*(\d+)\)/i)
+  return m ? { x: Number(m[1]), y: Number(m[2]) } : null
+}
+function matchTypewriter(q) {
+  const m = String(q || '').match(/(?:اكتب ببطء|اكتب حرفًا حرفًا|type slowly)\s*:?\s*(.+)/i)
+  return m?.[1]?.trim() ? { text: m[1].trim() } : null
+}
+function matchTopmostIntent(q) {
+  const t = String(q || '')
+  let m = t.match(/(?:أزل تثبيت|ألغِ تثبيت|إلغاء تثبيت)\s+(?:نافذة\s+)?(.+?)(?:\s+الآن|$)/)
+  if (m?.[1]?.trim()) return { title: m[1].trim(), on: false }
+  m = t.match(/(?:ثبّت|ثبت|اجعل|ضع)\s+(?:نافذة\s+)?(.+?)\s+(?:في المقدمة|دائمًا في المقدمة|always on top)/i)
+  if (m?.[1]?.trim()) return { title: m[1].trim().replace(/\s+في المقدمة$/, ''), on: true }
+  return null
+}
+function matchWindowMoveIntent(q) {
+  const m = String(q || '').match(/(?:انقل|حرّك)\s+نافذة\s+(.+?)\s+إلى\s*\((\d+)\s*,\s*(\d+)(?:\s*,\s*(\d+)\s*,\s*(\d+))?\)/)
+  return m ? { title: m[1].trim(), x: Number(m[3]), y: Number(m[4]), w: m[5] ? Number(m[5]) : 0, h: m[6] ? Number(m[6]) : 0 } : null
+}
+function matchPresetIntent(q) {
+  const t = String(q || '')
+  if (/(بداية اليوم|صباح الخير|روتين الصباح)/.test(t)) return { preset: 'morning' }
+  if (/(إغلاق اليوم|نهاية اليوم|أنهِ اليوم)/.test(t)) return { preset: 'closeDay' }
+  if (/(وضع التركيز|focus mode)/i.test(t)) return { preset: 'focus' }
+  if (/(وضع اللعب|وضع الجيمنج|gaming mode)/i.test(t)) return { preset: 'gaming' }
+  if (/(وضع اجتماع|اجتماع الآن|جهز اجتماع)/.test(t)) return { preset: 'meeting' }
+  return null
+}
+
 function matchCalcIntent(q) {
   const m = String(q || '').match(/احسب\s*(\d+(?:\.\d+)?)\s*([+\-×xX\*\/÷])\s*(\d+(?:\.\d+)?)/)
   if (!m) return null
@@ -523,6 +586,67 @@ export default function ControlDeck({ online, info, onConnect, conversationOnly 
       return true
     }
     if (online) {
+      const presetJob = matchPresetIntent(q)
+      if (presetJob) { await runDeterministic(() => presetFlow(presetJob.preset), `مسبقة جاهزة: ${presetJob.preset}`, 'تعذّرت المهمة المسبقة'); return }
+      const muteJob = matchMuteIntent(q)
+      if (muteJob) { await runDeterministic(async () => { await pcDo({ op: 'key.press', keys: 'mute' }); return muteJob.action === 'mute' ? 'كُتم الصوت' : 'أُلغي كتم الصوت' }, 'كتم الصوت', 'تعذّر التحكم بالصوت'); return }
+      const volJob = matchVolumeIntent(q)
+      if (volJob) { await runDeterministic(async () => { await pcDo({ op: 'sys.volume', level: volJob.level }); return `ضُبط الصوت على ${volJob.level}%` }, 'ضبط الصوت', 'تعذّر ضبط الصوت'); return }
+      const powJob = matchPowerMode(q)
+      if (powJob) { await runDeterministic(async () => { await pcExec(`powercfg -setactive ${powJob.guid}`, undefined, { shell: 'powershell.exe' }); return `فُعّل وضع الطاقة: ${powJob.label}` }, `وضع الطاقة: ${powJob.label}`, 'تعذّر تبديل وضع الطاقة'); return }
+      const svcJob = matchServiceRestart(q)
+      if (svcJob) { await runDeterministic(async () => { await pcExec(`Restart-Service -Name '${svcJob.name.replace(/'/g, "''")}' -Force -ErrorAction Stop; 'restarted'`, undefined, { shell: 'powershell.exe' }); return `أُعيد تشغيل خدمة ${svcJob.name}` }, `إعادة تشغيل خدمة ${svcJob.name}`, 'تعذّرت إعادة تشغيل الخدمة'); return }
+      const fileJob = matchFileSearch(q)
+      if (fileJob) {
+        await runDeterministic(async () => {
+          let folder = fileJob.folder && /^[a-z]:\\/i.test(fileJob.folder) ? fileJob.folder : ''
+          if (!folder) {
+            const r = await pcExec("[Environment]::GetFolderPath('Desktop')", undefined, { shell: 'powershell.exe' })
+            folder = String(r.output || '').trim().split(/\r?\n/).pop() || ''
+          }
+          const r = await pcExec(`Get-ChildItem -LiteralPath '${folder.replace(/'/g, "''")}' -Recurse -Filter '*${fileJob.query.replace(/'/g, "''")}*' -ErrorAction SilentlyContinue | Select-Object -First 15 | ForEach-Object { $_.FullName }`, undefined, { shell: 'powershell.exe' })
+          const hits = String(r.output || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
+          if (!hits.length) return `لا نتائج لـ «${fileJob.query}» في ${folder}`
+          if (hits.length === 1) { await pcDo({ op: 'app.launch', name: hits[0] }); return `وُجد وفُتح: ${hits[0]}` }
+          return `نتائج «${fileJob.query}» في ${folder}:\n${hits.join('\n')}`
+        }, 'بحث ملف', 'تعذّر بحث الملف')
+        return
+      }
+      if (/(ماذا في الحافظة|اعرض الحافظة|اقرأ الحافظة)/.test(q)) { await runDeterministic(async () => { const r = await pcDo({ op: 'clip.get' }); return `محتوى الحافظة:\n${String(r?.text || '(فارغة)').slice(0, 1200)}` }, 'قراءة الحافظة', 'تعذّرت قراءة الحافظة'); return }
+      const clipSetM = q.match(/(?:انسخ|ضع في الحافظة|انسخ إلى الحافظة)\s*:?\s*(.+)/)
+      if (clipSetM?.[1]?.trim()) { const txt = clipSetM[1].trim(); await runDeterministic(async () => { await pcDo({ op: 'clip.set', text: txt }); return `نُسخ إلى الحافظة: ${txt.slice(0, 120)}` }, 'نسخ للحافظة', 'تعذّر النسخ'); return }
+      const regionJob = matchRegionShot(q)
+      if (regionJob) { await runDeterministic(async () => { const r = await pcDo({ op: 'shot.capture', ...regionJob }); if (!r?.dataUrl) throw new Error(r?.note || 'تعذّرت اللقطة'); setShot(r.dataUrl); return `التُقطت المنطقة (${regionJob.x}, ${regionJob.y}) بحجم ${regionJob.w}×${regionJob.h} — ظاهرة أعلاه` }, 'لقطة منطقة محددة', 'تعذّرت لقطة المنطقة'); return }
+      const holdJob = matchHoldIntent(q)
+      if (holdJob) { await runDeterministic(async () => { await glideOnly(holdJob.x, holdJob.y, 700); await pcDo({ op: 'mouse.hold', x: holdJob.x, y: holdJob.y, ms: 1500 }); return `ضُغط مطولًا عند (${holdJob.x}, ${holdJob.y}) لمدة 1.5 ثانية` }, 'ضغط مطوّل', 'تعذّر الضغط المطوّل'); return }
+      const typeJob = matchTypewriter(q)
+      if (typeJob) { await runDeterministic(async () => { const chars = [...typeJob.text]; for (let i = 0; i < chars.length; i += 3) { await pcDo({ op: 'key.type', text: chars.slice(i, i + 3).join('') }); await waitMs(150) } return `كُتب ${chars.length} حرفًا ببطء مرئي` }, 'كتابة بطيئة مرئية', 'تعذّرت الكتابة البطيئة'); return }
+      const topJob = matchTopmostIntent(q)
+      if (topJob) { await runDeterministic(async () => { await pcDo({ op: 'window.topmost', title: topJob.title, on: topJob.on }); return topJob.on ? `ثُبّتت نافذة «${topJob.title}» في المقدمة دائمًا` : `أُزيل تثبيت نافذة «${topJob.title}»` }, 'تثبيت نافذة في المقدمة', 'تعذّر تثبيت النافذة'); return }
+      const wmoveJob = matchWindowMoveIntent(q)
+      if (wmoveJob) { await runDeterministic(async () => { await pcDo({ op: 'window.move', title: wmoveJob.title, x: wmoveJob.x, y: wmoveJob.y, w: wmoveJob.w, h: wmoveJob.h }); return `نُقلت نافذة «${wmoveJob.title}» إلى (${wmoveJob.x}, ${wmoveJob.y})${wmoveJob.w ? ` بحجم ${wmoveJob.w}×${wmoveJob.h}` : ''}` }, 'نقل نافذة', 'تعذّر نقل النافذة'); return }
+      if (/(اعرض|أظهر|اذكر|سرد)\s+(?:كل\s+)?(?:التطبيقات|البرامج(?:\s+المثبتة)?)/.test(q)) {
+        await runDeterministic(async () => { const r = await pcDo({ op: 'app.list' }); const apps = r?.apps || []; return `التطبيقات المثبتة (${apps.length}) — أول 60:\n${apps.slice(0, 60).map((a) => a.name).join('، ')}${apps.length > 60 ? `\n…و${apps.length - 60} أخرى — ابحث باسم محدد لفتحها` : ''}` }, 'قائمة التطبيقات', 'تعذّرت قراءة التطبيقات')
+        return
+      }
+      if (/(افتح|شغّل)\s+(?:آخر ملف|الملف الأخير|أحدث ملف)/.test(q)) {
+        await runDeterministic(async () => {
+          const r = await pcDo({ op: 'app.list' })
+          const recent = r?.recent || []
+          if (!recent.length) throw new Error('لا ملفات حديثة في قائمة Recent')
+          const name = recent[0]
+          const pathRes = await pcExec(`Join-Path $env:APPDATA 'Microsoft\\Windows\\Recent\\${name.replace(/'/g, "''")}.lnk'`, undefined, { shell: 'powershell.exe' })
+          const p = String(pathRes.output || '').trim().split(/\r?\n/).pop()
+          await pcDo({ op: 'app.launch', name: p || name })
+          await waitMs(1500)
+          return `فُتح آخر ملف: ${name}`
+        }, 'فتح آخر ملف', 'تعذّر فتح آخر ملف')
+        return
+      }
+      if (/(اقرأ|اعرض)\s+(?:نص\s+)?(?:الشاشة|النافذة الأمامية|محتوى الشاشة)/.test(q)) {
+        await runDeterministic(async () => { const r = await pcDo({ op: 'screen.text' }); const t = String(r?.text || '').trim(); if (!t) throw new Error('لا نص مقروء في النافذة الأمامية'); return `نص النافذة الأمامية:\n${t.slice(0, 1600)}` }, 'قراءة نص الشاشة', 'تعذّرت قراءة الشاشة')
+        return
+      }
       const gSearch = matchGoogleSearch(q)
       if (gSearch) { await runDeterministic(() => googleSearchFlow(gSearch.term), `بحث جوجل: ${gSearch.term}`, 'تعذّر بحث جوجل'); return }
       const oUrl = matchOpenUrl(q)
@@ -573,6 +697,17 @@ export default function ControlDeck({ online, info, onConnect, conversationOnly 
         } catch { /* continue with the user's text if discovery is unavailable */ }
         if (observed.length) desktopObservation = `\n\nرصد UI Automation محدود (أسماء عناصر التحكم فقط، بلا قيم الحقول):\n${JSON.stringify(observed)}`
       }
+      let visionImages = []
+      let visionNote = ''
+      if (settings.provider === 'local' && online && /gemma|llava|moondream|vl|vision/i.test(settings.localModel || '') && /(فأر|ماوس|شاشة|رؤية|انقر|اضغط|أيقونة|زر)/.test(q)) {
+        try {
+          const shotNow = await pcDo({ op: 'shot.capture' })
+          if (shotNow?.dataUrl) {
+            visionImages = [shotNow.dataUrl.split(',')[1]]
+            visionNote = '\n- لقطة الشاشة الحالية مرفقة كصورة في آخر رسالة لهذا الطلب: حدّد منها إحداثيات النقر والأزرار بدقة ولا تخمّن ما هو ظاهر فيها.'
+          }
+        } catch { /* بلا صورة */ }
+      }
       const operationsHelp = readAccessibilityForPlan ? OPS_HELP : OPS_HELP.replace(/^.*a11y\.invoke.*$/m, '')
       const system = `أنت مساعد كمبيوتر عربي يحوّل المحادثة إلى خطوات واضحة على جهاز المستخدم (${info?.platform || 'unknown'}).
 استخدم السياق السابق لفهم الإشارات مثل «نعم»، «افعل ذلك»، و«ثم كمل»؛ لا تكرر ما أُنجز.
@@ -595,10 +730,11 @@ ${operationsHelp}
 - لا تضف sys.power إلا بطلب صريح، ولا تخفِ آثاره.
 - عند سؤال عام لا يحتاج تحكماً، أجب في reply واجعل ops فارغة.
 - استخدم key.type للنص الحرفي الذي طلبه المستخدم فقط. لا تنفذ أي عملية تلقائياً.
-
+${visionNote}
 سياق المحادثة:
 ${context}${desktopObservation}`
       const messagesForModel = [{ role: 'user', content: 'حوّل سياق المحادثة أعلاه إلى JSON المطلوب فقط.' }]
+      if (visionImages.length) messagesForModel.push({ role: 'user', content: 'لقطة الشاشة الحالية:', images: visionImages })
       const callPlanner = async (msgs) => {
         if (settings.provider === 'local') {
           return await ollamaChat({ model: settings.localModel, messages: [{ role: 'system', content: system }, ...msgs], temperature: 0.15, numCtx: Math.max(settings.numCtx || 8192, 8192) })
@@ -701,12 +837,42 @@ ${context}${desktopObservation}`
     window.addEventListener('aios-run-task', handler)
     return () => window.removeEventListener('aios-run-task', handler)
   }, [])
+  useEffect(() => {
+    const onMacro = async (e) => {
+      const id = e?.detail?.id
+      let macros = []
+      try { macros = JSON.parse(localStorage.getItem('aios_deck_macros') || '[]') } catch { /* ignore */ }
+      const macro = macros.find((m) => m.id === id) || macros[0]
+      if (!macro?.ops?.length) { pushToast('لا ماكرو مسجل بعد — نفّذ خطة من المحادثة أولًا لتسجيلها تلقائيًا', 'warn'); return }
+      if (!window.confirm(`تشغيل الماكرو «${macro.name}» (${macro.ops.length} خطوة مسجلة)؟`)) return
+      setRunning(true)
+      const lines = [`▶ تشغيل الماكرو: ${macro.name}`]
+      for (const op of macro.ops) {
+        const res = await executeOperation(op)
+        lines.push(`${describeOperation(op)}: ${res ? 'تم' : 'فشل — توقف'}`)
+        if (!res) break
+        await waitMs(250)
+      }
+      setRunning(false)
+      setMessages((prev) => [...prev, { id: `m_${Date.now()}_a`, role: 'assistant', text: lines.join('\n') }])
+    }
+    const onStop = () => {
+      abortRef.current = true
+      answerStepApproval(false)
+      pushToast('أُوقف كل شيء فورًا', 'warn')
+    }
+    window.addEventListener('aios-run-macro', onMacro)
+    window.addEventListener('aios-stop-all', onStop)
+    return () => { window.removeEventListener('aios-run-macro', onMacro); window.removeEventListener('aios-stop-all', onStop) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const waitMs = (ms) => new Promise((r) => setTimeout(r, ms))
 
   /* تدفق بصري حتمي: ابدأ ← بحث ← نقر النتيجة بالفأرة (من شجرة العناصر) ← تحقق بلقطة وقائمة نوافذ */
   /* انزلاق سلس مرئي للمؤشر ثم نقر — الحركة الحقيقية التي يراها المستخدم على شاشته */
-  const glideOnly = async (x, y, duration = 650) => {
+  const glidePrefMs = () => { try { const v = Number(localStorage.getItem('aios_glide_ms') || 0); return v >= 200 && v <= 3000 ? v : 650 } catch { return 650 } }
+  const glideOnly = async (x, y, duration = glidePrefMs()) => {
     try {
       await pcDo({ op: 'mouse.glide', x: Math.round(x), y: Math.round(y), duration })
     } catch {
@@ -1146,6 +1312,50 @@ ${context}${desktopObservation}`
     return lines.join('\n')
   }
 
+  const presetFlow = async (preset) => {
+    const lines = []
+    const snap = async (tag) => { try { const r = await pcDo({ op: 'shot.capture' }); if (r?.dataUrl) { setShot(r.dataUrl); lines.push(`📸 ${tag}`) } } catch { /* تجاهل */ } }
+    if (preset === 'morning') {
+      lines.push(await visualOpenAppFlow(VISUAL_APPS.find((a) => a.search === 'Chrome')))
+      await waitMs(2000)
+      lines.push(await visualOpenAppFlow(VISUAL_APPS.find((a) => a.search === 'Notepad')))
+      await waitMs(900)
+      try { await pcDo({ op: 'key.press', keys: 'ctrl+n' }); await waitMs(600) } catch { /* تجاهل */ }
+      await pcDo({ op: 'key.type', text: `صباح الخير — ${new Date().toLocaleString('ar-EG-u-nu-latn')}\nأهداف اليوم:\n1) \n2) \n3) \n` })
+      lines.push('كُتبت صفحة أهداف اليوم في المفكرة')
+      await snap('بداية اليوم')
+    } else if (preset === 'focus') {
+      const wl = await pcDo({ op: 'window.list' })
+      let count = 0
+      for (const w of wl.windows || []) {
+        if (/chrome|notepad|settings|إعدادات|explorer/i.test(`${w.title || ''} ${w.app || ''}`)) continue
+        try { await pcDo({ op: 'window.state', title: w.title || w.app, action: 'minimize' }); count++; await waitMs(250) } catch { /* تجاهل */ }
+      }
+      lines.push(`صُغّرت ${count} نافذة مشتتة — بقي الأساسي في المقدمة`)
+      await snap('وضع التركيز')
+    } else if (preset === 'gaming') {
+      try { await pcDo({ op: 'key.press', keys: 'mute' }) } catch { /* تجاهل */ }
+      lines.push('كُتم الصوت')
+      try { await pcDo({ op: 'key.press', keys: 'win+d' }); await waitMs(700); await pcDo({ op: 'key.press', keys: 'win+d' }) } catch { /* تجاهل */ }
+      lines.push('نُظّف سطح المكتب مؤقتًا لوضع اللعب')
+      await snap('وضع اللعب')
+    } else if (preset === 'meeting') {
+      lines.push(await visualOpenAppFlow(VISUAL_APPS.find((a) => a.search === 'Chrome')))
+      await waitMs(2000)
+      lines.push(await visualOpenAppFlow(VISUAL_APPS.find((a) => a.search === 'Notepad')))
+      await waitMs(900)
+      try { await pcDo({ op: 'key.press', keys: 'ctrl+n' }); await waitMs(600) } catch { /* تجاهل */ }
+      await pcDo({ op: 'key.type', text: 'أجندة الاجتماع:\n1) \n2) \n3) قرارات:\n' })
+      lines.push('فُتح المتصفح والمفكرة بأجندة اجتماع جاهزة')
+      await snap('تجهيز الاجتماع')
+    } else if (preset === 'closeDay') {
+      if (!window.confirm('إغلاق اليوم: سيُقفل سطح المكتب الآن. متابعة؟')) throw new Error('أُلغي من المستخدم')
+      await pcDo({ op: 'sys.power', action: 'lock' })
+      lines.push('قُفل سطح المكتب — نهاية اليوم')
+    }
+    return lines.join('\n')
+  }
+
   const executePlan = async () => {
     if (!plan) return
     if (!online) { pushToast('اربط الكمبيوتر أولاً ثم نفّذ الخطة', 'warn'); return }
@@ -1214,6 +1424,14 @@ ${context}${desktopObservation}`
       }
       // eslint-disable-next-line no-await-in-loop
       await new Promise((r) => setTimeout(r, 220))
+    }
+    if (!failed && !abortRef.current && results.length && plan?.ops?.length) {
+      try {
+        const macros = JSON.parse(localStorage.getItem('aios_deck_macros') || '[]')
+        macros.unshift({ id: `macro_${Date.now()}`, name: String(plan.title || 'ماكرو مسجل').slice(0, 80), at: new Date().toISOString(), ops: plan.ops })
+        localStorage.setItem('aios_deck_macros', JSON.stringify(macros.slice(0, 20)))
+        window.dispatchEvent(new Event('aios-macros-changed'))
+      } catch { /* التسجيل اختياري */ }
     }
     setRunning(false)
     setApprovalRequest(null)

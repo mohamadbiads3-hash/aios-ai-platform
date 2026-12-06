@@ -6,6 +6,7 @@ import { pcInfo, pcPing, pcDo, pcExec, pcFile, comfyPing, comfyGenerate, ollamaT
 import { detectDeviceProfile, assessModel, recommendModel, getMemoryMode, FIT_TIERS } from '../lib/deviceProfile'
 import { useApp } from '../hooks/useAppState'
 import { saveBlobFile } from '../fileExport'
+import { http } from '../lib/http'
 
 const COMFY_DIR = 'C:\\Users\\000\\Documents\\comfy\\ComfyUI'
 const COMFY_MODEL_NOTE = 'flux1-schnell-fp8.safetensors'
@@ -39,6 +40,16 @@ export default function PcControl() {
   const [shotZoom, setShotZoom] = useState(1)
   const [cursorMark, setCursorMark] = useState(null)
   const [autoShot, setAutoShot] = useState(false)
+  const [glideSpeed, setGlideSpeed] = useState(() => { try { return Number(localStorage.getItem('aios_glide_ms') || 650) || 650 } catch { return 650 } })
+  const [appList, setAppList] = useState([])
+  const [appQuery, setAppQuery] = useState('')
+  const [recentList, setRecentList] = useState([])
+  const [macros, setMacros] = useState(() => { try { return JSON.parse(localStorage.getItem('aios_deck_macros') || '[]') } catch { return [] } })
+  useEffect(() => {
+    const reload = () => { try { setMacros(JSON.parse(localStorage.getItem('aios_deck_macros') || '[]')) } catch { setMacros([]) } }
+    window.addEventListener('aios-macros-changed', reload)
+    return () => window.removeEventListener('aios-macros-changed', reload)
+  }, [])
   const [winList, setWinList] = useState([])
   const [mouseXY, setMouseXY] = useState({ x: '', y: '' })
   const [typeText, setTypeText] = useState('')
@@ -237,8 +248,9 @@ export default function PcControl() {
     const h = screenSize?.h || e.currentTarget.naturalHeight || 1080
     return { x: Math.max(0, Math.round(relX * w)), y: Math.max(0, Math.round(relY * h)) }
   }
-  const glideTo = async (x, y, duration = 550) => {
-    try { await pcDo({ op: 'mouse.glide', x, y, duration }) } catch { try { await pcDo({ op: 'mouse.move', x, y }) } catch { /* تجاهل */ } }
+  const glideTo = async (x, y, duration) => {
+    const d = duration ?? (() => { try { const v = Number(localStorage.getItem('aios_glide_ms') || 0); return v >= 200 && v <= 3000 ? v : 550 } catch { return 550 } })()
+    try { await pcDo({ op: 'mouse.glide', x, y, duration: d }) } catch { try { await pcDo({ op: 'mouse.move', x, y }) } catch { /* تجاهل */ } }
   }
   const recaptureAfter = async () => {
     if (!autoShot) return
@@ -390,6 +402,9 @@ export default function PcControl() {
         { label: 'إصدار Windows', icon: 'Info', run: () => execOut('[System.Environment]::OSVersion.VersionString; (Get-ItemProperty "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion").DisplayVersion') },
         { label: 'البرامج المثبتة', icon: 'Layout', run: () => execOut('Get-ItemProperty "HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*", "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*" -ErrorAction SilentlyContinue | Where-Object DisplayName | Select-Object -First 40 -ExpandProperty DisplayName') },
         { label: 'برامج بدء التشغيل', icon: 'Rocket', run: () => execOut('Get-CimInstance Win32_StartupCommand | Select-Object -First 25 | ForEach-Object { "$($_.Name) — $($_.Command)" }') },
+        { label: 'وضع الطاقة: توفير', icon: 'Leaf', run: () => execOut('powercfg -setactive a1841308-3541-4fab-b546-fcc2215a8768; "power saver on"') },
+        { label: 'وضع الطاقة: عالي الأداء', icon: 'Zap', run: () => execOut('powercfg -setactive 8c5e7fda-e8b2-4a96-9a74-0d65b7a166bb; "high performance on"') },
+        { label: 'كتم/إلغاء الصوت', icon: 'VolumeX', run: () => doOut({ op: 'key.press', keys: 'mute' }) },
         { label: 'صحة الأقراص', icon: 'HardDrive', run: () => execOut('Get-PhysicalDisk | ForEach-Object { $d = $_; $wear = ""; try { $wear = (Get-StorageReliabilityCounter -PhysicalDisk $d -ErrorAction Stop).Wear } catch {}; "$($d.FriendlyName) — الحالة: $($d.HealthStatus) — الحرارة/الاستعمال: $wear" }') },
       ],
     },
@@ -451,6 +466,8 @@ export default function PcControl() {
         { label: 'أعلى العمليات ذاكرة', icon: 'Activity', run: () => execOut('Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 15 | ForEach-Object { "$($_.ProcessName) pid=$($_.Id) $([Math]::Round($_.WorkingSet64/1MB,1)) MB" }') },
         { label: 'أعلى العمليات معالجًا', icon: 'Cpu', run: () => execOut('Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne "_Total" -and $_.Name -ne "Idle" } | Sort-Object PercentProcessorTime -Descending | Select-Object -First 12 | ForEach-Object { "$($_.Name) pid=$($_.IDProcess) CPU=$($_.PercentProcessorTime)%" }') },
         { label: 'اتصالات الشبكة النشطة', icon: 'Globe', run: () => execOut('Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue | Group-Object OwningProcess | Sort-Object Count -Descending | Select-Object -First 12 | ForEach-Object { $n = try { (Get-Process -Id ([int]$_.Name) -ErrorAction Stop).ProcessName } catch { "?" }; "$n pid=$($_.Name) — $($_.Count) اتصالًا" }') },
+        { label: 'اتصالات مع الدول', icon: 'Earth', run: async () => { const raw = await execOut("Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue | Where-Object { $_.RemoteAddress -notlike '127.*' -and $_.RemoteAddress -notlike '::1' -and $_.RemoteAddress -notlike 'fe80:*' } | Group-Object RemoteAddress | Sort-Object Count -Descending | Select-Object -First 6 | ForEach-Object { $_.Name }"); const ips = [...new Set(String(raw).split(/\r?\n/).map((s) => s.trim()).filter((s) => /^\d+\.\d+\.\d+\.\d+$/.test(s)))].slice(0, 6); if (!ips.length) return 'لا اتصالات خارجية نشطة'; const lines = []; for (const ip of ips) { try { const g = await http.getJSON(`http://ip-api.com/json/${ip}?fields=country,city,org`, { timeoutMs: 8000 }); lines.push(`${ip} — ${g.country || '?'}${g.city ? `/${g.city}` : ''} (${g.org || ''})`) } catch { lines.push(`${ip} — تعذّر تحديد الدولة`) } } return lines.join('\n') } },
+        { label: 'أولوية عالية لعملية…', icon: 'Gauge', run: () => { const name = promptFor('اسم العملية (مثال: chrome)'); if (!name) throw new Error('أُلغي'); return execOut(`Get-Process -Name '${name.replace(/'/g, "''")}' -ErrorAction Stop | ForEach-Object { $_.PriorityClass = 'High' }; 'priority set'`) } },
         { label: 'إيقاف خدمة ويندوز…', icon: 'Ban', run: () => { const name = promptFor('اسم الخدمة (مثال: Spooler أو WSearch)'); if (!name) throw new Error('أُلغي'); if (!confirmFor(`إيقاف خدمة «${name}» الآن؟ قد تتأثر برامج تستخدمها.`)) throw new Error('أُلغي من المستخدم'); return execOut(`Stop-Service -Name '${name.replace(/'/g, "''")}' -Force -ErrorAction Stop; "stopped"`) } },
         { label: 'إنهاء عملية بالاسم…', icon: 'X', run: () => { const name = promptFor('اسم العملية (مثال: notepad)'); if (!name) throw new Error('أُلغي'); if (!confirmFor(`إنهاء كل عمليات «${name}»؟`)) throw new Error('أُلغي من المستخدم'); return execOut(`Stop-Process -Name '${name.replace(/'/g, "''")}' -Force -ErrorAction SilentlyContinue; "done"`) } },
         { label: 'إنهاء عملية برقمها…', icon: 'X', run: () => { const pid = promptFor('رقم العملية PID'); if (!pid) throw new Error('أُلغي'); if (!confirmFor(`إنهاء العملية ${pid}؟`)) throw new Error('أُلغي من المستخدم'); return doOut({ op: 'proc.kill', pid: Number(pid) }) } },
@@ -708,6 +725,40 @@ export default function PcControl() {
               >
                 <Icon name="LocateFixed" size={11} /> أظهر موضع المؤشر الحقيقي
               </button>
+              <button
+                type="button"
+                disabled={!online}
+                onClick={() => runAction('قراءة نص الشاشة', async () => { const r = await pcDo({ op: 'screen.text' }); return String(r?.text || '').slice(0, 2500) || 'لا نص مقروء في النافذة الأمامية' })}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.04] px-3 py-1.5 text-[11px] font-bold text-slate-100 disabled:opacity-40"
+              >
+                <Icon name="FileText" size={11} /> اقرأ نص الشاشة
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  try { window.dispatchEvent(new Event('aios-stop-all')) } catch { /* ignore */ }
+                  setLiveView(false)
+                  setBigCursor(false)
+                  try { await pcDo({ op: 'cursor.overlay', action: 'stop' }) } catch { /* تجاهل */ }
+                  pushToast('أُوقف كل شيء فورًا (بث/مؤشر/خطة جارية)', 'warn')
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-rose-400"
+              >
+                <Icon name="OctagonX" size={11} /> إيقاف طارئ
+              </button>
+            </span>
+          </div>
+
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-bold text-slate-400">مهام جاهزة:</span>
+            {[['بداية اليوم', 'Sunrise'], ['وضع اجتماع', 'Presentation'], ['وضع التركيز', 'Focus'], ['وضع اللعب', 'Gamepad2'], ['إغلاق اليوم', 'MoonStar']].map(([label, icon]) => (
+              <button key={label} type="button" disabled={!online} onClick={() => window.dispatchEvent(new CustomEvent('aios-run-task', { detail: label }))} className="inline-flex items-center gap-1 rounded-full border border-white/[0.1] bg-white/[0.04] px-2.5 py-1 text-[10.5px] font-bold text-slate-100 disabled:opacity-40"><Icon name={icon} size={11} /> {label}</button>
+            ))}
+            <span className="ms-auto flex items-center gap-1" role="group" aria-label="سرعة انزلاق المؤشر">
+              <span className="text-[9.5px] text-slate-500">سرعة المؤشر:</span>
+              {[[1100, 'بطيء'], [650, 'عادي'], [300, 'سريع']].map(([ms, label]) => (
+                <button key={ms} type="button" aria-pressed={glideSpeed === ms} onClick={() => { setGlideSpeed(ms); try { localStorage.setItem('aios_glide_ms', String(ms)) } catch { /* ignore */ } }} className={`rounded-md px-2 py-1 text-[10px] font-bold ${glideSpeed === ms ? 'bg-emerald-400 text-[#052e22]' : 'border border-white/10 text-slate-300'}`}>{label}</button>
+              ))}
             </span>
           </div>
 
@@ -780,6 +831,8 @@ export default function PcControl() {
                       </span>
                       <button type="button" disabled={!online || !!busyAction} onClick={() => runAction('تركيز نافذة', async () => { await pcDo({ op: 'window.focus', title: w.title || w.app }); return `رُكّزت نافذة «${w.title || w.app}»` })} className="rounded-md bg-emerald-400/15 px-2 py-1 text-[10px] font-bold text-emerald-100 disabled:opacity-40">تركيز</button>
                       <button type="button" disabled={!online || !!busyAction} onClick={() => runAction('تصغير نافذة', async () => { await pcDo({ op: 'window.state', title: w.title || w.app, action: 'minimize' }); return `صُغّرت «${w.title || w.app}»` })} className="rounded-md bg-sky-400/15 px-2 py-1 text-[10px] font-bold text-sky-100 disabled:opacity-40">تصغير</button>
+                      <button type="button" disabled={!online || !!busyAction} onClick={() => runAction('تكبير نافذة', async () => { await pcDo({ op: 'window.state', title: w.title || w.app, action: 'maximize' }); return `كُبّرت «${w.title || w.app}»` })} className="rounded-md bg-violet-400/15 px-2 py-1 text-[10px] font-bold text-violet-100 disabled:opacity-40">تكبير</button>
+                      <button type="button" disabled={!online || !!busyAction} onClick={() => runAction('تثبيت نافذة بالمقدمة', async () => { await pcDo({ op: 'window.topmost', title: w.title || w.app, on: true }); return `ثُبّتت «${w.title || w.app}» دائمًا في المقدمة` })} className="rounded-md bg-amber-400/15 px-2 py-1 text-[10px] font-bold text-amber-100 disabled:opacity-40">تثبيت↑</button>
                       <button type="button" disabled={!online || !!busyAction} onClick={() => runAction('إغلاق نافذة', async () => { if (!confirmFor(`إغلاق نافذة «${w.title || w.app}»؟ قد يفقد البرنامج عملًا غير محفوظ.`)) throw new Error('أُلغي من المستخدم'); await pcDo({ op: 'window.close', title: w.title || w.app }); return `أُغلقت نافذة «${w.title || w.app}»` })} className="rounded-md bg-rose-500/15 px-2 py-1 text-[10px] font-bold text-rose-100 disabled:opacity-40">إغلاق</button>
                     </li>
                   ))}
@@ -836,6 +889,60 @@ export default function PcControl() {
               <p className="mt-1.5 text-[10.5px] text-slate-500">ركّز أي نافذة (مثل المفكرة أو المتصفح) ثم اضغط القراءة: تظهر أزرارها وخياراتها الحقيقية القابلة للضغط بالاسم مباشرة.</p>
             )}
           </div>
+        </section>
+
+        <section className="mt-4 rounded-2xl border border-white/[0.08] bg-white/[0.02] p-4" aria-label="مشغل التطبيقات والملفات الحديثة">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-white"><Icon name="LayoutGrid" size={14} className="text-emerald-300" /> مشغّل التطبيقات</h2>
+            <span className="ms-auto flex flex-wrap items-center gap-1.5">
+              <input value={appQuery} onChange={(e) => setAppQuery(e.target.value)} placeholder="ابحث تطبيقًا…" aria-label="بحث في التطبيقات المثبتة" className="field w-44 rounded-lg px-2 py-1.5 text-[11px] text-slate-100 outline-none" />
+              <button type="button" disabled={!online || !!busyAction} onClick={() => runAction('قراءة التطبيقات', async () => { const r = await pcDo({ op: 'app.list' }); setAppList(r?.apps || []); setRecentList(r?.recent || []); return `وُجد ${(r?.apps || []).length} تطبيقًا و${(r?.recent || []).length} ملفًا حديثًا` })} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-3 py-1.5 text-[11px] font-extrabold text-[#052e22] disabled:opacity-40"><Icon name="RefreshCw" size={11} /> تحميل القائمة</button>
+            </span>
+          </div>
+          {!!recentList.length && (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] font-bold text-slate-500">حديثًا:</span>
+              {recentList.slice(0, 10).map((name) => (
+                <button key={name} type="button" disabled={!online || !!busyAction} onClick={() => runAction('فتح ملف حديث', async () => { const p = await execOut(`Join-Path $env:APPDATA 'Microsoft\\Windows\\Recent\\${name.replace(/'/g, "''")}.lnk'`); const path = String(p).trim().split(/\r?\n/).pop(); await pcDo({ op: 'app.launch', name: path }); return `فُتح: ${name}` })} className="max-w-[180px] truncate rounded-full border border-white/[0.09] bg-white/[0.03] px-2.5 py-1 text-[10px] font-semibold text-slate-200 hover:border-emerald-300/40" title={name}>{name}</button>
+              ))}
+            </div>
+          )}
+          {!!appList.length && (
+            <ul className="mt-2 space-y-1 max-h-52 overflow-y-auto scroll-thin">
+              {appList.filter((a) => !appQuery.trim() || String(a.name || '').toLowerCase().includes(appQuery.trim().toLowerCase())).slice(0, 30).map((a) => (
+                <li key={a.appId + a.name} className="flex items-center gap-1.5 rounded-lg bg-white/[0.03] border border-white/[0.06] px-2 py-1.5">
+                  <Icon name="AppWindow" size={11} className="shrink-0 text-slate-500" />
+                  <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-slate-100">{a.name}</span>
+                  <button type="button" disabled={!online || !!busyAction} onClick={() => runAction('تشغيل تطبيق', async () => { await pcDo({ op: 'app.launch', name: `shell:AppsFolder\\${a.appId}` }); return `شُغّل: ${a.name}` })} className="rounded-md bg-emerald-400/15 px-2 py-1 text-[10px] font-bold text-emerald-100 disabled:opacity-40">تشغيل</button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {!appList.length && <p className="mt-2 text-[10.5px] text-slate-500">اضغط «تحميل القائمة» لعرض كل تطبيقات Windows القابلة للبحث والتشغيل من هنا.</p>}
+        </section>
+
+        <section className="mt-4 rounded-2xl border border-white/[0.08] bg-white/[0.02] p-4" aria-label="مكتبة الماكرو المسجلة">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-white"><Icon name="Repeat" size={14} className="text-emerald-300" /> مكتبة الماكرو</h2>
+            <span className="text-[10px] text-slate-500">تُسجّل خطط المحادثة المنجزة تلقائيًا — شغّلها في أي وقت بضغطة</span>
+          </div>
+          {macros.length ? (
+            <ul className="mt-2 space-y-1.5">
+              {macros.map((m) => (
+                <li key={m.id} className="flex items-center gap-1.5 rounded-lg bg-white/[0.03] border border-white/[0.06] px-2 py-1.5">
+                  <Icon name="Zap" size={11} className="shrink-0 text-amber-300" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[11px] font-semibold text-slate-100">{m.name}</span>
+                    <span className="block text-[9px] text-slate-500">{m.ops?.length || 0} خطوة · {m.at ? new Date(m.at).toLocaleDateString('ar-EG-u-nu-latn') : ''}</span>
+                  </span>
+                  <button type="button" disabled={!online} onClick={() => window.dispatchEvent(new CustomEvent('aios-run-macro', { detail: { id: m.id } }))} className="rounded-md bg-emerald-400 px-2 py-1 text-[10px] font-extrabold text-[#052e22] disabled:opacity-40">تشغيل</button>
+                  <button type="button" onClick={() => { const next = macros.filter((x) => x.id !== m.id); setMacros(next); try { localStorage.setItem('aios_deck_macros', JSON.stringify(next)) } catch { /* ignore */ } }} className="rounded-md bg-rose-500/15 px-2 py-1 text-[10px] font-bold text-rose-100">حذف</button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-2 text-[10.5px] text-slate-500">لا ماكرو مسجل بعد — نفّذ أي خطة من محادثة مساعد الكمبيوتر بالأعلى وستظهر هنا جاهزة للإعادة.</p>
+          )}
         </section>
 
         <section className="mt-4 rounded-2xl border border-white/[0.08] bg-white/[0.02] p-4" aria-label="نموذج توليد الصور المحلي ComfyUI">
