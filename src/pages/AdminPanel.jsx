@@ -685,6 +685,28 @@ function ModelsTab({ pushToast }) {
 function CloudTab() {
   const { settings, setSettings, pushToast } = useApp()
   const active = findCloudProfile(settings.cloudProfile)
+  const [cloudStatus, setCloudStatus] = useState('')
+  const [cloudChecking, setCloudChecking] = useState(false)
+  const [cloudCheckedAt, setCloudCheckedAt] = useState('')
+  const cloudHealth = async () => {
+    setCloudChecking(true)
+    const started = performance.now()
+    try {
+      const r = await fetch('/healthz', { cache: 'no-store', signal: AbortSignal.timeout?.(6000) })
+      const latency = Math.max(1, Math.round(performance.now() - started))
+      setCloudCheckedAt(new Date().toLocaleTimeString('ar-EG-u-nu-latn'))
+      setCloudStatus(r.ok ? `الخادم يعمل ✓ · استجابة ${latency}ms · الأصل ${window.location.origin}` : `رد الخادم: HTTP ${r.status} · ${latency}ms`)
+    } catch {
+      setCloudCheckedAt(new Date().toLocaleTimeString('ar-EG-u-nu-latn'))
+      setCloudStatus('لا رد من الخادم على هذا الأصل — شغّل npm run dev:full محليًا أو انشر الحزمة السحابية')
+    } finally { setCloudChecking(false) }
+  }
+  const copyDeployCommand = async () => {
+    try {
+      await navigator.clipboard.writeText('cd aios/deploy && docker compose up -d --build')
+      pushToast('نُسخ أمر النشر', 'ok')
+    } catch { pushToast('تعذّر النسخ — انسخ الأمر يدويًا', 'warn') }
+  }
 
   return (
     <div className="space-y-3">
@@ -718,6 +740,50 @@ function CloudTab() {
         </div>
         <p className="text-[9.5px] text-slate-500 mt-2 leading-relaxed">
           النشط الآن: <span className="text-slate-300">{active.name}</span> — يُطبَّق تلقائياً على كل رد سحابي.
+        </p>
+      </div>
+
+      <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3">
+        <div className="flex items-center gap-2 mb-1">
+          <Icon name="Server" size={13} className="text-emerald-300" />
+          <h3 className="text-[12px] font-bold text-slate-100">الحاسوب السحابي المجاني (استضافة المنصة)</h3>
+          <span className="chip ms-auto">مجاني للأبد</span>
+        </div>
+        <p className="text-[10px] text-slate-500 leading-relaxed mb-2">
+          التوصية الأقوى مجانًا حاليًا: <b className="text-slate-200">Oracle Cloud Always Free — VM.Standard.A1.Flex</b>.
+          حاسوب افتراضي ARM دائم (لا ينام بجدولة)، مناسب لاستضافة واجهة AIOS وواجهاتها الخادمية على منفذ واحد.
+          يحتاج بطاقة تحقق من الهوية عند إنشاء الحساب، ولا تُخصم مبالغ من الطبقة المجانية عند الالتزام بالحدود.
+        </p>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5 mb-2" aria-label="مواصفات الحاسوب السحابي المجاني">
+          {[
+            ['المعالج', 'حتى 4 OCPU ARM Ampere A1'],
+            ['الذاكرة', 'حتى 24GB RAM'],
+            ['التخزين', 'حتى 200GB Block Volume'],
+            ['النقل', 'حتى 10TB شهرياً'],
+          ].map(([label, value]) => (
+            <div key={label} className="rounded-xl border border-white/[0.06] bg-black/20 px-2.5 py-2">
+              <p className="text-[9px] font-bold text-emerald-200/80">{label}</p>
+              <p className="text-[10.5px] font-semibold text-slate-100 mt-0.5 leading-relaxed">{value}</p>
+            </div>
+          ))}
+        </div>
+        <div className="rounded-xl border border-white/[0.06] bg-black/20 p-2.5 mb-2">
+          <p className="text-[10px] text-slate-300 font-bold mb-1">ما الذي سيعمل عليه؟</p>
+          <ul className="list-disc ps-5 space-y-1 text-[10px] text-slate-400 leading-relaxed">
+            <li>واجهة المنصة المبنية (<span className="font-mono" dir="ltr">dist</span>) وخادم Express عبر <span className="font-mono" dir="ltr">/healthz</span> و<span className="font-mono" dir="ltr">/api/*</span>.</li>
+            <li>حزمة النشر الجاهزة في <span className="font-mono" dir="ltr">deploy/</span>: Dockerfile متعدد المراحل + docker-compose + دليل عربي كامل.</li>
+            <li>لن تستضيف السحابة: جسر التحكم بالكمبيوتر (8090)، Ollama، أو ComfyUI — هذه تبقى على جهاز المستخدم لأسباب الصلاحيات والخصوصية.</li>
+            <li>بديل تطويري فقط: GitHub Codespaces (60 ساعة نواة شهريًا مجانًا) وينام عند الخمول، فلا يصلح استضافة دائمة.</li>
+          </ul>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button type="button" onClick={cloudHealth} disabled={cloudChecking} className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300/25 bg-emerald-400/[0.08] px-2.5 py-1.5 text-[11px] font-bold text-emerald-200 hover:bg-emerald-400/[0.16] disabled:opacity-50"><Icon name="Activity" size={11} /> {cloudChecking ? 'جارٍ الفحص…' : 'فحص صحة الخادم الآن'}</button>
+          <button type="button" onClick={copyDeployCommand} className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-[11px] font-bold text-slate-200 hover:bg-white/[0.07]"><Icon name="Copy" size={11} /> نسخ أمر النشر</button>
+          {cloudStatus ? <span className="text-[10.5px] text-slate-300" role="status">{cloudStatus}{cloudCheckedAt ? ` · فُحص ${cloudCheckedAt}` : ''}</span> : null}
+        </div>
+        <p className="text-[9.5px] text-slate-500 mt-2 leading-relaxed">
+          نشر سريع: حساب Oracle ← إنشاء Instance‏ Ubuntu (شكل A1) ← فتح المنفذ 8787 ← تثبيت Docker ← من مجلد deploy: ‏<span className="font-mono" dir="ltr">docker compose up -d --build</span>.
+          الأسرار تُضبط في بيئة الخادم فقط (<span className="font-mono" dir="ltr">.env.server.local</span>) ولا تُوضع في متغيرات الواجهة.
         </p>
       </div>
 
