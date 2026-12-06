@@ -659,17 +659,17 @@ export default function PcControl() {
                     if (bigCursor) {
                       await pcDo({ op: 'cursor.overlay', action: 'stop' })
                       setBigCursor(false)
-                      pushToast('أُوقف المؤشر الأحمر الكبير', 'ok')
+                      pushToast('أُوقف أثر المؤشر — المؤشر الأصلي كما هو', 'ok')
                     } else {
                       const r = await pcDo({ op: 'cursor.overlay', action: 'start' })
                       setBigCursor(Boolean(r?.started || r?.already))
-                      pushToast('المؤشر الأحمر الكبير يعمل — سيتبع حركة الفأرة الحقيقية على الشاشة', 'ok')
+                      pushToast('أثر المؤشر يعمل — المؤشر الأصلي يتحرك بشكله الطبيعي مع أثر خفيف يوضح المسار', 'ok')
                     }
                   } catch (e) { pushToast(e?.message || 'تعذّر التحكم بالمؤشر الكبير', 'warn') }
                 }}
                 className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-bold disabled:opacity-40 ${bigCursor ? 'bg-rose-400 text-[#4c0519]' : 'border border-rose-300/40 bg-rose-500/10 text-rose-100'}`}
               >
-                <Icon name="MousePointer2" size={11} /> {bigCursor ? 'إيقاف المؤشر الكبير' : 'المؤشر الكبير المرئي'}
+                <Icon name="MousePointer2" size={11} /> {bigCursor ? 'إيقاف أثر المؤشر' : 'أثر المؤشر ونبض النقر'}
               </button>
               <button
                 type="button"
