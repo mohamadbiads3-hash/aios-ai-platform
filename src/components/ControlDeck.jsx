@@ -92,6 +92,67 @@ function matchMegaMission(q) {
   return /(مهمة\s+(عملاقة|معقدة\s+جدا|معقدة\s+جداً|طويلة|كبيرة)|المهمة\s+العملاقة)/.test(String(q || ''))
 }
 
+/* عمليات حتمية قصيرة تُلتقط قبل تخطيط النموذج */
+function matchGoogleSearch(q) {
+  const t = String(q || '')
+  if (!/(ابحث|دور\s+عن|فتّش|search)/i.test(t)) return null
+  if (/(إعدادات|settings)/i.test(t) && /(خلفية|wallpaper)/i.test(t)) return null
+  const m = t.match(/ابحث\s+(?:في\s+)?(?:جوجل|google)?\s*(?:عن\s+)?(.+?)(?:\s+ثم|\s+وبعدها|$)/) || t.match(/search\s+(?:for\s+)?(.+?)(?:\s+then|$)/i)
+  const term = m ? m[1].trim() : ''
+  return term ? { term } : null
+}
+function matchOpenUrl(q) {
+  const t = String(q || '')
+  if (!/(افتح|انتقل|اذهب|open)/i.test(t)) return null
+  const m = t.match(/(https?:\/\/[^\s"'<]+|[a-z0-9][a-z0-9-]*\.(?:com|net|org|io|dev|ai|co)(?:\/[^\s"'<]*)?)/i)
+  if (!m) return null
+  const raw = m[1].replace(/[.,؛]+$/, '')
+  return { url: /^https?:\/\//i.test(raw) ? raw : `https://${raw}` }
+}
+function matchDesktopIcon(q) {
+  const t = String(q || '')
+  if (!/(أيقونة|اختصار|سطح المكتب)/.test(t)) return null
+  if (!/(افتح|انقر|اضغط|شغّل|شغل)/.test(t)) return null
+  const right = /(يمين|قائمة سياقية|right)/i.test(t)
+  let name = ''
+  const m1 = t.match(/(?:أيقونة|اختصار)\s+(.+?)(?:\s+على\s+سطح|\s+من\s+سطح|\s+في\s+سطح|$)/)
+  const m2 = t.match(/(?:افتح|انقر على|اضغط على)\s+(.+?)\s+(?:من|على)\s+سطح المكتب/)
+  name = (m1?.[1] || m2?.[1] || '').trim().replace(/^(أيقونة|اختصار)\s+/, '').replace(/\s+(بالفأرة|بالماوس|ورؤيتها|مرتين).*$/, '').trim()
+  if (!name || name.length > 40) return null
+  return { name, right }
+}
+function matchWindowByName(q) {
+  const t = String(q || '')
+  let m = t.match(/(أغلق|إغلاق|اخرج من|أنهِ|انهِ)\s+(?:نافذة\s+)?(.+?)(?:\s+الآن|\s+من فضلك|$)/)
+  if (m?.[2]?.trim()) return { action: 'close', title: m[2].trim() }
+  m = t.match(/(ركّز|ركز|انتقل إلى|اعرض)\s+(?:نافذة\s+)?(.+?)(?:\s+الآن|\s+من فضلك|$)/)
+  if (m?.[2]?.trim()) return { action: 'focus', title: m[2].trim() }
+  return null
+}
+function matchMouseMove(q) {
+  const t = String(q || '')
+  if (!/(حرّك|حرك|انقل|move)/i.test(t) || !/(فأرة|ماوس|مؤشر|mouse|cursor)/i.test(t)) return null
+  const cm = t.match(/\((\d+)\s*,\s*(\d+)\)/)
+  if (cm) return { x: Number(cm[1]), y: Number(cm[2]) }
+  if (/(وسط الشاشة|المنتصف|منتصف الشاشة|center)/i.test(t)) return { rel: [0.5, 0.5], label: 'وسط الشاشة' }
+  if (/(أعلى الشاشة|الجزء العلوي)/.test(t)) return { rel: [0.5, 0.03], label: 'أعلى الشاشة' }
+  if (/(أسفل الشاشة|الجزء السفلي)/.test(t)) return { rel: [0.5, 0.97], label: 'أسفل الشاشة' }
+  if (/(الزاوية اليسرى السفلى|اليسار السفلي)/.test(t)) return { rel: [0.03, 0.97], label: 'الزاوية اليسرى السفلى' }
+  if (/(الزاوية اليمنى السفلى|اليمين السفلي)/.test(t)) return { rel: [0.97, 0.97], label: 'الزاوية اليمنى السفلى' }
+  if (/(الزاوية اليسرى العليا|اليسار العلوي)/.test(t)) return { rel: [0.03, 0.03], label: 'الزاوية اليسرى العليا' }
+  if (/(الزاوية اليمنى العليا|اليمين العلوي)/.test(t)) return { rel: [0.97, 0.03], label: 'الزاوية اليمنى العليا' }
+  return null
+}
+function matchMaximizeWindow(q) {
+  return /(كبّر|كبر|ملأ الشاشة|املأ الشاشة|maximize)/i.test(String(q || '')) && /(نافذة|الشاشة|window)/i.test(String(q || ''))
+}
+function matchCalcIntent(q) {
+  const m = String(q || '').match(/احسب\s*(\d+(?:\.\d+)?)\s*([+\-×xX\*\/÷])\s*(\d+(?:\.\d+)?)/)
+  if (!m) return null
+  const opMap = { '+': '+', '-': '-', '×': '*', x: '*', X: '*', '*': '*', '/': '/', '÷': '/' }
+  return { a: m[1], op: opMap[m[2]] || '*', b: m[3] }
+}
+
 /* سلسلة جوجل الكاملة: فتح كروم ← بحث ← خروج ← إعدادات ← تغيير الخلفية */
 function matchComplexDemo(q) {
   const t = String(q || '')
@@ -449,6 +510,35 @@ export default function ControlDeck({ online, info, onConnect, conversationOnly 
       }
       return
     }
+    /* إجراءات حتمية قصيرة (بحث/رابط/أيقونة/نافذة/مؤشر/تكبير/حاسبة/لقطة/سطح مكتب) */
+    const runDeterministic = async (fn, okTitle, failPrefix) => {
+      try {
+        const report = await withBigCursor(fn)
+        setMessages((prev) => [...prev, { id: `m_${Date.now()}_a`, role: 'assistant', text: report }])
+        recordActivity({ title: okTitle, area: 'الكمبيوتر', status: 'success', detail: 'إجراء بصري مباشر' })
+      } catch (err) {
+        setMessages((prev) => [...prev, { id: `m_${Date.now()}_a`, role: 'assistant', text: `${failPrefix}: ${err?.message || 'خطأ غير معروف'}` }])
+        recordActivity({ title: okTitle, area: 'الكمبيوتر', status: 'error', detail: String(err?.message || '').slice(0, 60) })
+      } finally { setPlanBusy(false) }
+      return true
+    }
+    if (online) {
+      const gSearch = matchGoogleSearch(q)
+      if (gSearch) { await runDeterministic(() => googleSearchFlow(gSearch.term), `بحث جوجل: ${gSearch.term}`, 'تعذّر بحث جوجل'); return }
+      const oUrl = matchOpenUrl(q)
+      if (oUrl) { await runDeterministic(() => openUrlFlow(oUrl.url), `فتح رابط: ${oUrl.url}`, 'تعذّر فتح الرابط'); return }
+      const dIcon = matchDesktopIcon(q)
+      if (dIcon) { await runDeterministic(() => desktopIconFlow(dIcon), `أيقونة سطح المكتب: ${dIcon.name}`, 'تعذّر فتح أيقونة سطح المكتب'); return }
+      const calcJob = matchCalcIntent(q)
+      if (calcJob) { await runDeterministic(() => calcIntentFlow(calcJob), `حساب ${calcJob.a} ${calcJob.op} ${calcJob.b}`, 'تعذّر حساب الحاسبة'); return }
+      const winJob = matchWindowByName(q)
+      if (winJob) { await runDeterministic(() => windowByNameFlow(winJob), `${winJob.action === 'close' ? 'إغلاق' : 'تركيز'} نافذة: ${winJob.title}`, 'تعذّر العمل على النافذة'); return }
+      const moveJob = matchMouseMove(q)
+      if (moveJob) { await runDeterministic(() => mouseMoveFlow(moveJob), 'تحريك المؤشر بانسيابية', 'تعذّر تحريك المؤشر'); return }
+      if (matchMaximizeWindow(q)) { await runDeterministic(() => maximizeWindowFlow(), 'تكبير النافذة الأمامية', 'تعذّر تكبير النافذة'); return }
+      if (/(لقطة للشاشة|صورة للشاشة|التقط الشاشة|screenshot)/i.test(q)) { await runDeterministic(async () => { const r = await pcDo({ op: 'shot.capture' }); if (r?.dataUrl) setShot(r.dataUrl); return r?.dataUrl ? 'التُقطت الشاشة وتظهر أعلاه في المحادثة' : 'اكتملت اللقطة دون صورة قابلة للعرض' }, 'لقطة شاشة فورية', 'تعذّرت اللقطة'); return }
+      if (/(أظهر|اعرض|اذهب إلى)\s+سطح المكتب/.test(q) && !/(أيقونة|اختصار)/.test(q)) { await runDeterministic(async () => { await pcDo({ op: 'key.press', keys: 'win+d' }); await waitMs(900); const r = await pcDo({ op: 'shot.capture' }).catch(() => null); if (r?.dataUrl) setShot(r.dataUrl); return 'عُرض سطح المكتب' }, 'إظهار سطح المكتب', 'تعذّر إظهار سطح المكتب'); return }
+    }
     /* طلبات «افتح تطبيقًا بالفأرة والرؤية» تُنفّذ بتدفق بصري حتمي بدل تخطيط النموذج الأعمى */
     const visualApp = online ? matchVisualOpenApp(q) : null
     if (visualApp) {
@@ -615,6 +705,19 @@ ${context}${desktopObservation}`
   const waitMs = (ms) => new Promise((r) => setTimeout(r, ms))
 
   /* تدفق بصري حتمي: ابدأ ← بحث ← نقر النتيجة بالفأرة (من شجرة العناصر) ← تحقق بلقطة وقائمة نوافذ */
+  /* انزلاق سلس مرئي للمؤشر ثم نقر — الحركة الحقيقية التي يراها المستخدم على شاشته */
+  const glideOnly = async (x, y, duration = 650) => {
+    try {
+      await pcDo({ op: 'mouse.glide', x: Math.round(x), y: Math.round(y), duration })
+    } catch {
+      try { await pcDo({ op: 'mouse.move', x: Math.round(x), y: Math.round(y) }) } catch { /* تجاهل */ }
+    }
+  }
+  const glideClick = async (x, y, button = 'left', count = 1) => {
+    await glideOnly(x, y)
+    await pcDo({ op: 'mouse.click', button, count })
+  }
+
   /* مؤشر فأرة أحمر كبير مرئي على الشاشة الحقيقية أثناء التدفقات البصرية، يُوقف بعدها */
   const withBigCursor = async (fn) => {
     let started = false
@@ -651,7 +754,7 @@ ${context}${desktopObservation}`
     const startX = isWin11 ? Math.round(w / 2) : 26
     const startY = Math.max(10, h - 24)
     note(`فتح ${app.label}: نقر زر ابدأ (${startX}, ${startY})`, true)
-    await pcDo({ op: 'mouse.click', x: startX, y: startY, button: 'left', count: 1 })
+    await glideClick(startX, startY)
     await waitMs(1100)
     await snap('قائمة ابدأ مفتوحة')
     await pcDo({ op: 'key.type', text: app.search })
@@ -673,7 +776,7 @@ ${context}${desktopObservation}`
       if (node) {
         const cx = Math.round(node.bounds.x + node.bounds.width / 2)
         const cy = Math.round(node.bounds.y + node.bounds.height / 2)
-        await pcDo({ op: 'mouse.click', x: cx, y: cy, button: 'left', count: 1 })
+        await glideClick(cx, cy)
         lines.push(`نُقرت نتيجة «${node.name || node.controlType}» بالفأرة عند (${cx}, ${cy})`)
         clickedByA11y = true
       }
@@ -776,7 +879,7 @@ ${context}${desktopObservation}`
         if (!node) return false
         const cx = Math.round(node.bounds.x + node.bounds.width / 2)
         const cy = Math.round(node.bounds.y + node.bounds.height / 2)
-        await pcDo({ op: 'mouse.click', x: cx, y: cy, button: 'left', count: 1 })
+        await glideClick(cx, cy)
         lines.push(`نُقر «${node.name || node.controlType}» عند (${cx}, ${cy})`)
         return true
       } catch { return false }
@@ -904,6 +1007,7 @@ ${context}${desktopObservation}`
     await step('فتح الرسام ورسم خطين متقاطعين بالسحب', async () => {
       await visualOpenAppFlow(findApp('Paint'))
       await waitMs(2600)
+      await glideOnly(400, 350, 700)
       await pcDo({ op: 'mouse.drag', x1: 400, y1: 350, x2: 980, y2: 350 })
       await waitMs(500)
       await pcDo({ op: 'mouse.drag', x1: 690, y1: 280, x2: 690, y2: 560 })
@@ -913,6 +1017,132 @@ ${context}${desktopObservation}`
     })
     try { await pcDo({ op: 'key.press', keys: 'win+d' }); await waitMs(900); await snap('لقطة ختامية لسطح المكتب') } catch { /* تجاهل */ }
     lines.push('🏁 انتهت المهمة العملاقة المتسلسلة — كل خطوة موثقة أعلاه بلقطاتها')
+    return lines.join('\n')
+  }
+
+  const googleSearchFlow = async (term) => {
+    const lines = []
+    lines.push(await visualOpenAppFlow(VISUAL_APPS.find((a) => a.search === 'Chrome')))
+    await waitMs(2600)
+    await pcDo({ op: 'key.press', keys: 'ctrl+l' })
+    await waitMs(350)
+    const url = /^https?:\/\//i.test(term) ? term : `https://www.google.com/search?q=${encodeURIComponent(term)}`
+    await pcDo({ op: 'key.type', text: url })
+    await pcDo({ op: 'key.press', keys: 'enter' })
+    lines.push(`بُحث في جوجل عن: ${term}`)
+    await waitMs(3600)
+    try { const r = await pcDo({ op: 'shot.capture' }); if (r?.dataUrl) { setShot(r.dataUrl); lines.push('📸 نتائج البحث') } } catch { /* تجاهل */ }
+    return lines.join('\n')
+  }
+
+  const openUrlFlow = async (url) => {
+    const lines = []
+    lines.push(await visualOpenAppFlow(VISUAL_APPS.find((a) => a.search === 'Chrome')))
+    await waitMs(2600)
+    await pcDo({ op: 'key.press', keys: 'ctrl+l' })
+    await waitMs(350)
+    await pcDo({ op: 'key.type', text: url })
+    await pcDo({ op: 'key.press', keys: 'enter' })
+    lines.push(`فُتح الرابط: ${url}`)
+    await waitMs(3200)
+    try { const r = await pcDo({ op: 'shot.capture' }); if (r?.dataUrl) { setShot(r.dataUrl); lines.push('📸 بعد الفتح') } } catch { /* تجاهل */ }
+    return lines.join('\n')
+  }
+
+  const desktopIconFlow = async ({ name, right }) => {
+    await pcDo({ op: 'key.press', keys: 'win+d' })
+    await waitMs(1000)
+    const treeRes = await pcDo({ op: 'a11y.tree', depth: 7, maxNodes: 400, walker: 'content' })
+    const flat = []
+    const walk = (n) => { if (!n) return; if (Array.isArray(n.actions) && n.actions.length) flat.push(n); (n.children || []).forEach(walk) }
+    walk(treeRes?.tree)
+    const norm = (s) => String(s || '').toLowerCase().replace(/ال(?=\S)/g, '').replace(/[إأآ]/g, 'ا').replace(/ة/g, 'ه')
+    const ALIASES = { 'كروم': ['google chrome', 'chrome'], 'جوجل كروم': ['google chrome', 'chrome'], 'يوتيوب': ['youtube'], 'المفكرة': ['notepad'], 'الحاسبة': ['calculator'], 'الرسام': ['paint'], 'الإعدادات': ['settings'], 'الاعدادات': ['settings'], 'مستكشف الملفات': ['file explorer', 'explorer'], 'سلة المحذوفات': ['recycle bin'] }
+    const candidates = [name, ...(ALIASES[name] || []), ...Object.entries(ALIASES).filter(([, v]) => v.includes(norm(name))).map(([k]) => k)]
+    const node = flat.find((n) => n.enabled && n.bounds?.width > 0 && candidates.some((c) => norm(n.name).includes(norm(c)) || norm(c).includes(norm(n.name))))
+    if (!node) {
+      // احتياط: تعداد عناصر سطح المكتب عبر Shell COM ثم نقر موضعها في شبكة الأيقونات
+      const enumRes = await pcExec("$s = New-Object -ComObject Shell.Application; $ns = $s.Namespace('shell:Desktop'); $ns.Items() | ForEach-Object { $_.Name }", undefined, { shell: 'powershell.exe' })
+      const names = String(enumRes.output || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean)
+      const foundIdx = names.findIndex((nm) => candidates.some((c) => norm(nm).includes(norm(c)) || norm(c).includes(norm(nm))))
+      if (foundIdx < 0) throw new Error(`لم أجد أيقونة «${name}» على سطح المكتب — الأيقونات المكتشفة: ${names.slice(0, 12).join('، ') || 'لا شيء'}`)
+      const scr2 = await pcDo({ op: 'screen.info' }).catch(() => null)
+      const w2 = Number(scr2?.screen?.width) || 1920
+      const rowsPerCol = 10
+      const col = Math.floor(foundIdx / rowsPerCol)
+      const row = foundIdx % rowsPerCol
+      const cx2 = Math.round(w2 - 55 - col * 100)
+      const cy2 = 48 + row * 92
+      await glideClick(cx2, cy2, right ? 'right' : 'left', right ? 1 : 2)
+      await waitMs(right ? 1000 : 2300)
+      try { const r = await pcDo({ op: 'shot.capture' }); if (r?.dataUrl) setShot(r.dataUrl) } catch { /* تجاهل */ }
+      return `${right ? 'نُقر بزر أيمن على' : 'فُتح بالفأرة'} أيقونة «${names[foundIdx]}» (ترتيب ${foundIdx + 1} على سطح المكتب) عند (${cx2}, ${cy2}) — تحقق من اللقطة`
+    }
+    const cx = Math.round(node.bounds.x + node.bounds.width / 2)
+    const cy = Math.round(node.bounds.y + node.bounds.height / 2)
+    await glideClick(cx, cy, right ? 'right' : 'left', right ? 1 : 2)
+    await waitMs(right ? 1000 : 2300)
+    try { const r = await pcDo({ op: 'shot.capture' }); if (r?.dataUrl) setShot(r.dataUrl) } catch { /* تجاهل */ }
+    return `${right ? 'نُقر بزر أيمن على' : 'فُتح بالفأرة'} أيقونة «${node.name || name}» عند (${cx}, ${cy})${right ? ' — القائمة السياقية ظاهرة في اللقطة' : ''}`
+  }
+
+  const windowByNameFlow = async ({ action, title }) => {
+    if (action === 'close') {
+      await pcDo({ op: 'window.close', title })
+      await waitMs(1200)
+      const wl = await pcDo({ op: 'window.list' }).catch(() => null)
+      const still = (wl?.windows || []).some((w) => String(w.title || '').toLowerCase().includes(title.toLowerCase()))
+      return still ? `⚠️ أُرسل إغلاق «${title}» لكن النافذة ما زالت ظاهرة (قد تنتظر تأكيد حفظ)` : `✅ أُغلقت نافذة «${title}»`
+    }
+    await pcDo({ op: 'window.focus', title })
+    await waitMs(1000)
+    const tree = await pcDo({ op: 'a11y.tree', depth: 2, maxNodes: 20 }).catch(() => null)
+    return `✅ رُكّزت نافذة «${title}»${tree?.window ? ` — الأمامية الآن: ${tree.window}` : ''}`
+  }
+
+  const mouseMoveFlow = async (target) => {
+    const scr = await pcDo({ op: 'screen.info' })
+    const w = Number(scr?.screen?.width) || 1920
+    const h = Number(scr?.screen?.height) || 1080
+    const x = target.x != null ? target.x : Math.round((target.rel?.[0] ?? 0.5) * w)
+    const y = target.y != null ? target.y : Math.round((target.rel?.[1] ?? 0.5) * h)
+    await glideOnly(x, y, 1100)
+    const after = await pcDo({ op: 'screen.info' }).catch(() => null)
+    return `حُرّك المؤشر بانسيابية إلى (${x}, ${y})${target.label ? ` — ${target.label}` : ''} — موضعه الحقيقي الآن: (${after?.screen?.cursor?.x}, ${after?.screen?.cursor?.y})`
+  }
+
+  const maximizeWindowFlow = async () => {
+    const treeRes = await pcDo({ op: 'a11y.tree', depth: 2, maxNodes: 30 })
+    const root = treeRes?.tree
+    const scr = await pcDo({ op: 'screen.info' })
+    const w = Number(scr?.screen?.width) || 1920
+    const b = root?.bounds
+    if (!b?.width) throw new Error('تعذّر تحديد حدود النافذة الأمامية')
+    const tx = Math.round(b.x + b.width / 2)
+    const ty = b.y + 10
+    await glideOnly(tx, ty, 600)
+    await pcDo({ op: 'mouse.drag', x1: tx, y1: ty, x2: Math.round(w / 2), y2: 2 })
+    await waitMs(1200)
+    try { const r = await pcDo({ op: 'shot.capture' }); if (r?.dataUrl) setShot(r.dataUrl) } catch { /* تجاهل */ }
+    return `سُحبت النافذة «${root.name || 'الأمامية'}» من شريط عنوانها إلى حافة الشاشة فكبّرت (Snap Assist) — تحقق من اللقطة`
+  }
+
+  const calcIntentFlow = async ({ a, op, b }) => {
+    const lines = []
+    lines.push(await visualOpenAppFlow(VISUAL_APPS.find((x) => x.search === 'Calculator')))
+    await waitMs(2200)
+    try {
+      await pcExec("Add-Type -Namespace W -Name U -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport(\"user32.dll\")] public static extern bool ShowWindow(IntPtr h,int n);'; $ps = Get-Process | Where-Object { $_.MainWindowTitle -like '*Calculator*' -and $_.MainWindowHandle -ne 0 }; foreach ($p in $ps) { [W.U]::ShowWindow($p.MainWindowHandle,9) | Out-Null; if ([W.U]::SetForegroundWindow($p.MainWindowHandle)) { break } }", undefined, { shell: 'powershell.exe' })
+    } catch { /* التركيز قد يكون حاصلًا */ }
+    await waitMs(900)
+    for (const ch of String(a)) { await pcDo({ op: 'key.press', keys: ch }); await waitMs(300) }
+    await pcDo({ op: 'key.press', keys: op })
+    await waitMs(400)
+    for (const ch of String(b)) { await pcDo({ op: 'key.press', keys: ch }); await waitMs(300) }
+    await pcDo({ op: 'key.press', keys: 'enter' })
+    await waitMs(700)
+    try { const r = await pcDo({ op: 'shot.capture' }); if (r?.dataUrl) { setShot(r.dataUrl); lines.push('📸 الحاسبة بعد الحساب') } } catch { /* تجاهل */ }
+    lines.push(`حُسب ${a} ${op} ${b} في الحاسبة — النتيجة في اللقطة أعلاه`)
     return lines.join('\n')
   }
 

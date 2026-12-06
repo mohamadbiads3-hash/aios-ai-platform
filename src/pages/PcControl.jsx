@@ -35,6 +35,10 @@ export default function PcControl() {
   const [hoverPoint, setHoverPoint] = useState(null)
   const [liveView, setLiveView] = useState(false)
   const [bigCursor, setBigCursor] = useState(false)
+  const [cropStart, setCropStart] = useState(null)
+  const [shotZoom, setShotZoom] = useState(1)
+  const [cursorMark, setCursorMark] = useState(null)
+  const [autoShot, setAutoShot] = useState(false)
   const [winList, setWinList] = useState([])
   const [mouseXY, setMouseXY] = useState({ x: '', y: '' })
   const [typeText, setTypeText] = useState('')
@@ -233,9 +237,36 @@ export default function PcControl() {
     const h = screenSize?.h || e.currentTarget.naturalHeight || 1080
     return { x: Math.max(0, Math.round(relX * w)), y: Math.max(0, Math.round(relY * h)) }
   }
+  const glideTo = async (x, y, duration = 550) => {
+    try { await pcDo({ op: 'mouse.glide', x, y, duration }) } catch { try { await pcDo({ op: 'mouse.move', x, y }) } catch { /* تجاهل */ } }
+  }
+  const recaptureAfter = async () => {
+    if (!autoShot) return
+    try { const r = await pcDo({ op: 'shot.capture' }); if (r?.dataUrl) setViewShot(r.dataUrl) } catch { /* تجاهل */ }
+  }
   const onShotClick = async (e) => {
     if (!online || busyAction) return
     const pt = pointFromEvent(e)
+    if (clickMode === 'crop') {
+      if (!cropStart) {
+        setCropStart(pt)
+        pushToast(`ركن اللقطة الأول: (${pt.x}, ${pt.y}) — انقر الركن المقابل الآن`, 'info')
+        return
+      }
+      const from = cropStart
+      setCropStart(null)
+      const x = Math.min(from.x, pt.x); const y = Math.min(from.y, pt.y)
+      const w = Math.abs(pt.x - from.x); const h = Math.abs(pt.y - from.y)
+      if (w < 20 || h < 20) { pushToast('المنطقة صغيرة جدًا — كبّر التحديد', 'warn'); return }
+      await runAction('لقطة منطقة محددة', async () => {
+        const r = await pcDo({ op: 'shot.capture', x, y, w, h })
+        if (!r?.dataUrl) throw new Error(r?.note || 'تعذّرت لقطة المنطقة')
+        setViewShot(r.dataUrl)
+        setShotGallery((prev) => [r.dataUrl, ...prev].slice(0, 15))
+        return `قُصّت المنطقة (${x}, ${y}) بحجم ${w}×${h} — تظهر الآن مكبرة`
+      })
+      return
+    }
     if (clickMode === 'drag') {
       if (!dragStart) {
         setDragStart(pt)
@@ -245,23 +276,28 @@ export default function PcControl() {
       const from = dragStart
       setDragStart(null)
       await runAction('سحب مرئي على الشاشة', async () => {
+        await glideTo(from.x, from.y, 600)
         await pcDo({ op: 'mouse.drag', x1: from.x, y1: from.y, x2: pt.x, y2: pt.y })
         return `سُحب من (${from.x}, ${from.y}) إلى (${pt.x}, ${pt.y})`
       })
+      await recaptureAfter()
       return
     }
     if (clickMode === 'scroll') {
       await runAction('تمرير عند النقطة', async () => {
-        await pcDo({ op: 'mouse.move', x: pt.x, y: pt.y })
+        await glideTo(pt.x, pt.y, 550)
         await pcDo({ op: 'mouse.scroll', delta: -3 })
         return `مُرِّر للأسفل عند (${pt.x}, ${pt.y})`
       })
+      try { const r = await pcDo({ op: 'shot.capture' }); if (r?.dataUrl) setViewShot(r.dataUrl) } catch { /* تجاهل */ }
       return
     }
     await runAction('نقر على الشاشة', async () => {
-      await pcDo({ op: 'mouse.click', x: pt.x, y: pt.y, button: clickMode === 'right' ? 'right' : 'left', count: clickMode === 'double' ? 2 : 1 })
+      await glideTo(pt.x, pt.y, 550)
+      await pcDo({ op: 'mouse.click', button: clickMode === 'right' ? 'right' : 'left', count: clickMode === 'double' ? 2 : 1 })
       return `نُقر (${pt.x}, ${pt.y}) — ${clickMode === 'double' ? 'نقر مزدوج' : clickMode === 'right' ? 'نقر أيمن (قائمة سياقية)' : 'نقر أيسر'}`
     })
+    await recaptureAfter()
   }
   useEffect(() => {
     if (!liveView) return undefined
@@ -646,14 +682,45 @@ export default function PcControl() {
               >
                 <Icon name="Rocket" size={11} /> شغّل المهمة العملاقة
               </button>
+              <button
+                type="button"
+                disabled={!online}
+                aria-pressed={autoShot}
+                onClick={() => { setAutoShot((v) => !v); pushToast(autoShot ? 'أُوقفت إعادة الالتقاط التلقائي بعد النقرات' : 'ستُعاد اللقطة تلقائيًا بعد كل نقرة على الصورة', 'ok') }}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-bold disabled:opacity-40 ${autoShot ? 'bg-sky-400 text-[#082f49]' : 'border border-white/[0.1] bg-white/[0.04] text-slate-100'}`}
+              >
+                <Icon name="Camera" size={11} /> إعادة التقاط بعد النقر
+              </button>
+              <button
+                type="button"
+                disabled={!online}
+                onClick={async () => {
+                  try {
+                    const r = await pcDo({ op: 'screen.info' })
+                    const s = r?.screen
+                    if (s?.width && s?.cursor) {
+                      setCursorMark({ x: (s.cursor.x / s.width) * 100, y: (s.cursor.y / s.height) * 100 })
+                      pushToast(`المؤشر الحقيقي عند (${s.cursor.x}, ${s.cursor.y}) — الدائرة على اللقطة`, 'ok')
+                    }
+                  } catch (e) { pushToast(e?.message || 'تعذّر قراءة موضع المؤشر', 'warn') }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.04] px-3 py-1.5 text-[11px] font-bold text-slate-100 disabled:opacity-40"
+              >
+                <Icon name="LocateFixed" size={11} /> أظهر موضع المؤشر الحقيقي
+              </button>
             </span>
           </div>
 
           <div className="mt-2.5 flex flex-wrap items-center gap-1.5" role="group" aria-label="نمط النقر على الصورة">
             <span className="text-[11px] font-bold text-slate-400">عند النقر على الصورة:</span>
-            {[['single', 'نقر أيسر'], ['double', 'نقر مزدوج'], ['right', 'نقر أيمن'], ['drag', 'سحب بين نقطتين'], ['scroll', 'تمرير عند النقطة']].map(([id, label]) => (
+            {[['single', 'نقر أيسر'], ['double', 'نقر مزدوج'], ['right', 'نقر أيمن'], ['drag', 'سحب بين نقطتين'], ['scroll', 'تمرير عند النقطة'], ['crop', 'قص منطقة']].map(([id, label]) => (
               <button key={id} type="button" onClick={() => { setClickMode(id); setDragStart(null) }} aria-pressed={clickMode === id} className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold ${clickMode === id ? 'bg-emerald-400 text-[#052e22]' : 'border border-white/[0.09] bg-white/[0.03] text-slate-200'}`}>{label}</button>
             ))}
+            <span className="flex items-center gap-1" role="group" aria-label="تكبير اللقطة">
+              {[1, 1.5, 2].map((z) => (
+                <button key={z} type="button" onClick={() => setShotZoom(z)} aria-pressed={shotZoom === z} className={`rounded-md px-2 py-1 text-[10px] font-bold ${shotZoom === z ? 'bg-sky-400 text-[#082f49]' : 'border border-white/10 text-slate-300'}`} dir="ltr">{z}×</button>
+              ))}
+            </span>
             <span className="text-[10px] text-slate-500">
               {screenSize ? `دقة الشاشة ${screenSize.w}×${screenSize.h}` : 'ستُقرأ الدقة مع أول لقطة'}
               {hoverPoint ? ` · المؤشر فوق اللقطة: ${hoverPoint.x}, ${hoverPoint.y}` : ''}
@@ -664,14 +731,23 @@ export default function PcControl() {
 
           {viewShot ? (
             <div className="mt-2.5">
-              <img
-                src={viewShot}
-                alt="لقطة شاشة حية من جهازك — انقر أي نقطة للتنفيذ عليها"
-                className="w-full max-w-3xl rounded-xl border border-white/10 cursor-crosshair"
-                onClick={onShotClick}
-                onMouseMove={(e) => setHoverPoint(pointFromEvent(e))}
-                onMouseLeave={() => setHoverPoint(null)}
-              />
+              <div className="relative max-w-3xl overflow-auto scroll-thin rounded-xl border border-white/10">
+                <img
+                  src={viewShot}
+                  alt="لقطة شاشة حية من جهازك — انقر أي نقطة للتنفيذ عليها"
+                  className="block cursor-crosshair"
+                  style={{ width: `${shotZoom * 100}%`, maxWidth: 'none' }}
+                  onClick={onShotClick}
+                  onMouseMove={(e) => setHoverPoint(pointFromEvent(e))}
+                  onMouseLeave={() => setHoverPoint(null)}
+                />
+                {cursorMark && (
+                  <span className="pointer-events-none absolute z-10 flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-rose-400 bg-rose-500/40 text-[10px] font-black text-white" style={{ left: `${cursorMark.x}%`, top: `${cursorMark.y}%` }} aria-hidden="true">⌖</span>
+                )}
+                {cropStart && (
+                  <span className="pointer-events-none absolute z-10 rounded-full bg-emerald-400 px-2 py-0.5 text-[9px] font-black text-[#052e22]" style={{ left: `${(cropStart.x / (screenSize?.w || 1920)) * 100}%`, top: `${(cropStart.y / (screenSize?.h || 1080)) * 100}%` }}>ركن القص الأول</span>
+                )}
+              </div>
               {!!shotGallery.length && (
                 <div className="mt-2 flex flex-wrap gap-1.5" aria-label="معرض اللقطات المتسلسلة">
                   {shotGallery.map((s, i) => (
@@ -703,6 +779,7 @@ export default function PcControl() {
                         <span className="block text-[9px] text-slate-500">{w.app} · pid {w.pid}</span>
                       </span>
                       <button type="button" disabled={!online || !!busyAction} onClick={() => runAction('تركيز نافذة', async () => { await pcDo({ op: 'window.focus', title: w.title || w.app }); return `رُكّزت نافذة «${w.title || w.app}»` })} className="rounded-md bg-emerald-400/15 px-2 py-1 text-[10px] font-bold text-emerald-100 disabled:opacity-40">تركيز</button>
+                      <button type="button" disabled={!online || !!busyAction} onClick={() => runAction('تصغير نافذة', async () => { await pcDo({ op: 'window.state', title: w.title || w.app, action: 'minimize' }); return `صُغّرت «${w.title || w.app}»` })} className="rounded-md bg-sky-400/15 px-2 py-1 text-[10px] font-bold text-sky-100 disabled:opacity-40">تصغير</button>
                       <button type="button" disabled={!online || !!busyAction} onClick={() => runAction('إغلاق نافذة', async () => { if (!confirmFor(`إغلاق نافذة «${w.title || w.app}»؟ قد يفقد البرنامج عملًا غير محفوظ.`)) throw new Error('أُلغي من المستخدم'); await pcDo({ op: 'window.close', title: w.title || w.app }); return `أُغلقت نافذة «${w.title || w.app}»` })} className="rounded-md bg-rose-500/15 px-2 py-1 text-[10px] font-bold text-rose-100 disabled:opacity-40">إغلاق</button>
                     </li>
                   ))}
@@ -716,11 +793,13 @@ export default function PcControl() {
                 <input type="number" value={mouseXY.x} onChange={(e) => setMouseXY((v) => ({ ...v, x: e.target.value }))} placeholder="X" aria-label="إحداثي X" dir="ltr" className="field w-20 rounded-lg px-2 py-1.5 text-[11px] text-slate-100 outline-none" />
                 <input type="number" value={mouseXY.y} onChange={(e) => setMouseXY((v) => ({ ...v, y: e.target.value }))} placeholder="Y" aria-label="إحداثي Y" dir="ltr" className="field w-20 rounded-lg px-2 py-1.5 text-[11px] text-slate-100 outline-none" />
                 <button type="button" disabled={!online || !!busyAction || mouseXY.x === '' || mouseXY.y === ''} onClick={() => runAction('تحريك المؤشر', async () => { await pcDo({ op: 'mouse.move', x: Number(mouseXY.x), y: Number(mouseXY.y) }); return `حُرّك المؤشر إلى (${mouseXY.x}, ${mouseXY.y})` })} className="rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1.5 text-[10.5px] font-bold text-slate-100 disabled:opacity-40">تحريك</button>
-                <button type="button" disabled={!online || !!busyAction || mouseXY.x === '' || mouseXY.y === ''} onClick={() => runAction('نقر عند الإحداثيات', async () => { await pcDo({ op: 'mouse.click', x: Number(mouseXY.x), y: Number(mouseXY.y) }); return `نُقر عند (${mouseXY.x}, ${mouseXY.y})` })} className="rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1.5 text-[10.5px] font-bold text-slate-100 disabled:opacity-40">نقر هنا</button>
+                <button type="button" disabled={!online || !!busyAction || mouseXY.x === '' || mouseXY.y === ''} onClick={() => runAction('نقر عند الإحداثيات', async () => { await glideTo(Number(mouseXY.x), Number(mouseXY.y), 800); await pcDo({ op: 'mouse.click' }); return `انزلق المؤشر ثم نُقر عند (${mouseXY.x}, ${mouseXY.y})` })} className="rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1.5 text-[10.5px] font-bold text-slate-100 disabled:opacity-40">انزلق وانقر هنا</button>
+                <button type="button" disabled={!online || !!busyAction || mouseXY.x === '' || mouseXY.y === ''} onClick={() => runAction('ضغط مطوّل بالمؤشر', async () => { await pcDo({ op: 'mouse.hold', x: Number(mouseXY.x), y: Number(mouseXY.y), ms: 1500 }); return `ضُغط مطولًا عند (${mouseXY.x}, ${mouseXY.y}) لمدة 1.5 ثانية` })} className="rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1.5 text-[10.5px] font-bold text-slate-100 disabled:opacity-40">ضغط مطوّل</button>
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 <input value={typeText} onChange={(e) => setTypeText(e.target.value)} placeholder="نص يُكتب في النافذة المركّزة الآن…" aria-label="نص الكتابة عند المؤشر" className="field min-w-[160px] flex-1 rounded-lg px-2 py-1.5 text-[11px] text-slate-100 outline-none" />
                 <button type="button" disabled={!online || !!busyAction || !typeText.trim()} onClick={() => runAction('كتابة عند المؤشر', async () => { const r = await pcDo({ op: 'key.type', text: typeText }); return `كُتب ${r.typed || typeText.length} حرفًا (عبر الحافظة ثم لصق Ctrl+V — ستتغير محتويات حافظتك)` })} className="rounded-lg bg-emerald-400 px-2.5 py-1.5 text-[10.5px] font-extrabold text-[#052e22] disabled:opacity-40">اكتب الآن</button>
+                <button type="button" disabled={!online || !!busyAction || !typeText.trim()} onClick={() => runAction('كتابة بطيئة مرئية', async () => { const chars = [...typeText]; let done = 0; for (let i = 0; i < chars.length; i += 3) { await pcDo({ op: 'key.type', text: chars.slice(i, i + 3).join('') }); done += 3; await new Promise((res) => setTimeout(res, 140)) } return `كُتب ${chars.length} حرفًا ببطء مرئي على دفعات` })} className="rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1.5 text-[10.5px] font-bold text-slate-100 disabled:opacity-40">اكتب ببطء (مرئي)</button>
               </div>
               <p className="mt-1 text-[9.5px] text-slate-500">الكتابة تتم بلصق النص عبر الحافظة (Ctrl+V) في النافذة المركّزة حاليًا — ركّز الحقل أولًا بالنقر على الصورة.</p>
             </div>

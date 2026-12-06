@@ -152,10 +152,20 @@ const WINAPI = [
   'using System.Runtime.InteropServices;',
   'public class AIOS {',
   '  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);',
+  '  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);',
   '  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);',
   '  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();',
   '  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, int d, UIntPtr e);',
   '  [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);',
+  '  public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);',
+  '  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);',
+  '  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder lpString, int nMaxCount);',
+  '  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);',
+  '  public static IntPtr FindByTitle(string sub) {',
+  '    IntPtr found = IntPtr.Zero;',
+  '    EnumWindows((h, l) => { if (!IsWindowVisible(h)) return true; var sb = new System.Text.StringBuilder(512); GetWindowText(h, sb, 512); if (sb.ToString().IndexOf(sub, System.StringComparison.OrdinalIgnoreCase) >= 0) { found = h; return false; } return true; }, IntPtr.Zero);',
+  '    return found;',
+  '  }',
   '}',
   '"@'
 ]
@@ -230,6 +240,8 @@ async function doOp(body) {
     const lines = WINAPI.concat([
       'Add-Type -AssemblyName UIAutomationClient',
       'Add-Type -AssemblyName UIAutomationTypes',
+      '$walkerName = "' + (body.walker === 'content' ? 'content' : body.raw ? 'raw' : 'control') + '"',
+      '$walker = if ($walkerName -eq "raw") { [System.Windows.Automation.TreeWalker]::RawViewWalker } elseif ($walkerName -eq "content") { [System.Windows.Automation.TreeWalker]::ContentViewWalker } else { [System.Windows.Automation.TreeWalker]::ControlViewWalker }',
       '$script:nodeCount = 0',
       '$maxDepth = ' + depth,
       '$nodeLimit = ' + limit,
@@ -263,11 +275,11 @@ async function doOp(body) {
       '    if (-not $rect.IsEmpty) { $bounds = @{ x = [int][Math]::Round($rect.X); y = [int][Math]::Round($rect.Y); width = [int][Math]::Round($rect.Width); height = [int][Math]::Round($rect.Height) } }',
       '    $node = [ordered]@{ id = $nodeId; name = (Safe-Name ([string]$current.Name) $type); automationId = ([string]$current.AutomationId); controlType = $type; enabled = [bool]$current.IsEnabled; bounds = $bounds; actions = @($actions); children = @() }',
       '    if ($level -lt $maxDepth -and $script:nodeCount -lt $nodeLimit) {',
-      '      $children = @(); $child = [System.Windows.Automation.TreeWalker]::ControlViewWalker.GetFirstChild($element); $index = 0',
+      '      $children = @(); $child = $walker.GetFirstChild($element); $index = 0',
       '      while ($null -ne $child -and $script:nodeCount -lt $nodeLimit) {',
       '        $item = Read-Node $child ($nodeId + "." + $index) ($level + 1)',
       '        if ($null -ne $item) { $children += ,$item }',
-      '        $child = [System.Windows.Automation.TreeWalker]::ControlViewWalker.GetNextSibling($child); $index++',
+      '        $child = $walker.GetNextSibling($child); $index++',
       '      }',
       '      $node.children = @($children)',
       '    }',
@@ -312,7 +324,8 @@ async function doOp(body) {
       'if ([string]$p.ProcessName -ne ' + psq(app) + ') { throw "تغيّرت هوية العملية؛ أعد قراءة شجرة الإتاحة." }',
       'if (-not $p.MainWindowHandle -or $p.MainWindowHandle.ToInt64() -ne ' + hwnd + ') { throw "تغيّرت نافذة التطبيق؛ أعد قراءة الشجرة." }',
       '$element = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]' + hwnd + ')',
-      '$walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker',
+      '$walkerName = "' + (body.walker === 'content' ? 'content' : body.raw ? 'raw' : 'control') + '"',
+      '$walker = if ($walkerName -eq "raw") { [System.Windows.Automation.TreeWalker]::RawViewWalker } elseif ($walkerName -eq "content") { [System.Windows.Automation.TreeWalker]::ContentViewWalker } else { [System.Windows.Automation.TreeWalker]::ControlViewWalker }',
       '$pathParts = @(' + pathParts.join(',') + ')',
       'foreach ($index in $pathParts) { $child = $walker.GetFirstChild($element); for ($i = 0; $i -lt $index -and $null -ne $child; $i++) { $child = $walker.GetNextSibling($child) }; if ($null -eq $child) { throw "تغيّرت الواجهة؛ أعد قراءة الشجرة قبل المحاولة." }; $element = $child }',
       '$current = $element.Current',
@@ -404,6 +417,33 @@ async function doOp(body) {
     return r({ from: { x: x1, y: y1 }, to: { x: x2, y: y2 } })
   }
 
+  if (op === 'mouse.glide') {
+    const x2 = Math.round(Number(body.x) || 0)
+    const y2 = Math.round(Number(body.y) || 0)
+    const dur = Math.max(120, Math.min(4000, Math.round(Number(body.duration) || 700)))
+    const steps = Math.max(6, Math.min(90, Math.round(dur / 33)))
+    const lines = WINAPI.slice()
+    // تحريك تدريجي بحساب المسار في PowerShell نفسه (أخف من آلاف الأسطر)
+    lines.push('$x1 = [System.Windows.Forms.Cursor]::Position.X; $y1 = [System.Windows.Forms.Cursor]::Position.Y')
+    lines.push('$x2 = ' + x2 + '; $y2 = ' + y2 + '; $steps = ' + steps)
+    lines.push('for ($i=1; $i -le $steps; $i++) { $t = $i / $steps; $e = $t*$t*(3-2*$t); [AIOS]::SetCursorPos([int]($x1 + ($x2-$x1)*$e), [int]($y1 + ($y2-$y1)*$e)) | Out-Null; Start-Sleep -Milliseconds 33 }')
+    const out = await psScript(lines)
+    if (out.code !== 0) return { ok: false, op: op, error: out.err || 'تعذّر الانزلاق بالمؤشر' }
+    return r({ cursor: { x: x2, y: y2 }, steps: steps })
+  }
+
+  if (op === 'mouse.hold') {
+    const ms = Math.max(100, Math.min(5000, Math.round(Number(body.ms) || 1200)))
+    const lines = WINAPI.slice()
+    if (body.x != null && body.y != null) lines.push('[AIOS]::SetCursorPos(' + Math.round(Number(body.x)) + ',' + Math.round(Number(body.y)) + ')')
+    lines.push('[AIOS]::mouse_event(0x02,0,0,0,' + ZERO + ')')
+    lines.push('Start-Sleep -Milliseconds ' + ms)
+    lines.push('[AIOS]::mouse_event(0x04,0,0,0,' + ZERO + ')')
+    const out = await psScript(lines)
+    if (out.code !== 0) return { ok: false, op: op, error: out.err || 'تعذّر الضغط المطوّل' }
+    return r({ heldMs: ms })
+  }
+
   if (op === 'cursor.overlay') {
     const act = String(body.action || 'start')
     if (act === 'stop') {
@@ -419,6 +459,7 @@ async function doOp(body) {
       'using System.Runtime.InteropServices;',
       'public static class AiosWin32 {',
       '  [DllImport("user32.dll")] public static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);',
+      '  [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vKey);',
       '}',
       '"@',
       'Add-Type -TypeDefinition $code',
@@ -428,13 +469,19 @@ async function doOp(body) {
       '$form.ShowInTaskbar = $false',
       '$form.BackColor = [System.Drawing.Color]::Magenta',
       '$form.TransparencyKey = [System.Drawing.Color]::Magenta',
-      '$form.Bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen',
+      '$vs = [System.Windows.Forms.SystemInformation]::VirtualScreen',
+      '$form.Bounds = $vs',
       '$timer = New-Object System.Windows.Forms.Timer',
       '$timer.Interval = 33',
-      '$pts = [System.Drawing.Point[]]@([System.Drawing.Point]::new(0,0),[System.Drawing.Point]::new(0,54),[System.Drawing.Point]::new(15,42),[System.Drawing.Point]::new(24,64),[System.Drawing.Point]::new(34,59),[System.Drawing.Point]::new(26,38),[System.Drawing.Point]::new(46,38))',
-      '$brush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(220,30,30))',
-      '$pen = New-Object System.Drawing.Pen([System.Drawing.Color]::White, 3)',
-      '$form.Add_Paint({ param($s, $e) $g = $e.Graphics; $pos = [System.Windows.Forms.Cursor]::Position; $shifted = $pts | ForEach-Object { [System.Drawing.Point]::new($_.X + $pos.X, $_.Y + $pos.Y) }; $g.FillPolygon($brush, $shifted); $g.DrawPolygon($pen, $shifted) })',
+      '$origin = $vs.Location',
+      '$script:trail = @()',
+      '$script:lastPos = [System.Drawing.Point]::new(-9999,-9999)',
+      '$script:pressed = $false',
+      '$script:pulseAt = $null',
+      '$script:pulsePos = $null',
+      '$pts = [System.Drawing.Point[]]@([System.Drawing.Point]::new(0,0),[System.Drawing.Point]::new(0,38),[System.Drawing.Point]::new(11,30),[System.Drawing.Point]::new(17,45),[System.Drawing.Point]::new(23,42),[System.Drawing.Point]::new(16,27),[System.Drawing.Point]::new(30,27))',
+      '$pen = New-Object System.Drawing.Pen([System.Drawing.Color]::White, 2)',
+      '$form.Add_Paint({ param($s, $e) $g = $e.Graphics; $pos = [System.Windows.Forms.Cursor]::Position; $rx = $pos.X - $origin.X; $ry = $pos.Y - $origin.Y; if ($rx -ne $script:lastPos.X -or $ry -ne $script:lastPos.Y) { $script:lastPos = [System.Drawing.Point]::new($rx,$ry); $script:trail += $script:lastPos; if ($script:trail.Count -gt 14) { $script:trail = $script:trail[1..($script:trail.Count-1)] } }; for ($i=0; $i -lt $script:trail.Count; $i++) { $tp = $script:trail[$i]; $alpha = 30 + [int](150 * $i / [Math]::Max(1,$script:trail.Count)); $tb = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb($alpha, 244, 63, 94)); $rr = 3 + $i; $g.FillEllipse($tb, $tp.X-$rr, $tp.Y-$rr, $rr*2, $rr*2); $tb.Dispose() }; $down = ([AiosWin32]::GetAsyncKeyState(1) -band 0x8000) -ne 0; if ($down -and -not $script:pressed) { $script:pulseAt = [DateTime]::Now; $script:pulsePos = [System.Drawing.Point]::new($rx,$ry) }; $script:pressed = $down; if ($script:pulseAt) { $age = ([DateTime]::Now - $script:pulseAt).TotalMilliseconds; if ($age -lt 450) { $pr = 8 + $age * 0.09; $pp = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(255,244,63,94), 3); $g.DrawEllipse($pp, $script:pulsePos.X-$pr, $script:pulsePos.Y-$pr, $pr*2, $pr*2); $pp.Dispose() } else { $script:pulseAt = $null } }; $grad = New-Object System.Drawing.Drawing2D.LinearGradientBrush([System.Drawing.Point]::new($rx,$ry),[System.Drawing.Point]::new($rx,$ry+38),[System.Drawing.Color]::FromArgb(59,130,246),[System.Drawing.Color]::FromArgb(14,165,233)); $shifted = $pts | ForEach-Object { [System.Drawing.Point]::new($_.X + $rx, $_.Y + $ry) }; $g.FillPolygon($grad, $shifted); $g.DrawPolygon($pen, $shifted); $grad.Dispose() })',
       '$timer.Add_Tick({ $form.Invalidate() })',
       '$form.Add_Shown({ [AiosWin32]::SetWindowLong($form.Handle, -20, 524480) | Out-Null; $timer.Start() })',
       '[System.Windows.Forms.Application]::Run($form)'
@@ -524,6 +571,7 @@ async function doOp(body) {
         '  $ps2 = Get-Process | Where-Object { $_.MainWindowTitle -like ("*" + ' + psq(stripped) + ' + "*") -and $_.MainWindowHandle -ne 0 }',
         '  foreach ($p in $ps2) { if ([AIOS]::SetForegroundWindow($p.MainWindowHandle)) { $done = $true; break } }',
         '}',
+        'if (-not $done) { $h = [AIOS]::FindByTitle(' + psq(stripped) + '); if ($h -ne [IntPtr]::Zero) { [AIOS]::SetForegroundWindow($h) | Out-Null; $done = $true } }',
         'if ($done) { "ok" } else { throw "لم أجد نافذة بهذا العنوان" }'
       ]))
       if (out.code !== 0) return { ok: false, op: op, error: out.err || 'لم أجد النافذة' }
@@ -532,6 +580,24 @@ async function doOp(body) {
     const out = await shScript('osascript -e ' + quoteShell('tell application "' + title + '" to activate'))
     if (out.code !== 0) return { ok: false, op: op, error: out.err || 'لم أجد التطبيق' }
     return r({ focused: title })
+  }
+
+  if (op === 'window.state') {
+    const title = String(body.title || '').trim()
+    const act = String(body.action || '').toLowerCase()
+    const cmdMap = { minimize: 6, maximize: 3, restore: 9 }
+    if (!title || !(act in cmdMap)) return { ok: false, op: op, error: 'حدّد عنوان النافذة وإجراء minimize/maximize/restore' }
+    if (!WIN) return { ok: false, op: op, error: 'حالة النوافذ عبر ShowWindow متاحة على Windows فقط.' }
+    const stripped = title.replace(/^\\*/, '')
+    const out = await psScript(WINAPI.concat([
+      '$done = $false',
+      '$p = Get-Process | Where-Object { $_.MainWindowTitle -like ("*" + ' + psq(stripped) + ' + "*") -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1',
+      'if ($p) { [AIOS]::ShowWindow($p.MainWindowHandle, ' + cmdMap[act] + ') | Out-Null; if (' + cmdMap[act] + ' -ne 6) { [AIOS]::SetForegroundWindow($p.MainWindowHandle) | Out-Null }; $done = $true }',
+      'if (-not $done) { $h = [AIOS]::FindByTitle(' + psq(stripped) + '); if ($h -ne [IntPtr]::Zero) { [AIOS]::ShowWindow($h, ' + cmdMap[act] + ') | Out-Null; if (' + cmdMap[act] + ' -ne 6) { [AIOS]::SetForegroundWindow($h) | Out-Null }; $done = $true } }',
+      'if ($done) { "ok" } else { throw "لم أجد نافذة بهذا العنوان" }'
+    ]))
+    if (out.code !== 0) return { ok: false, op: op, error: out.err || 'تعذّر تغيير حالة النافذة' }
+    return r({ state: act, title: title })
   }
 
   if (op === 'window.close') {
@@ -593,13 +659,19 @@ async function doOp(body) {
   }
 
   if (op === 'shot.capture') {
+    const rx = Math.round(Number(body.x) || 0)
+    const ry = Math.round(Number(body.y) || 0)
+    const rw = Math.round(Number(body.w) || 0)
+    const rh = Math.round(Number(body.h) || 0)
+    const useRegion = rw > 20 && rh > 20
     const out = await psScript([
       'Add-Type -AssemblyName System.Windows.Forms',
       'Add-Type -AssemblyName System.Drawing',
       '$b = [System.Windows.Forms.SystemInformation]::VirtualScreen',
-      '$bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height',
+      useRegion ? ('$rect = New-Object System.Drawing.Rectangle ' + rx + ', ' + ry + ', ' + rw + ', ' + rh) : '$rect = $b',
+      '$bmp = New-Object System.Drawing.Bitmap $rect.Width, $rect.Height',
       '$g = [System.Drawing.Graphics]::FromImage($bmp)',
-      '$g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)',
+      '$g.CopyFromScreen($rect.Location, [System.Drawing.Point]::Empty, $rect.Size)',
       '$p = Join-Path $env:TEMP ("aios_shot_" + [DateTime]::Now.Ticks + ".png")',
       '$bmp.Save($p, [System.Drawing.Imaging.ImageFormat]::Png)',
       '$g.Dispose()',
@@ -615,7 +687,9 @@ async function doOp(body) {
     const tooBig = buf.length > 6 * 1024 * 1024
     return r({
       bytes: buf.length,
-      width: 0,
+      width: useRegion ? rw : 0,
+      height: useRegion ? rh : 0,
+      region: useRegion ? { x: rx, y: ry, w: rw, h: rh } : null,
       dataUrl: tooBig ? '' : 'data:image/png;base64,' + buf.toString('base64'),
       note: tooBig ? 'الصورة كبيرة جداً لعرضها في المتصفح (أكبر من 6 م.ب)' : ''
     })
