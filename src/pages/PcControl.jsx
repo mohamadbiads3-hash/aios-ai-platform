@@ -34,6 +34,7 @@ export default function PcControl() {
   const [dragStart, setDragStart] = useState(null)
   const [hoverPoint, setHoverPoint] = useState(null)
   const [liveView, setLiveView] = useState(false)
+  const [bigCursor, setBigCursor] = useState(false)
   const [winList, setWinList] = useState([])
   const [mouseXY, setMouseXY] = useState({ x: '', y: '' })
   const [typeText, setTypeText] = useState('')
@@ -612,6 +613,27 @@ export default function PcControl() {
               <button type="button" disabled={!online || busyAction} onClick={() => runAction('لقطات متسلسلة', burstCapture)} className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.04] px-3 py-1.5 text-[11px] font-bold text-slate-100 disabled:opacity-40"><Icon name="Images" size={11} /> لقطات متسلسلة ×5</button>
               <button type="button" disabled={!online} onClick={() => setLiveView((v) => !v)} aria-pressed={liveView} className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-bold disabled:opacity-40 ${liveView ? 'bg-rose-400 text-[#4c0519]' : 'border border-white/[0.1] bg-white/[0.04] text-slate-100'}`}>
                 <Icon name={liveView ? 'Square' : 'Video'} size={11} /> {liveView ? 'إيقاف البث المباشر' : 'عرض مباشر للشاشة'}
+              </button>
+              <button
+                type="button"
+                disabled={!online}
+                aria-pressed={bigCursor}
+                onClick={async () => {
+                  try {
+                    if (bigCursor) {
+                      await pcDo({ op: 'cursor.overlay', action: 'stop' })
+                      setBigCursor(false)
+                      pushToast('أُوقف المؤشر الأحمر الكبير', 'ok')
+                    } else {
+                      const r = await pcDo({ op: 'cursor.overlay', action: 'start' })
+                      setBigCursor(Boolean(r?.started || r?.already))
+                      pushToast('المؤشر الأحمر الكبير يعمل — سيتبع حركة الفأرة الحقيقية على الشاشة', 'ok')
+                    }
+                  } catch (e) { pushToast(e?.message || 'تعذّر التحكم بالمؤشر الكبير', 'warn') }
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-bold disabled:opacity-40 ${bigCursor ? 'bg-rose-400 text-[#4c0519]' : 'border border-rose-300/40 bg-rose-500/10 text-rose-100'}`}
+              >
+                <Icon name="MousePointer2" size={11} /> {bigCursor ? 'إيقاف المؤشر الكبير' : 'المؤشر الكبير المرئي'}
               </button>
             </span>
           </div>

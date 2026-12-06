@@ -26,7 +26,7 @@ export const BRIDGE_SCRIPT = `// bridge-v10.cjs — جسر التحكم المح
 // ومحدود على macOS/Linux (كتابة واختصارات وتطبيقات).
 
 const http = require('http')
-const { exec, execFile } = require('child_process')
+const { exec, execFile, spawn } = require('child_process')
 const crypto = require('crypto')
 const fs = require('fs')
 const path = require('path')
@@ -38,6 +38,7 @@ const COMFY = process.env.COMFY || 'http://127.0.0.1:8188'
 const VERSION = 10
 const RELEASE = 'AIOS-BRIDGE-V10'
 const NL = String.fromCharCode(10)
+let overlayProc = null
 const WIN = process.platform === 'win32'
 const MAC = process.platform === 'darwin'
 const EMBEDDED_ORIGINS = ['__AIOS_APP_ORIGIN__']
@@ -150,6 +151,7 @@ const WINAPI = [
   'using System;',
   'using System.Runtime.InteropServices;',
   'public class AIOS {',
+  '  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);',
   '  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);',
   '  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();',
   '  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, int d, UIntPtr e);',
@@ -401,6 +403,52 @@ async function doOp(body) {
     return r({ from: { x: x1, y: y1 }, to: { x: x2, y: y2 } })
   }
 
+  if (op === 'cursor.overlay') {
+    const act = String(body.action || 'start')
+    if (act === 'stop') {
+      if (overlayProc) { try { overlayProc.kill() } catch (e) {} overlayProc = null }
+      return r({ stopped: true })
+    }
+    if (overlayProc) return r({ already: true })
+    const lines = [
+      'Add-Type -AssemblyName System.Windows.Forms',
+      'Add-Type -AssemblyName System.Drawing',
+      '$code = @"',
+      'using System;',
+      'using System.Runtime.InteropServices;',
+      'public static class AiosWin32 {',
+      '  [DllImport("user32.dll")] public static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);',
+      '}',
+      '"@',
+      'Add-Type -TypeDefinition $code',
+      '$form = New-Object System.Windows.Forms.Form',
+      '$form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None',
+      '$form.TopMost = $true',
+      '$form.ShowInTaskbar = $false',
+      '$form.BackColor = [System.Drawing.Color]::Magenta',
+      '$form.TransparencyKey = [System.Drawing.Color]::Magenta',
+      '$form.Bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen',
+      '$timer = New-Object System.Windows.Forms.Timer',
+      '$timer.Interval = 33',
+      '$pts = [System.Drawing.Point[]]@([System.Drawing.Point]::new(0,0),[System.Drawing.Point]::new(0,54),[System.Drawing.Point]::new(15,42),[System.Drawing.Point]::new(24,64),[System.Drawing.Point]::new(34,59),[System.Drawing.Point]::new(26,38),[System.Drawing.Point]::new(46,38))',
+      '$brush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(220,30,30))',
+      '$pen = New-Object System.Drawing.Pen([System.Drawing.Color]::White, 3)',
+      '$form.Add_Paint({ param($s, $e) $g = $e.Graphics; $pos = [System.Windows.Forms.Cursor]::Position; $shifted = $pts | ForEach-Object { [System.Drawing.Point]::new($_.X + $pos.X, $_.Y + $pos.Y) }; $g.FillPolygon($brush, $shifted); $g.DrawPolygon($pen, $shifted) })',
+      '$timer.Add_Tick({ $form.Invalidate() })',
+      '$form.Add_Shown({ [AiosWin32]::SetWindowLong($form.Handle, -20, 524480) | Out-Null; $timer.Start() })',
+      '[System.Windows.Forms.Application]::Run($form)'
+    ]
+    try {
+      const file = path.join(os.tmpdir(), 'aios_cursor_overlay.ps1')
+      fs.writeFileSync(file, lines.join(NL), 'utf8')
+      overlayProc = spawn('powershell.exe', ['-ExecutionPolicy', 'Bypass', '-File', file], { stdio: 'ignore', windowsHide: true })
+      overlayProc.on('exit', function () { overlayProc = null })
+      return r({ started: true, pid: overlayProc.pid })
+    } catch (e) {
+      return { ok: false, op: op, error: 'تعذّر تشغيل المؤشر المرئي الكبير' }
+    }
+  }
+
   if (op === 'key.type') {
     const text = String(body.text == null ? '' : body.text)
     if (!text) return { ok: false, op: op, error: 'لا نص للكتابة' }
@@ -465,14 +513,18 @@ async function doOp(body) {
     const title = String(body.title || body.app || '').trim()
     if (!title) return { ok: false, op: op, error: 'حدّد عنوان النافذة أو اسمها' }
     if (WIN) {
-      const stripped = title.replace(/^\*/, '')
-      const out = await psScript([
+      const stripped = title.replace(/^\\*/, '')
+      const out = await psScript(WINAPI.concat([
         '$w = New-Object -ComObject WScript.Shell',
         '$cands = @(' + psq(title) + ', ' + psq(stripped) + ')',
         '$done = $false',
         'foreach ($c in $cands) { if ($w.AppActivate($c)) { $done = $true; break } }',
+        'if (-not $done) {',
+        '  $p = Get-Process | Where-Object { $_.MainWindowTitle -like ("*" + ' + psq(stripped) + ' + "*") } | Select-Object -First 1',
+        '  if ($p -and $p.MainWindowHandle) { $done = [AIOS]::SetForegroundWindow($p.MainWindowHandle) }',
+        '}',
         'if ($done) { "ok" } else { throw "لم أجد نافذة بهذا العنوان" }'
-      ])
+      ]))
       if (out.code !== 0) return { ok: false, op: op, error: out.err || 'لم أجد النافذة' }
       return r({ focused: title })
     }

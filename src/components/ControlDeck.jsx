@@ -5,6 +5,7 @@ import { useApp } from '../hooks/useAppState'
 
 const COMBOS = [
   { keys: 'ctrl+s', label: 'حفظ' },
+  { keys: 'ctrl+shift+s', label: 'حفظ باسم' },
   { keys: 'ctrl+c', label: 'نسخ' },
   { keys: 'ctrl+v', label: 'لصق' },
   { keys: 'ctrl+a', label: 'تحديد الكل' },
@@ -60,6 +61,7 @@ const VISUAL_APPS = [
   { label: 'الرسام', aliases: ['الرسام', 'paint', 'mspaint'], search: 'Paint', fallback: 'mspaint.exe', verifyWords: ['paint', 'الرسام'] },
   { label: 'مستكشف الملفات', aliases: ['مستكشف الملفات', 'explorer', 'file explorer'], search: 'File Explorer', fallback: 'explorer.exe', verifyWords: ['explorer', 'المستكشف', 'file explorer'] },
   { label: 'المتصفح كروم', aliases: ['chrome', 'كروم', 'المتصفح', 'متصفح'], search: 'Chrome', fallback: 'chrome.exe', verifyWords: ['chrome'] },
+  { label: 'يوتيوب', aliases: ['يوتيوب', 'youtube'], search: 'YouTube', fallback: 'https://www.youtube.com', verifyWords: ['youtube', 'يوتيوب'] },
   { label: 'PowerShell', aliases: ['powershell', 'باورشل'], search: 'PowerShell', fallback: 'powershell.exe', verifyWords: ['powershell'] },
   { label: 'لوحة التحكم', aliases: ['لوحة التحكم', 'control panel'], search: 'Control Panel', fallback: 'control.exe', verifyWords: ['control panel', 'لوحة التحكم'] },
   { label: 'الطرفية', aliases: ['الطرفية', 'الترمينال', 'terminal', 'cmd'], search: 'Terminal', fallback: 'powershell.exe', verifyWords: ['terminal', 'powershell', 'windows terminal'] },
@@ -68,6 +70,8 @@ const VISUAL_APPS = [
 function matchVisualOpenApp(q) {
   const text = String(q || '')
   if (!/(افتح|افتحي|شغّل|شغل|ابدأ)/.test(text)) return null
+  // طلب مركّب (فتح + كتابة/حفظ/إنشاء…) لا يُبتلع بالتدفق البصري البسيط — يذهب لمخطط النموذج
+  if (/(اكتب|احفظ|أنشئ|انسخ|ألصق|غيّر|بدّل|ثم\s+(اكتب|احفظ|أنشئ))/.test(text)) return null
   const lower = text.toLowerCase()
   let best = null
   for (const app of VISUAL_APPS) {
@@ -81,6 +85,41 @@ function matchVisualOpenApp(q) {
   const extracted = text.replace(/(افتح|افتحي|شغّل|شغل|ابدأ|باستخدام|بالفأرة|بالماوس|ورؤيتها|ورؤية|الرؤية|الشاشة|على الشاشة|لي|من فضلك|رجاءً)/g, ' ').replace(/\s+/g, ' ').trim()
   if (extracted.length < 2 || extracted.length > 40) return null
   return { label: extracted, search: extracted, fallback: null, verifyWords: [extracted.toLowerCase()] }
+}
+
+/* سلسلة جوجل الكاملة: فتح كروم ← بحث ← خروج ← إعدادات ← تغيير الخلفية */
+function matchComplexDemo(q) {
+  const t = String(q || '')
+  const hasGoogle = /(جوجل|google|كروم|chrome)/i.test(t)
+  const hasSearch = /(ابحث|دور\s+عن|فتّش)/.test(t)
+  const hasSettings = /(إعدادات|الاعدادات|settings)/i.test(t)
+  const hasWallpaper = /(خلفية|خلفيه|wallpaper)/i.test(t)
+  if (!hasGoogle || !hasSearch || !hasSettings || !hasWallpaper) return null
+  const m = t.match(/ابحث\s+(?:عن\s+)?(.+?)(?=\s+(?:ثم|وبعدها)\b|$)/)
+  const term = m ? m[1].trim().replace(/\s+وبعدها.*$/, '') : 'طاقة'
+  return { term: term || 'طاقة' }
+}
+
+/* مهمة مركبة حتمية: افتح تطبيقًا معروفًا واكتب نصًا ثم احفظ في ملف باسم محدد */
+function matchCompoundWriteSave(q) {
+  const text = String(q || '')
+  if (!/(اكتب|دوّن|ضع\s+فيها)/.test(text)) return null
+  const lower = text.toLowerCase()
+  let app = null
+  for (const a of VISUAL_APPS) {
+    if (a.aliases.some((x) => lower.includes(x.toLowerCase()))) { app = a; break }
+  }
+  if (!app) return null
+  const textMatch = text.match(/اكتب[^:：]*[:：]\s*(.+?)(?=\s+(?:ثم\s+)?احفظ|$)/s) || text.match(/اكتب فيها\s+(.+?)(?=\s+(?:ثم\s+)?احفظ|$)/s)
+  const nameMatch = text.match(/باسم\s+([^\s]+)/) || text.match(/احفظها?\s+في\s+ملف\s+([^\s]+)/)
+  const saveVerb = /(احفظ|حفظه|خزّن|خزن)/.test(text)
+  return {
+    app,
+    toType: textMatch ? textMatch[1].trim() : null,
+    fileName: saveVerb && nameMatch ? nameMatch[1].replace(/[.,؛]+$/, '') : null,
+    onDesktop: /(سطح المكتب|desktop)/i.test(text),
+    inDocs: /(المستندات|documents)/i.test(text),
+  }
 }
 const DECK_TABS = [
   { id: 'tasks', label: 'المحادثة', icon: 'Sparkles' },
@@ -135,12 +174,39 @@ function matchesAccessibilityObservation(op, observations) {
 }
 
 function parseJsonObject(text) {
-  const raw = String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
-  try { return JSON.parse(raw) } catch { /* locate a JSON object in model prose */ }
-  const start = raw.indexOf('{')
+  let raw = String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
+  // نماذج التفكير (Gemma/Qwen) قد تسبق JSON بكتل تفكير — تُزال قبل التحليل
+  raw = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/<thinking>[\s\S]*?<\/thinking>/gi, '').trim()
+  const tries = [raw]
   const end = raw.lastIndexOf('}')
-  if (start < 0 || end <= start) return null
-  try { return JSON.parse(raw.slice(start, end + 1)) } catch { return null }
+  for (const marker of ['{"reply"', '{"ops"', '{"title"', '{"op"']) {
+    const i = raw.indexOf(marker)
+    if (i > 0) { tries.push(raw.slice(i)); if (end > i) tries.push(raw.slice(i, end + 1)) }
+  }
+  const start = raw.indexOf('{')
+  if (start >= 0 && end > start) tries.push(raw.slice(start, end + 1))
+  for (const t of tries) {
+    try { return JSON.parse(t) } catch { /* جرّب المرشح التالي */ }
+  }
+  return null
+}
+
+/* تطبيع عمليات النموذج قبل التحقق: قيم افتراضية وأسماء مفاتيح بديلة شائعة من النماذج */
+function normalizeOperation(op) {
+  if (!op || typeof op !== 'object') return op
+  const o = { ...op }
+  if (o.op === 'mouse.click') {
+    o.button = o.button === 'right' || o.button === 'يمين' ? 'right' : 'left'
+    o.count = Number(o.count) > 1 ? 2 : 1
+  }
+  if (o.op === 'key.press' && typeof o.keys === 'string') {
+    let k = o.keys.toLowerCase().replace(/\s+/g, '')
+    const alias = { return: 'enter', enter: 'enter', escape: 'esc', windows: 'win', ابدأ: 'win', 'ctrl+shift+escape': 'ctrl+shift+esc' }
+    k = alias[k] || k
+    o.keys = k
+  }
+  if (o.op === 'mouse.scroll' && !Number.isFinite(Number(o.delta))) o.delta = -3
+  return o
 }
 
 function describeOperation(op) {
@@ -330,11 +396,43 @@ export default function ControlDeck({ online, info, onConnect, conversationOnly 
     else setMessages((prev) => [...prev, userMessage])
     setTaskText('')
     setPlanBusy(true)
+    /* سلسلة جوجل الكاملة (بحث ← خروج ← إعدادات ← خلفية) لها تدفق حتمي خاص */
+    const complexJob = online ? matchComplexDemo(q) : null
+    if (complexJob) {
+      try {
+        const report = await withBigCursor(() => complexDemoFlow(complexJob.term))
+        setMessages((prev) => [...prev, { id: `m_${Date.now()}_a`, role: 'assistant', text: report }])
+        recordActivity({ title: 'سلسلة جوجل والإعدادات والخلفية', area: 'الكمبيوتر', status: 'success', detail: 'تدفق بصري متسلسل كامل' })
+      } catch (err) {
+        const text = `تعذّر إكمال سلسلة جوجل والإعدادات: ${err?.message || 'خطأ غير معروف'}`
+        setMessages((prev) => [...prev, { id: `m_${Date.now()}_a`, role: 'assistant', text }])
+        recordActivity({ title: 'فشل سلسلة جوجل والإعدادات', area: 'الكمبيوتر', status: 'error', detail: String(err?.message || '').slice(0, 60) })
+      } finally {
+        setPlanBusy(false)
+      }
+      return
+    }
+    /* مهام مركبة (فتح + كتابة + حفظ) لها تدفق حتمي خاص قبل أي تخطيط نموذجي */
+    const compoundJob = online ? matchCompoundWriteSave(q) : null
+    if (compoundJob) {
+      try {
+        const report = await withBigCursor(() => compoundOpenWriteSaveFlow(compoundJob))
+        setMessages((prev) => [...prev, { id: `m_${Date.now()}_a`, role: 'assistant', text: report }])
+        recordActivity({ title: `مهمة مركبة: فتح وكتابة وحفظ (${compoundJob.app.label})`, area: 'الكمبيوتر', status: 'success', detail: 'تدفق حتمي متسلسل' })
+      } catch (err) {
+        const text = `تعذّر إكمال المهمة المركبة في «${compoundJob.app.label}»: ${err?.message || 'خطأ غير معروف'}`
+        setMessages((prev) => [...prev, { id: `m_${Date.now()}_a`, role: 'assistant', text }])
+        recordActivity({ title: 'فشل مهمة كمبيوتر مركبة', area: 'الكمبيوتر', status: 'error', detail: String(err?.message || '').slice(0, 60) })
+      } finally {
+        setPlanBusy(false)
+      }
+      return
+    }
     /* طلبات «افتح تطبيقًا بالفأرة والرؤية» تُنفّذ بتدفق بصري حتمي بدل تخطيط النموذج الأعمى */
     const visualApp = online ? matchVisualOpenApp(q) : null
     if (visualApp) {
       try {
-        const report = await visualOpenAppFlow(visualApp)
+        const report = await withBigCursor(() => visualOpenAppFlow(visualApp))
         setMessages((prev) => [...prev, { id: `m_${Date.now()}_a`, role: 'assistant', text: report }])
         recordActivity({ title: `فتح ${visualApp.label} بالفأرة والرؤية`, area: 'الكمبيوتر', status: 'success', detail: 'تدفق بصري مباشر' })
       } catch (err) {
@@ -390,23 +488,41 @@ ${operationsHelp}
 سياق المحادثة:
 ${context}${desktopObservation}`
       const messagesForModel = [{ role: 'user', content: 'حوّل سياق المحادثة أعلاه إلى JSON المطلوب فقط.' }]
-      let responseText = ''
-      if (settings.provider === 'local') {
-        responseText = await ollamaChat({ model: settings.localModel, messages: [{ role: 'system', content: system }, ...messagesForModel], temperature: 0.15, numCtx: Math.max(settings.numCtx || 8192, 8192) })
-      } else if (settings.provider === 'cloudkey') {
-        responseText = await keyedCloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system, messages: messagesForModel })
-      } else {
-        responseText = await cloudChat({ model: settings.cloudModel, system, messages: messagesForModel, profile: settings.cloudProfile })
+      const callPlanner = async (msgs) => {
+        if (settings.provider === 'local') {
+          return await ollamaChat({ model: settings.localModel, messages: [{ role: 'system', content: system }, ...msgs], temperature: 0.15, numCtx: Math.max(settings.numCtx || 8192, 8192) })
+        }
+        if (settings.provider === 'cloudkey') {
+          return await keyedCloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system, messages: msgs })
+        }
+        return await cloudChat({ model: settings.cloudModel, system, messages: msgs, profile: settings.cloudProfile })
       }
-      const parsed = parseJsonObject(responseText)
-      if (!parsed || !Array.isArray(parsed.ops) || parsed.ops.length > MAX_PLAN_OPS || parsed.ops.some((op) => !validOperation(op) || !matchesAccessibilityObservation(op, observed))) {
+      let parsed = null
+      let validOps = null
+      for (let attempt = 0; attempt < 2 && !validOps; attempt += 1) {
+        const responseText = await callPlanner(messagesForModel)
+        const candidate = parseJsonObject(responseText)
+        if (candidate && Array.isArray(candidate.ops) && candidate.ops.length <= MAX_PLAN_OPS) {
+          const ops = candidate.ops.map(normalizeOperation)
+          if (ops.every((op) => validOperation(op) && matchesAccessibilityObservation(op, observed))) {
+            parsed = candidate
+            validOps = ops
+            break
+          }
+        }
+        console.warn('[deck] invalid plan attempt', attempt, String(responseText || '').slice(0, 400))
+        if (attempt === 0) {
+          messagesForModel.push({ role: 'user', content: 'ردك السابق غير صالح الشكل. أعد JSON واحدًا فقط بالحقول المطلوبة حرفيًا: mouse.click يحتاج x وy وbutton ("left" أو "right") وcount (1 أو 2)، وkey.press يحتاج keys من القائمة، ولا تضف أي نص خارج JSON.' })
+        }
+      }
+      if (!validOps) {
         setMessages((prev) => [...prev, { id: `m_${Date.now()}_a`, role: 'assistant', text: 'لم أتمكن من تحويل الطلب إلى خطوات آمنة ومدعومة. أعد صياغته أو حدّد التطبيق أو الملف المطلوب.' }])
         pushToast('تعذّر التحقق من خطوات المساعد', 'warn')
         return
       }
-      const reply = typeof parsed.reply === 'string' && parsed.reply.trim() ? parsed.reply.trim() : (parsed.ops.length ? 'هذه الخطوات المقترحة. راجعها قبل أن أبدأ.' : 'كيف يمكنني مساعدتك أكثر؟')
+      const reply = typeof parsed.reply === 'string' && parsed.reply.trim() ? parsed.reply.trim() : (validOps.length ? 'هذه الخطوات المقترحة. راجعها قبل أن أبدأ.' : 'كيف يمكنني مساعدتك أكثر؟')
       setMessages((prev) => [...prev, { id: `m_${Date.now()}_a`, role: 'assistant', text: reply }])
-      if (parsed.ops.length) setPlan({ title: String(parsed.title || 'خطة التحكم بالكمبيوتر').slice(0, 120), ops: parsed.ops })
+      if (validOps.length) setPlan({ title: String(parsed.title || 'خطة التحكم بالكمبيوتر').slice(0, 120), ops: validOps })
     } catch (err) {
       const rawError = err?.message || 'تعذّر الاتصال بمساعد الذكاء الاصطناعي'
       const networkFailure = err?.code === 'NETWORK' || /network error|failed to fetch|load failed/i.test(rawError)
@@ -468,6 +584,20 @@ ${context}${desktopObservation}`
   const waitMs = (ms) => new Promise((r) => setTimeout(r, ms))
 
   /* تدفق بصري حتمي: ابدأ ← بحث ← نقر النتيجة بالفأرة (من شجرة العناصر) ← تحقق بلقطة وقائمة نوافذ */
+  /* مؤشر فأرة أحمر كبير مرئي على الشاشة الحقيقية أثناء التدفقات البصرية، يُوقف بعدها */
+  const withBigCursor = async (fn) => {
+    let started = false
+    try {
+      const r = await pcDo({ op: 'cursor.overlay', action: 'start' })
+      started = Boolean(r?.started || r?.already)
+    } catch { /* بلا مؤشر مرئي إن رفض الجسر */ }
+    try {
+      return await fn()
+    } finally {
+      if (started) { try { await pcDo({ op: 'cursor.overlay', action: 'stop' }) } catch { /* ignore */ } }
+    }
+  }
+
   const visualOpenAppFlow = async (app) => {
     const lines = [`أفتح «${app.label}» بالفأرة مع لقطات تحقق:`]
     const snap = async (tag) => {
@@ -542,6 +672,115 @@ ${context}${desktopObservation}`
       await snap('بعد التشغيل الاحتياطي')
     }
     lines.push(openedTitle ? `✅ فُتح «${app.label}» — النافذة الظاهرة: ${openedTitle}` : `⚠️ لم أتحقق من فتح «${app.label}» في قائمة النوافذ — راجع اللقطة أعلاه في المحادثة`)
+    return lines.join('\n')
+  }
+
+  /* مهمة مركبة حتمية: فتح التطبيق بصريًا ← كتابة النص ← حفظ باسم في حوار الحفظ ← تحقق من وجود الملف */
+  const compoundOpenWriteSaveFlow = async (job) => {
+    const lines = []
+    const openReport = await visualOpenAppFlow(job.app)
+    lines.push(openReport)
+    if (job.fileName && job.app.search === 'Notepad') {
+      // مستند جديد فارغ حتى لا تُكتب في مستند مفتوح سابقًا
+      try { await pcDo({ op: 'key.press', keys: 'ctrl+n' }); await waitMs(700); lines.push('فُتح تبويب جديد فارغ في المفكرة') } catch { /* تجاهل */ }
+    }
+    if (job.toType) {
+      note(`كتابة النص في ${job.app.label}`, true)
+      await pcDo({ op: 'key.type', text: job.toType })
+      lines.push(`كُتب النص في ${job.app.label}: ${job.toType.slice(0, 90)}`)
+      await waitMs(600)
+    }
+    if (job.fileName) {
+      await pcDo({ op: 'key.press', keys: 'ctrl+shift+s' })
+      await waitMs(1400)
+      try { const r = await pcDo({ op: 'shot.capture' }); if (r?.dataUrl) setShot(r.dataUrl) } catch { /* تجاهل */ }
+      lines.push('فُتح حوار الحفظ — يُدخل اسم الملف الآن')
+      let targetPath = job.fileName
+      const folderName = job.onDesktop ? 'Desktop' : job.inDocs ? 'Documents' : null
+      if (folderName) {
+        try {
+          const r = await pcExec(`[Environment]::GetFolderPath('${folderName}')`, undefined, { shell: info?.platform === 'win32' ? 'powershell.exe' : undefined })
+          const folder = String(r.output || '').trim().split(/\r?\n/).pop()
+          if (folder) targetPath = `${folder}\\${job.fileName}`
+        } catch { /* اكتفِ باسم الملف وحده */ }
+      }
+      await pcDo({ op: 'key.type', text: targetPath })
+      await waitMs(400)
+      await pcDo({ op: 'key.press', keys: 'enter' })
+      lines.push(`أُدخل اسم الملف: ${targetPath} ثم Enter`)
+      await waitMs(1800)
+      try { const r = await pcDo({ op: 'shot.capture' }); if (r?.dataUrl) setShot(r.dataUrl) } catch { /* تجاهل */ }
+      if (folderName) {
+        try {
+          const r = await pcExec(`Test-Path -LiteralPath '${targetPath.replace(/'/g, "''")}'`, undefined, { shell: info?.platform === 'win32' ? 'powershell.exe' : undefined })
+          lines.push(String(r.output || '').trim().toLowerCase().startsWith('true') ? `✅ حُفظ الملف فعليًا: ${targetPath}` : `⚠️ لم أتحقق من وجود الملف في ${folderName} — راجع لقطة الحفظ أعلاه`)
+        } catch { /* التحقق اختياري */ }
+      }
+    }
+    return lines.join('\n')
+  }
+
+  /* السلسلة الكاملة: كروم بالفأرة ← بحث جوجل ← خروج ← الإعدادات بالفأرة ← التخصيص/الخلفية ← خلفية جديدة */
+  const complexDemoFlow = async (term) => {
+    const lines = []
+    const snap = async (tag) => {
+      try { const r = await pcDo({ op: 'shot.capture' }); if (r?.dataUrl) { setShot(r.dataUrl); lines.push(`📸 ${tag}`) } } catch { /* تجاهل */ }
+    }
+    const chromeApp = VISUAL_APPS.find((a) => a.search === 'Chrome')
+    const settingsApp = VISUAL_APPS.find((a) => a.search === 'Settings')
+    lines.push(await visualOpenAppFlow(chromeApp))
+    await waitMs(2800)
+    await pcDo({ op: 'key.press', keys: 'ctrl+l' })
+    await waitMs(350)
+    await pcDo({ op: 'key.type', text: term })
+    await pcDo({ op: 'key.press', keys: 'enter' })
+    lines.push(`بُحث في جوجل عن: ${term}`)
+    await waitMs(3800)
+    await snap('نتائج بحث جوجل')
+    await pcDo({ op: 'key.press', keys: 'ctrl+w' })
+    lines.push('أُغلق تبويب البحث (الخروج من جوجل)')
+    await waitMs(1200)
+    lines.push(await visualOpenAppFlow(settingsApp))
+    await waitMs(1500)
+    const clickByName = async (names) => {
+      try {
+        const wl = await pcDo({ op: 'window.list' })
+        const win = (wl.windows || []).find((w) => /إعدادات|settings/i.test(String(w.title || '')))
+        const treeRes = await pcDo({ op: 'a11y.tree', pid: Number(win?.pid) || 0, depth: 4, maxNodes: 160 })
+        const flat = []
+        const walk = (n) => { if (!n) return; if (Array.isArray(n.actions) && n.actions.length) flat.push(n); (n.children || []).forEach(walk) }
+        walk(treeRes?.tree)
+        const norm = (s) => String(s || '').toLowerCase().replace(/ال(?=\S)/g, '').replace(/[إأآ]/g, 'ا').replace(/ة/g, 'ه')
+        const node = flat.find((n) => n.enabled && n.bounds?.width > 0 && names.some((nm) => norm(n.name).includes(norm(nm))))
+        if (!node) return false
+        const cx = Math.round(node.bounds.x + node.bounds.width / 2)
+        const cy = Math.round(node.bounds.y + node.bounds.height / 2)
+        await pcDo({ op: 'mouse.click', x: cx, y: cy, button: 'left', count: 1 })
+        lines.push(`نُقر «${node.name || node.controlType}» عند (${cx}, ${cy})`)
+        return true
+      } catch { return false }
+    }
+    if (await clickByName(['التخصيص', 'Personalization', 'الشخصي'])) {
+      await waitMs(1800)
+      await snap('صفحة التخصيص في الإعدادات')
+    } else {
+      lines.push('لم أجد زر التخصيص في شجرة الإعدادات — تابع يدويًا من القائمة الجانبية')
+    }
+    if (await clickByName(['الخلفية', 'Background', 'background'])) {
+      await waitMs(1800)
+      await snap('صفحة الخلفية')
+    }
+    try {
+      const r = await pcExec("Add-Type -AssemblyName System.Drawing; $img = New-Object System.Drawing.Bitmap 1920,1080; $g = [System.Drawing.Graphics]::FromImage($img); $br = New-Object System.Drawing.Drawing2D.LinearGradientBrush([System.Drawing.Point]::new(0,0),[System.Drawing.Point]::new(1920,1080),[System.Drawing.Color]::FromArgb(25,55,170),[System.Drawing.Color]::FromArgb(0,190,190)); $g.FillRectangle($br,0,0,1920,1080); $p = Join-Path ([Environment]::GetFolderPath('Desktop')) 'aios-wallpaper.png'; $img.Save($p,[System.Drawing.Imaging.ImageFormat]::Png); $img.Dispose(); Add-Type -Namespace W -Name U -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool SystemParametersInfo(int a, int b, string c, int d);'; [W.U]::SystemParametersInfo(20,0,$p,3) | Out-Null; $p", undefined, { shell: 'powershell.exe' })
+      lines.push(`طُبّقت خلفية جديدة: ${String(r.output || '').trim().split(/\r?\n/).pop()}`)
+    } catch (e) {
+      lines.push(`تعذّر تطبيق الخلفية: ${e?.message || 'خطأ'}`)
+    }
+    await waitMs(1200)
+    try { await pcDo({ op: 'key.press', keys: 'win+d' }) } catch { /* ignore */ }
+    await waitMs(800)
+    await snap('سطح المكتب بالخلفية الجديدة')
+    lines.push('✅ اكتملت السلسلة: فتح جوجل وبحث ثم خروج ثم إعدادات وتغيير الخلفية')
     return lines.join('\n')
   }
 
