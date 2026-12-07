@@ -133,6 +133,12 @@ export function planLongVideo({ durationSec = 60, frames = 81, fps = 16 } = {}) 
   return { segFrames, segFps, segSec, segCount, totalSec: Math.round(segCount * segSec * 10) / 10 }
 }
 
+export const LONG_PROFILES = {
+  fast: { id: 'fast', label: 'سريع (512×288، 12 خطوة)', width: 512, height: 288, frames: 49, fps: 16, steps: 12, cfg: 5, estMinPerSeg: 1.2 },
+  balanced: { id: 'balanced', label: 'متوازن (704×512، 20 خطوة)', width: 704, height: 512, frames: 81, fps: 16, steps: 20, cfg: 6, estMinPerSeg: 10 },
+  quality: { id: 'quality', label: 'جودة (832×480، 25 خطوة)', width: 832, height: 480, frames: 81, fps: 24, steps: 25, cfg: 6, estMinPerSeg: 12 },
+}
+
 export function buildLongScenes(basePrompt, count, styleId) {
   const base = String(basePrompt || '').trim()
   const n = Math.max(1, Math.min(40, Math.trunc(Number(count) || 1)))

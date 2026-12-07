@@ -3,7 +3,7 @@ import Icon from '../components/Icon'
 import Markdown from '../components/Markdown'
 import { EducationBoosters } from '../components/boosters/BuilderEduBoost'
 import { detectVideoEffect } from '../lib/sectionBoosters'
-import { buildWanWorkflow, composeWanPrompt, findVideoOutput, wanViewUrl, WAN_MODEL, WAN_NEGATIVE, WAN_STYLES, WAN_TEMPLATES, WAN_RESOLUTIONS, planLongVideo, buildLongScenes } from '../lib/videoStudio'
+import { buildWanWorkflow, composeWanPrompt, findVideoOutput, wanViewUrl, WAN_MODEL, WAN_NEGATIVE, WAN_STYLES, WAN_TEMPLATES, WAN_RESOLUTIONS, planLongVideo, buildLongScenes, LONG_PROFILES } from '../lib/videoStudio'
 import { useApp } from '../hooks/useAppState'
 import { ollamaChat, cloudChat, keyedCloudChat, comfyGenerate, comfyPing, fileToBase64 } from '../engine'
 import { webResearch } from '../weblive'
@@ -1710,6 +1710,7 @@ export default function Education() {
   const [wanPreview, setWanPreview] = useState(null)
   const [wanStartImage, setWanStartImage] = useState(null)
   const [longDuration, setLongDuration] = useState(60)
+  const [longProfile, setLongProfile] = useState('fast')
   const [longChain, setLongChain] = useState(true)
   const [longTitle, setLongTitle] = useState('')
   const wanAbortRef = useRef(false)
@@ -1920,9 +1921,10 @@ export default function Education() {
     const basePrompt = wanPrompt.trim()
     if (!basePrompt) { pushToast('اكتب وصف الفيديو الطويل أولًا', 'warn'); return }
     if (wanBusy) return
-    const plan = planLongVideo({ durationSec: longDuration, frames: 81, fps: 16 })
+    const profile = LONG_PROFILES[longProfile] || LONG_PROFILES.fast
+    const plan = planLongVideo({ durationSec: longDuration, frames: profile.frames, fps: profile.fps })
     const scenes = buildLongScenes(basePrompt, plan.segCount, wanStyle)
-    const res = WAN_RESOLUTIONS[wanRes] || WAN_RESOLUTIONS['832x480']
+    const res = { width: profile.width, height: profile.height }
     setWanBusy(true)
     wanAbortRef.current = false
     const t0 = Date.now()
@@ -1956,7 +1958,7 @@ export default function Education() {
         const seed = Math.floor(Math.random() * 1000000000)
         const workflow = buildWanWorkflow({
           prompt: scene.prompt, negative: wanNegative, width: res.width, height: res.height,
-          frames: 81, fps: 16, steps: wanSteps, cfg: wanCfg, seed, startImageName,
+          frames: profile.frames, fps: profile.fps, steps: profile.steps, cfg: profile.cfg, seed, startImageName,
           filenamePrefix: 'aios/wan-long',
         })
         const pr = await fetch(`${comfyBase}/prompt`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: workflow, client_id: 'aios-video-studio' }) })
@@ -1967,7 +1969,7 @@ export default function Education() {
         if (!found) break
         const clip = {
           id: promptId, url: wanViewUrl(comfyBase, found), prompt: longTitle.trim() || basePrompt, fullPrompt: scene.prompt,
-          style: wanStyle, seed, at: new Date().toLocaleString('ar'), frames: 81, fps: 16, res: wanRes, startImage: Boolean(startImageName), longSeg: i + 1,
+          style: wanStyle, seed, at: new Date().toLocaleString('ar'), frames: profile.frames, fps: profile.fps, res: `${profile.width}x${profile.height}`, startImage: Boolean(startImageName), longSeg: i + 1,
         }
         made.push(clip)
         prevClip = clip
@@ -3718,7 +3720,7 @@ export default function Education() {
                   </div>
                 </div>
                 <button type="button" onClick={generateWanVideo} disabled={wanBusy} className={`${primaryBtn} mt-3 w-full justify-center`}>
-                  <Icon name="Film" size={14} /> {wanBusy ? 'جارٍ التوليد على كرت الشاشة…' : wanStartImage ? 'ولّد مقطعًا من الصورة (حقيقي)' : 'ولّد مقطع فيديو حقيقي (Wan)'}
+                  <Icon name="Film" size={14} /> {wanBusy ? 'جارٍ التوليد على كرت الشاشة…' : wanStartImage ? `ولّد مقطعًا من الصورة (${Math.round((wanFrames / wanFps) * 10) / 10} ثانية)` : `ولّد مقطعًا قصيرًا (${Math.round((wanFrames / wanFps) * 10) / 10} ثانية) — للدقيقة استخدم البطاقة بالأسفل`}
                 </button>
                 {wanBusy ? (
                   <button type="button" onClick={() => { wanAbortRef.current = true }} className={`${ghostBtn} mt-1.5 w-full justify-center`}><Icon name="StopCircle" size={12} /> إيقاف الانتظار (قد يكمل الخادم في الخلفية)</button>
@@ -3733,10 +3735,18 @@ export default function Education() {
                       <select id="edu-wan-longdur" value={longDuration} onChange={(e) => setLongDuration(Number(e.target.value))} className={fieldCls}>
                         <option value={30}>30 ثانية</option>
                         <option value={60}>دقيقة كاملة (60 ثانية)</option>
-                        <option value={90}>90 ثانية</option>
+                        <option value={120}>دقيقتان (120 ثانية)</option>
+                        <option value={180}>3 دقائق (180 ثانية)</option>
+                        <option value={300}>5 دقائق (300 ثانية)</option>
                       </select>
                     </div>
                     <div>
+                      <label htmlFor="edu-wan-longprofile" className={labelCls}>ملف السرعة/الجودة</label>
+                      <select id="edu-wan-longprofile" value={longProfile} onChange={(e) => setLongProfile(e.target.value)} className={fieldCls}>
+                        {Object.values(LONG_PROFILES).map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+                      </select>
+                    </div>
+                    <div className="col-span-2">
                       <label htmlFor="edu-wan-longtitle" className={labelCls}>عنوان الفيديو (للتعليقات)</label>
                       <input id="edu-wan-longtitle" value={longTitle} onChange={(e) => setLongTitle(e.target.value)} className={fieldCls} placeholder="اختياري — يظهر في الدمج" />
                     </div>
@@ -3746,7 +3756,7 @@ export default function Education() {
                     سلسلة مستمرة: كل مشهد يبدأ من آخر إطار للسابق
                   </label>
                   <p className="mt-1.5 text-[10px] leading-relaxed text-slate-500" role="status">
-                    الخطة: {planLongVideo({ durationSec: longDuration, frames: 81, fps: 16 }).segCount} مقاطع × ~{planLongVideo({ durationSec: longDuration, frames: 81, fps: 16 }).segSec} ثانية = ~{planLongVideo({ durationSec: longDuration, frames: 81, fps: 16 }).totalSec} ثانية مدمجة. قياس فعلي على RTX 4060: نحو ٣–٦ دقائق لكل مقطع حسب الدقة والخطوات، أي أن الدقيقة الكاملة قد تأخذ ٤٠–٧٥ دقيقة — يمكنك الإيقاف في أي وقت والمقاطع المنجزة تبقى في السجل للدمج اليدوي أو المتابعة لاحقًا.
+                    الخطة: {planLongVideo({ durationSec: longDuration, frames: (LONG_PROFILES[longProfile] || LONG_PROFILES.fast).frames, fps: (LONG_PROFILES[longProfile] || LONG_PROFILES.fast).fps }).segCount} مقاطع × ~{planLongVideo({ durationSec: longDuration, frames: (LONG_PROFILES[longProfile] || LONG_PROFILES.fast).frames, fps: (LONG_PROFILES[longProfile] || LONG_PROFILES.fast).fps }).segSec} ثانية = ~{planLongVideo({ durationSec: longDuration, frames: (LONG_PROFILES[longProfile] || LONG_PROFILES.fast).frames, fps: (LONG_PROFILES[longProfile] || LONG_PROFILES.fast).fps }).totalSec} ثانية في ملف واحد مدمج. الزمن التقديري بالملف المختار: نحو {Math.round(planLongVideo({ durationSec: longDuration, frames: (LONG_PROFILES[longProfile] || LONG_PROFILES.fast).frames, fps: (LONG_PROFILES[longProfile] || LONG_PROFILES.fast).fps }).segCount * (LONG_PROFILES[longProfile] || LONG_PROFILES.fast).estMinPerSeg)} دقائق توليد على RTX 4060 (قياس فعلي: المقطع السريع الأول 36 ثانية) — يمكنك الإيقاف في أي وقت والمقاطع المنجزة تبقى في السجل للدمج اليدوي أو المتابعة لاحقًا.
                   </p>
                   <button type="button" onClick={generateLongVideo} disabled={wanBusy} className={`${primaryBtn} mt-2 w-full justify-center`}>
                     <Icon name="Film" size={14} /> {wanBusy ? 'جارٍ التوليد الطويل…' : `ولّد فيديو طويلًا (${longDuration} ثانية)`}
