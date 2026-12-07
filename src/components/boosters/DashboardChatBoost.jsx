@@ -12,6 +12,8 @@ import {
   greetingForHour, hijriToday, conversationStats, conversationToMarkdown, conversationToHtml,
   extractLinks, extractCodeBlocks, extractTasks, extractiveSummary, countWords, frequentWords,
 } from '../../lib/sectionBoosters'
+import { loadMemories, saveMemories } from '../../lib/memory'
+import { encodeSharePayload } from '../../lib/shareLink'
 
 function useNow(intervalMs = 1000) {
   const [now, setNow] = useState(() => new Date())
@@ -831,6 +833,8 @@ export function ChatBoosters({ onQuickSend, onInsertDraft }) {
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState('search')
   const [compact, setCompact] = useState(() => { try { return localStorage.getItem('aios_chat_compact') === '1' } catch { return false } })
+  const [memories, setMemories] = useState([])
+  useEffect(() => { if (open) setMemories(loadMemories()) }, [open])
   const importRef = useRef(null)
   useEffect(() => {
     document.body.classList.toggle('chat-density-compact', compact)
@@ -954,6 +958,22 @@ export function ChatBoosters({ onQuickSend, onInsertDraft }) {
               </label>
             </div>
 
+            <p className={sectionTitle}>ذاكرتي (ما تعلّمته عنك)</p>
+            {memories.length ? (
+              <div className="mb-4 space-y-1.5">
+                <ul className="space-y-1">
+                  {memories.map((m, i) => (
+                    <li key={`${m.key}_${m.value}_${i}`} className="flex items-center gap-2 rounded-lg bg-white/[0.03] px-2.5 py-1.5 text-[11px]">
+                      <span className="shrink-0 font-bold text-emerald-200">{m.label}</span>
+                      <span className="min-w-0 flex-1 truncate text-slate-200">{m.value}</span>
+                      <button type="button" aria-label={`حذف ${m.label}: ${m.value}`} onClick={() => { const next = memories.filter((x) => x !== m); saveMemories(next); setMemories(next) }} className="shrink-0 text-slate-500 hover:text-rose-300"><Icon name="Trash2" size={12} /></button>
+                    </li>
+                  ))}
+                </ul>
+                <button type="button" className={boostBtn} onClick={() => { saveMemories([]); setMemories([]); pushToast('مُسحت الذاكرة بالكامل', 'ok') }}>مسح الذاكرة</button>
+              </div>
+            ) : <p className="mb-4 text-[10.5px] leading-relaxed text-slate-500">لا ذاكرة بعد — قل مثلًا «اسمي أحمد» أو «هدفي أن أتعلم البرمجة» في محادثتك وسأحفظه هنا وأستخدمه في ردودي القادمة.</p>}
+
             <p className={sectionTitle}>المحادثة الحالية</p>
             <div className="mb-4 flex flex-wrap gap-1.5">
               <button type="button" className={boostBtn} disabled={!conv} onClick={() => { updateConversation(activeId, { pinned: !conv.pinned }); pushToast(conv.pinned ? 'أُلغي تثبيت المحادثة من القائمة' : 'ثُبّتت المحادثة في أعلى القائمة', 'ok') }}>
@@ -964,6 +984,18 @@ export function ChatBoosters({ onQuickSend, onInsertDraft }) {
               </button>
               <button type="button" className={boostBtn} disabled={!conv} onClick={duplicateConv}><Icon name="Copy" size={12} /> تكرار المحادثة</button>
               <button type="button" className={boostBtn} onClick={() => importRef.current?.click()}><Icon name="Download" size={12} /> استيراد JSON</button>
+              <button type="button" className={boostBtn} disabled={!conv} onClick={async () => {
+                try {
+                  const payload = {
+                    title: conv.title || 'محادثة مشاركة',
+                    messages: (conv.messages || []).slice(-30).map((m) => ({ role: m.role, content: String(m.content || '').slice(0, 1500), attachments: (m.attachments || []).filter((a) => a && typeof a.url === 'string' && (a.kind === 'image' || a.kind === 'video')).map((a) => ({ kind: a.kind, name: a.name, url: a.url, size: a.size })) })),
+                  }
+                  const code = await encodeSharePayload(payload)
+                  const link = `${window.location.origin}${window.location.pathname}#/chat?shared=${encodeURIComponent(code)}`
+                  await copyText(link, pushToast, 'نُسخ رابط مشاركة المحادثة')
+                  if (link.length > 6000) pushToast('تنبيه: الرابط طويل جدًا وقد تقصّه بعض تطبيقات المراسلة', 'warn')
+                } catch { pushToast('تعذّر إنشاء رابط المشاركة', 'warn') }
+              }}><Icon name="Link2" size={12} /> رابط مشاركة</button>
               <button type="button" className={boostBtn} onClick={() => downloadTextFile('aios-all-conversations.json', JSON.stringify(conversations || [], null, 2), 'application/json;charset=utf-8')}><Icon name="Download" size={12} /> تصدير الكل JSON</button>
               <input ref={importRef} type="file" accept=".json,application/json" className="hidden" onChange={onImportFile} aria-label="استيراد محادثة JSON" />
             </div>

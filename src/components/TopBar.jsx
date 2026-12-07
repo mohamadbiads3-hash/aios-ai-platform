@@ -23,10 +23,20 @@ function useOutside(ref, onClose) {
 export default function TopBar({ onOpenMenu, onOpenCapabilities, onOpenSettings, onOpenPalette }) {
   const {
     settings, setSettings, ollama, refreshOllama, conversations, activeId,
-    pushToast, createConversation, localReady,
+    pushToast, createConversation, localReady, notifications, clearNotifications,
   } = useApp()
   const navigate = useNavigate()
   const [modelOpen, setModelOpen] = useState(false)
+  const [bellOpen, setBellOpen] = useState(false)
+  const [notifLastRead, setNotifLastRead] = useState(() => { try { return Number(localStorage.getItem('aios_notif_read_at') || 0) } catch { return 0 } })
+  const bellRef = useRef(null)
+  const unreadCount = notifications.filter((n) => n.at > notifLastRead).length
+  const openBell = () => {
+    setBellOpen((v) => !v)
+    const now = Date.now()
+    setNotifLastRead(now)
+    try { localStorage.setItem('aios_notif_read_at', String(now)) } catch { /* ignore */ }
+  }
   const [exportOpen, setExportOpen] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const modelRef = useRef(null)
@@ -34,6 +44,7 @@ export default function TopBar({ onOpenMenu, onOpenCapabilities, onOpenSettings,
 
   useOutside(modelRef, () => setModelOpen(false))
   useOutside(exportRef, () => setExportOpen(false))
+  useOutside(bellRef, () => setBellOpen(false))
 
   const isLocal = settings.provider === 'local'
 
@@ -220,6 +231,43 @@ export default function TopBar({ onOpenMenu, onOpenCapabilities, onOpenSettings,
 
         <div className="flex-1" />
 
+        <div className="relative shrink-0" ref={bellRef}>
+          <button
+            onClick={openBell}
+            aria-expanded={bellOpen}
+            aria-label={`الإشعارات${unreadCount ? ` (${unreadCount} غير مقروء)` : ''}`}
+            title="الإشعارات (سجل تنبيهات المنصة)"
+            className={`relative p-2 rounded-xl border transition-all ${bellOpen ? 'border-amber-400/40 bg-amber-400/15 text-amber-200' : 'border-white/10 text-slate-400 hover:text-slate-200 hover:bg-white/[0.05]'}`}
+          >
+            <Icon name="Inbox" size={15} />
+            {unreadCount > 0 && (
+              <span className="absolute -top-1 -end-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-extrabold text-white">{unreadCount > 9 ? '9+' : unreadCount}</span>
+            )}
+          </button>
+          {bellOpen && (
+            <div className="absolute top-[calc(100%+8px)] end-0 w-[320px] max-w-[86vw] glass rounded-2xl overflow-hidden shadow-2xl shadow-black/60 anim-pop z-50">
+              <div className="flex items-center gap-2 px-3 py-2.5 border-b border-white/[0.07]">
+                <Icon name="Inbox" size={14} className="text-amber-300" />
+                <span className="flex-1 text-[12px] font-bold text-slate-100">الإشعارات</span>
+                {notifications.length ? (
+                  <button type="button" onClick={() => clearNotifications()} className="text-[10px] font-bold text-rose-300 hover:text-rose-200">مسح الكل</button>
+                ) : null}
+              </div>
+              <div className="max-h-[320px] overflow-y-auto scroll-thin p-1.5">
+                {notifications.length ? notifications.map((n) => (
+                  <div key={n.id} className="flex items-start gap-2 rounded-lg px-2.5 py-2 hover:bg-white/[0.04]">
+                    <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${n.tone === 'error' ? 'bg-rose-400' : n.tone === 'ok' ? 'bg-emerald-400' : n.tone === 'warn' ? 'bg-amber-400' : 'bg-sky-400'}`} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[11.5px] leading-relaxed text-slate-200">{n.text}</span>
+                      <span className="block text-[9px] text-slate-500" dir="ltr">{new Date(n.at).toLocaleString('ar-EG', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}</span>
+                    </span>
+                  </div>
+                )) : <p className="py-6 text-center text-[11px] text-slate-500">لا إشعارات بعد — ستظهر هنا تنبيهات الإنجاز والأخطاء والخدمات.</p>}
+              </div>
+            </div>
+          )}
+        </div>
+
         <button
           onClick={onOpenCapabilities}
           className="flex items-center gap-1.5 px-2.5 md:px-3 py-1.5 rounded-xl border border-indigo-400/30 bg-indigo-500/[0.12] hover:bg-indigo-500/20 text-indigo-200 transition-all shrink-0"
@@ -233,8 +281,8 @@ export default function TopBar({ onOpenMenu, onOpenCapabilities, onOpenSettings,
         <div className="hidden md:flex items-center gap-1">
           <button
             onClick={() => setSettings({ showThinking: settings.showThinking === false })}
-            className={`p-2 rounded-xl border transition-all ${settings.showThinking !== false ? 'border-violet-400/30 bg-violet-400/10 text-violet-300' : 'border-white/10 text-slate-400 hover:text-slate-200 hover:bg-white/[0.05]'}`}
-            title={settings.showThinking !== false ? 'عرض التفكير الحيّ مفعّل' : 'عرض التفكير الحيّ متوقف'}
+            className={`p-2 rounded-xl border transition-all ${settings.showThinking === true ? 'border-violet-400/30 bg-violet-400/10 text-violet-300' : 'border-white/10 text-slate-400 hover:text-slate-200 hover:bg-white/[0.05]'}`}
+            title={settings.showThinking === true ? 'عرض التفكير الحيّ مفعّل' : 'عرض التفكير الحيّ متوقف'}
           >
             <Icon name="Brain" size={15} />
           </button>

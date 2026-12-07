@@ -15,7 +15,7 @@ import { installStorageNotice } from './lib/_storage-notice'
  *  - theme-color sync for mobile browser chrome
  *  - the iOS keyboard/visualViewport fix
  *  - the "browser blocks storage" notice (local-first mode depends on it)
- *  - a pass-through service worker registration (public/sw.js, no caching)
+ *  - an offline service worker registration (public/sw.js, production only)
  *  - a root error boundary whose escape hatch is the dashboard, not a reload
  *    loop on the crashing URL
  *
@@ -97,11 +97,11 @@ try { sessionStorage.removeItem('_pr') } catch { /* iframe sandbox */ }
 // visitor would otherwise be signed out on every reopen with no explanation.
 installStorageNotice()
 
-// Register the pass-through service worker (public/sw.js). It never answers
-// fetches itself, so it cannot serve stale bundles; it exists so the app is
-// installable as a PWA. Skipped inside frames (previews/embeds).
+// Register the offline service worker (public/sw.js, production only): caches
+// the app shell and same-origin assets so the installed PWA works offline.
+// Skipped in dev (avoids stale Vite modules) and inside frames (previews/embeds).
 try {
-  if ('serviceWorker' in navigator && window.self === window.top) {
+  if (import.meta.env.PROD && 'serviceWorker' in navigator && window.self === window.top) {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('/sw.js').catch(() => {})
     })

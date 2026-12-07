@@ -5,6 +5,9 @@ import { ChatBoosters } from '../components/boosters/DashboardChatBoost'
 import ThinkingPanel from '../components/ThinkingPanel'
 import { useApp } from '../hooks/useAppState'
 import { findCapability, routeCapabilities, needsFreshInfo, capabilitySystem } from '../capabilities'
+import { loadMemories, rememberFromText, formatMemoryBlock } from '../lib/memory'
+import { loadOfflineQueue, enqueueOffline, dequeueOffline } from '../lib/offlineQueue'
+import { decodeSharePayload } from '../lib/shareLink'
 import {
   ollamaChat, ollamaUnload, comfyGenerate, comfyPing, translateImagePrompt, cloudChat, cloudVision, fileToBase64, webLookup, keyedCloudChat,
 } from '../engine'
@@ -57,9 +60,9 @@ const SLASH_COMMANDS = [
   { cmd: '/اشرح', label: 'شرح مبسط مع مثال', insert: 'اشرح ببساطة مع مثال عملي: ' },
 ]
 
-export default function Chat({ capabilityId, setCapabilityId }) {
+export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDroppedHandled }) {
   const {
-    settings, ollama, conversations, activeId, createConversation, updateConversation,
+    settings, ollama, conversations, activeId, setActiveId, createConversation, updateConversation,
     pushToast, localReady, lessons, addLesson, recordActivity,
   } = useApp()
 
@@ -167,6 +170,8 @@ export default function Chat({ capabilityId, setCapabilityId }) {
 
   useEffect(() => { draftRef.current = draft }, [draft])
   useEffect(() => { busyRef.current = busy }, [busy])
+  const sendRef = useRef(null)
+  useEffect(() => { sendRef.current = send })
 
   /* مسودة منفصلة محفوظة لكل محادثة */
   useEffect(() => {
@@ -414,6 +419,8 @@ export default function Chat({ capabilityId, setCapabilityId }) {
     let base = `أنت "AI OS" — مساعد ذكي داخل مساحة عمل عربية متكاملة. أجب بالعربية الفصحى المبسطة دائماً إلا إذا طلب المستخدم غير ذلك. نسّق ردودك بـ Markdown (عناوين، قوائم، جداول). ضع أي كود داخل كتلة مسيّجة مع اسم اللغة. كن دقيقاً وصريحاً، ولا تخترع مصادر أو أرقاماً، ونبّه عند وجود شك.`
     const who = String(settings.userName || '').trim()
     if (who) base += `\n\nاسم المستخدم الذي تخاطبه الآن: ${who}. خاطبه باسمه عند المناسبة ولا تسأله عن اسمه مرة أخرى.`
+    const memoryBlock = formatMemoryBlock(loadMemories())
+    if (memoryBlock) base += `\n\n${memoryBlock}`
     if (cap) base += `\n\n${capabilitySystem(cap)}`
     if (settings.webSearch) base += `\n\nعندما تُرفق معلومات حديثة من الويب في الرسالة، اعتمدها أولاً واذكر مصدرها وتاريخها.`
     const learned = (lessons || []).slice(0, 6).filter((l) => l.lesson)
@@ -490,6 +497,14 @@ export default function Chat({ capabilityId, setCapabilityId }) {
     const compareMode = /^\/قارن\s+/.test(typed)
     if (compareMode) typed = typed.replace(/^\/قارن\s+/, '').trim()
     if (!typed || busy) return
+    try { rememberFromText(typed) } catch { /* ignore */ }
+    if (!navigator.onLine) {
+      enqueueOffline(typed)
+      setQueueCount(loadOfflineQueue().length)
+      setDraft('')
+      pushToast('لا يوجد اتصال — حُفظت رسالتك وستُرسل تلقائيًا عند عودة الاتصال', 'warn')
+      return
+    }
     const missingModel = (settings.provider === 'local' && !settings.localModel)
       || (settings.provider === 'cloudkey' && !settings.cloudModel)
       || (settings.provider === 'cloud' && !settings.cloudModel)
@@ -1027,7 +1042,19 @@ export default function Chat({ capabilityId, setCapabilityId }) {
     const last = [...messagesRef.current].reverse().find((m) => m.role === 'assistant' && m.content && !m.streaming)
     if (last?.content) say(last.content)
     const t = setTimeout(() => {
-      if (!recognition.listening) recognition.start(({ final }) => { if (final) { const txt = String(final).trim(); if (txt) send(txt) } })
+      if (!recognition.listening) recognition.start(({ final }) => {
+        if (!final) return
+        const txt = String(final).trim()
+        if (!txt) return
+        const navMatch = txt.match(/^(?:اذهب إلى|انتقل إلى|افتح)\s+(.+)$/)
+        if (navMatch) {
+          const routes = { 'لوحة القيادة': '/dashboard', 'الرئيسية': '/dashboard', 'المحادثة': '/chat', 'التطبيقات': '/builder', 'الاستوديو': '/builder', 'التعليم': '/education', 'الكمبيوتر': '/pc', 'الحاسوب': '/pc', 'النماذج': '/models', 'الأدوات': '/toolkit', 'الإعدادات': '/settings' }
+          const hit = Object.entries(routes).find(([k]) => navMatch[1].includes(k))
+          if (hit) { navigate(hit[1]); pushToast(`انتقال صوتي: ${hit[0]}`, 'ok'); return }
+        }
+        if (/^(توقف|اسكت|صمت)$/.test(txt)) { stopSpeak(); recognition.stop(); return }
+        send(txt)
+      })
     }, 900)
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1038,6 +1065,68 @@ export default function Chat({ capabilityId, setCapabilityId }) {
     setDraft('')
     pushToast(`وضع ${s.label} مفعّل — اكتب طلبك`, 'info')
   }
+
+  /* الاتصال والطابور دون اتصال + استيراد رابط مشاركة + ملفات مسقطة من أي مكان */
+  const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true))
+  const [queueCount, setQueueCount] = useState(() => loadOfflineQueue().length)
+  useEffect(() => {
+    const on = () => setIsOnline(true)
+    const off = () => setIsOnline(false)
+    window.addEventListener('online', on)
+    window.addEventListener('offline', off)
+    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off) }
+  }, [])
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (!navigator.onLine || busyRef.current || !sendRef.current) return
+      const next = loadOfflineQueue()[0]
+      if (!next) { setQueueCount(0); return }
+      dequeueOffline()
+      setQueueCount(loadOfflineQueue().length)
+      pushToast('عاد الاتصال — تُرسل الرسائل المحفوظة الآن', 'info')
+      sendRef.current(next.text)
+      window.setTimeout(() => {
+        const landed = (messagesRef.current || []).some((m) => m.role === 'user' && String(m.content || '').trim() === String(next.text || '').trim())
+        if (!landed) {
+          enqueueOffline(next.text)
+          setQueueCount(loadOfflineQueue().length)
+        }
+      }, 2500)
+    }, 4000)
+    return () => window.clearInterval(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      const m = window.location.hash.match(/[?&]shared=([^&]+)/)
+      if (!m) return
+      try {
+        const payload = await decodeSharePayload(decodeURIComponent(m[1]))
+        const clean = (Array.isArray(payload?.messages) ? payload.messages : []).map((mm, idx) => ({
+          id: `sh_${Date.now()}_${idx}`,
+          role: mm.role === 'user' ? 'user' : 'assistant',
+          content: String(mm.content || ''),
+          ...(Array.isArray(mm.attachments) ? { attachments: mm.attachments.filter((a) => a && typeof a.url === 'string').map((a) => ({ kind: a.kind || 'image', name: a.name || 'مرفق', url: a.url, size: a.size })) } : {}),
+        })).filter((mm) => mm.content || mm.attachments?.length)
+        if (!clean.length) throw new Error('empty')
+        const nid = createConversation({ title: String(payload.title || 'محادثة مشاركة').slice(0, 80), messages: clean })
+        if (nid && !cancelled) setActiveId(nid)
+        try { window.history.replaceState(null, '', '#/chat') } catch { /* ignore */ }
+        if (!cancelled) pushToast('فُتحت المحادثة المشاركة', 'ok')
+      } catch {
+        if (!cancelled) pushToast('رابط المشاركة غير صالح أو تالف', 'warn')
+      }
+    })()
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  useEffect(() => {
+    if (!droppedFiles?.length) return
+    handleFiles(droppedFiles)
+    onDroppedHandled?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [droppedFiles])
 
   const slashQuery = draft.startsWith('/') && !draft.includes('\n') ? draft.slice(1).trim() : null
   const slashItems = slashQuery === null ? [] : SLASH_COMMANDS.filter((c) => !slashQuery || c.cmd.includes(`/${slashQuery}`) || c.label.includes(slashQuery))
@@ -1571,6 +1660,13 @@ export default function Chat({ capabilityId, setCapabilityId }) {
           )}
 
           {recognition.error && <p className="text-[10px] text-amber-300 mb-1.5" role="alert" aria-live="assertive">تعذّر الإدخال الصوتي: {recognition.error}</p>}
+
+          {(!isOnline || queueCount > 0) && (
+            <div className="mb-1.5 flex items-center gap-2 rounded-xl border border-amber-300/25 bg-amber-400/[0.08] px-3 py-1.5 text-[11px] font-semibold text-amber-100" role="status">
+              <Icon name="WifiOff" size={13} className="shrink-0" />
+              <span>{!isOnline ? (queueCount ? `غير متصل — لديك ${queueCount} رسالة محفوظة ستُرسل تلقائيًا عند عودة الاتصال` : 'غير متصل — ستُحفظ رسائلك وتُرسل تلقائيًا عند عودة الاتصال') : `عاد الاتصال — جارٍ إرسال ${queueCount} رسالة محفوظة…`}</span>
+            </div>
+          )}
 
           {slashItems.length > 0 && (
             <div className="mb-1.5 flex flex-wrap gap-1.5" role="menu" aria-label="أوامر سريعة مائلة">

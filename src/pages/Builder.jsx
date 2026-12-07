@@ -173,6 +173,22 @@ export default function Builder() {
   const [compareSnapId, setCompareSnapId] = useState(null)
   const [loaded, setLoaded] = useState(false)
   const [loadError, setLoadError] = useState('')
+
+  /* استيراد ملف نصي أُسقط في أي مكان بالتطبيق */
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem('aios_dropped_text')
+      if (!raw) return
+      sessionStorage.removeItem('aios_dropped_text')
+      const { name, text } = JSON.parse(raw)
+      const safeName = String(name || 'dropped.txt').replace(/[^\w.\-]+/g, '_').slice(0, 80) || 'dropped.txt'
+      setFiles([{ name: safeName, content: String(text || '') }])
+      setActiveFile(safeName)
+      setTab('preview')
+      pushToast(`استُورد الملف المسقط: ${safeName} — عدّله أو اطلب تطويره من المحادثة`, 'ok')
+    } catch { /* ignore */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const [loadAttempt, setLoadAttempt] = useState(0)
 
   const [device, setDevice] = useState('full')

@@ -56,6 +56,13 @@ export function AppProvider({ children }) {
   const [loadingConversations, setLoadingConversations] = useState(true)
   const [activeId, setActiveId] = useState(null)
   const [toasts, setToasts] = useState([])
+  const [notifications, setNotifications] = useState(() => {
+    try {
+      const arr = JSON.parse(localStorage.getItem('aios_notifications_v1') || '[]')
+      return Array.isArray(arr) ? arr.filter((n) => n && n.text).slice(0, 50) : []
+    } catch { return [] }
+  })
+  const notificationsRef = useRef([])
   const [lessons, setLessons] = useState([])
   const [activityLog, setActivityLog] = useState(() => {
     try {
@@ -353,6 +360,19 @@ export function AppProvider({ children }) {
     const id = uid()
     setToasts((t) => [...t, { id, text, tone }])
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4200)
+    const entry = { id, text: String(text), tone, at: Date.now() }
+    const next = [entry, ...notificationsRef.current].slice(0, 50)
+    notificationsRef.current = next
+    setNotifications(next)
+    try { localStorage.setItem('aios_notifications_v1', JSON.stringify(next)) } catch { /* quota */ }
+  }, [])
+
+  useEffect(() => { notificationsRef.current = notifications }, [notifications])
+
+  const clearNotifications = useCallback(() => {
+    notificationsRef.current = []
+    setNotifications([])
+    try { localStorage.removeItem('aios_notifications_v1') } catch { /* ignore */ }
   }, [])
   persistenceToastRef.current = pushToast
 
@@ -375,6 +395,8 @@ export function AppProvider({ children }) {
     toasts,
     pushToast,
     dismissToast,
+    notifications,
+    clearNotifications,
     lessons,
     refreshLessons,
     addLesson,

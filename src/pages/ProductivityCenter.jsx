@@ -48,6 +48,15 @@ function PageLink({ to, children, icon = 'ArrowUpRight' }) {
   return <button onClick={() => navigate(to)} className="inline-flex items-center gap-1 text-[10px] text-indigo-300 hover:text-indigo-200">{children}<Icon name={icon} size={10} /></button>
 }
 
+const WORKFLOW_RECIPES = [
+  { title: 'صباح الإنتاجية', prompt: 'لخّص مهامي وأولويات اليوم في ٥ نقاط مرتبة بالأولوية مع أول خطوة لكل مهمة، واسألني عن أي نقص إن وجد.', cadence: 'يومي — تشغيل يدوي' },
+  { title: 'مراجعة مسائية', prompt: 'راجع يومي: ما أنجزته، ما تعلمته، وما أؤجله للغد — في جدول قصير مع ٣ تحسينات لليوم التالي.', cadence: 'يومي — تشغيل يدوي' },
+  { title: 'تحضير اجتماع', prompt: 'جهّز لي أجندة اجتماع من ٣٠ دقيقة: هدف واضح، نقاط نقاش مرتبة، قرارات متوقعة، ومهام بعد الاجتماع.', cadence: 'عند الحاجة' },
+  { title: 'جلسة دراسة مركزة', prompt: 'علّمني الموضوع التالي بطريقة تفاعلية: شرح قصير ثم سؤال ثم تصحيح — ابدأ بالمفهوم الأول فقط وانتظر إجابتي.', cadence: 'يومي — تشغيل يدوي' },
+  { title: 'تقرير أسبوعي', prompt: 'اكتب تقريرًا أسبوعيًا منظمًا: ملخص تنفيذي، أهم الإنجازات بالأرقام، العقبات، وخطة الأسبوع القادم.', cadence: 'أسبوعي — تشغيل يدوي' },
+  { title: 'تنظيف البريد والمهام', prompt: 'رتّب قائمة مهامي وبريدي التالي إلى عاجلة/مهمة/لاحقة، واقترح أول ٣ إجراءات الآن مع صياغات ردود جاهزة للقصيرة منها.', cadence: 'شهري — تشغيل يدوي' },
+]
+
 export default function ProductivityCenter() {
   const location = useLocation()
   const navigate = useNavigate()
@@ -133,7 +142,17 @@ export default function ProductivityCenter() {
     </>}
 
     {path === '/workflows' && <>
-      <section className="rounded-xl border border-amber-400/25 bg-amber-400/[0.06] p-3 mb-3"><p className="text-[10.5px] text-amber-100 font-semibold">تشغيل يدوي فقط</p><p className="text-[9.5px] text-amber-100/70 mt-1">هذه الوصفات تحفظ مؤقتاً في ذاكرة الجلسة، ولا تُجدول ولا تنفذ في الخلفية. الضغط على «استخدام» ينقل النص إلى مسودة المحادثة لتراجعه وترسله بنفسك. خطط الكمبيوتر لا تُنفذ دون موافقة منفصلة.</p></section>
+      <section className="rounded-xl border border-amber-400/25 bg-amber-400/[0.06] p-3 mb-3"><p className="text-[10.5px] text-amber-100 font-semibold">تشغيل يدوي فقط</p><p className="text-[9.5px] text-amber-100/70 mt-1">هذه الوصفات تحفظ في ذاكرة الجلسة، ولا تُجدول ولا تنفذ في الخلفية. الضغط على «استخدام» ينقل النص إلى مسودة المحادثة لتراجعه وترسله بنفسك. خطط الكمبيوتر لا تُنفذ دون موافقة منفصلة.</p></section>
+      <div className="mb-3">
+        <h2 className="text-[11px] font-bold text-slate-200">وصفات جاهزة — نقرة واحدة تضيفها</h2>
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {WORKFLOW_RECIPES.map((r) => (
+            <button key={r.title} type="button" onClick={() => { if (addWorkflow(r)) pushToast(`أُضيفت وصفة: ${r.title}`, 'ok') }} className="inline-flex items-center gap-1.5 rounded-full border border-violet-300/25 bg-violet-400/[0.08] px-2.5 py-1 text-[10.5px] font-bold text-violet-100 hover:bg-violet-400/[0.16]">
+              <Icon name="Plus" size={11} /> {r.title} · {r.cadence}
+            </button>
+          ))}
+        </div>
+      </div>
       <div className="grid lg:grid-cols-3 gap-3"><div className="lg:col-span-2 space-y-2">{workflows.length ? workflows.map((item) => <article key={item.id} className="rounded-2xl glass p-3"><div className="flex items-center gap-2"><Icon name="Repeat" size={13} className="text-violet-300" /><h2 className="text-[11.5px] text-slate-100 font-bold flex-1">{item.title}</h2><span className="chip">{item.cadence}</span></div><p className="text-[10px] text-slate-400 mt-1.5 whitespace-pre-wrap" dir="auto">{item.prompt}</p><div className="flex gap-2 mt-2"><button onClick={() => putInChat(item.prompt)} className="btn-primary text-white rounded-lg px-2.5 py-1.5 text-[10px] flex items-center gap-1"><Icon name="MessageSquare" size={10} />استخدم يدوياً</button><button onClick={() => removeWorkflow(item.id)} className="text-[10px] text-rose-300 rounded-lg px-2 py-1.5 border border-rose-400/15">حذف</button></div></article>) : <div className="rounded-2xl glass p-6 text-center"><Icon name="Workflow" size={22} className="mx-auto text-slate-600 mb-2" /><p className="text-[11px] text-slate-300">لا توجد وصفات محفوظة في هذه الجلسة</p><p className="text-[9.5px] text-slate-500 mt-1">اكتب وصفة على اليمين لتعيد استخدامها يدوياً.</p></div>}</div>
       <div className="rounded-2xl glass p-3.5 h-fit"><h2 className="text-[11.5px] font-bold text-slate-100 mb-2">وصفة قابلة لإعادة الاستخدام</h2><label className="block text-[9.5px] text-slate-400 mb-1">العنوان<input value={draft.title} onChange={(e) => setDraft((s) => ({ ...s, title: e.target.value }))} maxLength={80} className="field mt-1 rounded-lg w-full px-2 py-1.5 text-[10.5px]" placeholder="مثال: مراجعة أسبوعية" /></label><label className="block text-[9.5px] text-slate-400 mb-1.5">نص الطلب<textarea value={draft.prompt} onChange={(e) => setDraft((s) => ({ ...s, prompt: e.target.value }))} maxLength={3000} rows={5} className="field mt-1 rounded-lg w-full px-2 py-1.5 text-[10.5px] resize-y" placeholder="اكتب الخطوات أو الطلب…" /></label><label className="block text-[9.5px] text-slate-400">الإيقاع المقترح (تذكير وصفي فقط)<select value={draft.cadence} onChange={(e) => setDraft((s) => ({ ...s, cadence: e.target.value }))} className="field mt-1 rounded-lg w-full px-2 py-1.5 text-[10px] bg-[#080c16]"><option>عند الحاجة</option><option>يومي — تشغيل يدوي</option><option>أسبوعي — تشغيل يدوي</option><option>شهري — تشغيل يدوي</option></select></label><button onClick={saveWorkflow} className="w-full mt-2 btn-primary text-white rounded-lg py-2 text-[10.5px] font-semibold">حفظ في الجلسة</button><div className="mt-3 text-[9px] text-slate-500">إذا أردت جدولة خارجية لاحقاً، استخدم إعدادات الجدولة المتاحة مع مراجعة صلاحياتها؛ لا تربط هذه الوصفات بها تلقائياً.</div></div></div>
     </>}

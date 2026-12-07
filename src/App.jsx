@@ -105,6 +105,52 @@ function Shell() {
   const [pinError, setPinError] = useState('')
   const [showOnboard, setShowOnboard] = useState(() => { try { return !localStorage.getItem('aios_onboarded_v1') } catch { return false } })
   const [installEvt, setInstallEvt] = useState(null)
+  const [droppedChatFiles, setDroppedChatFiles] = useState(null)
+  const [dragActive, setDragActive] = useState(false)
+
+  /* إفلات ملفات في أي مكان: صور/فيديو للمحادثة، ملفات نصية للاستوديو */
+  useEffect(() => {
+    let counter = 0
+    const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files')
+    const onDragEnter = (e) => { if (!hasFiles(e)) return; e.preventDefault(); counter += 1; setDragActive(true) }
+    const onDragOver = (e) => { if (hasFiles(e)) e.preventDefault() }
+    const onDragLeave = (e) => { if (!hasFiles(e)) return; counter -= 1; if (counter <= 0) { counter = 0; setDragActive(false) } }
+    const onDrop = async (e) => {
+      if (!hasFiles(e) || e.defaultPrevented) return
+      e.preventDefault()
+      counter = 0
+      setDragActive(false)
+      const files = [...(e.dataTransfer?.files || [])]
+      if (!files.length) return
+      const media = files.filter((f) => f.type.startsWith('image/') || f.type.startsWith('video/'))
+      const texts = files.filter((f) => !media.includes(f) && (f.type.startsWith('text/') || /\.(txt|md|json|csv|html|css|js|jsx|ts|tsx|py|sql|yaml|yml|xml|log)$/i.test(f.name)))
+      try {
+        if (media.length) {
+          setDroppedChatFiles(media)
+          navigate('/chat')
+        } else if (texts.length) {
+          const f = texts[0]
+          if (f.size > 512 * 1024) { pushToast('الملف النصي أكبر من 512KB — قلّصه أولًا', 'warn'); return }
+          const text = await f.text()
+          try { sessionStorage.setItem('aios_dropped_text', JSON.stringify({ name: f.name, text })) } catch { pushToast('تعذّر حفظ الملف مؤقتًا', 'warn'); return }
+          navigate('/builder')
+          pushToast('الملف بانتظارك في الاستوديو', 'ok')
+        } else {
+          pushToast('هذا النوع غير مدعوم بالإفلات — جرّب صورة/فيديو للمحادثة أو ملفًا نصيًا للاستوديو', 'warn')
+        }
+      } catch { pushToast('تعذّر معالجة الملفات المسقطة', 'warn') }
+    }
+    window.addEventListener('dragenter', onDragEnter)
+    window.addEventListener('dragover', onDragOver)
+    window.addEventListener('dragleave', onDragLeave)
+    window.addEventListener('drop', onDrop)
+    return () => {
+      window.removeEventListener('dragenter', onDragEnter)
+      window.removeEventListener('dragover', onDragOver)
+      window.removeEventListener('dragleave', onDragLeave)
+      window.removeEventListener('drop', onDrop)
+    }
+  }, [navigate, pushToast])
 
   useEffect(() => {
     const onPinChanged = () => {
@@ -147,7 +193,7 @@ function Shell() {
   const renderKeptPage = (path) => {
     switch (path) {
       case '/chat':
-        return <Chat capabilityId={capabilityId} setCapabilityId={setCapabilityId} />
+        return <Chat capabilityId={capabilityId} setCapabilityId={setCapabilityId} droppedFiles={droppedChatFiles} onDroppedHandled={() => setDroppedChatFiles(null)} />
       case '/builder': return <Builder />
       case '/education': return <Education />
       case '/owner': return <OwnerConsole />
@@ -378,6 +424,15 @@ function Shell() {
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
       <ShortcutsSheet open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      {dragActive && (
+        <div className="pointer-events-none fixed inset-0 z-[120] flex items-center justify-center bg-[#070A12]/85 backdrop-blur-sm">
+          <div className="rounded-3xl border-2 border-dashed border-emerald-300/50 bg-emerald-400/[0.08] px-8 py-6 text-center">
+            <Icon name="UploadCloud" size={34} className="mx-auto text-emerald-300" />
+            <p className="mt-2 text-[15px] font-extrabold text-emerald-100">أفلت الملفات هنا</p>
+            <p className="mt-1 text-[11.5px] text-slate-300">صور وفيديو ← المحادثة · ملفات نصية وكود ← الاستوديو</p>
+          </div>
+        </div>
+      )}
       <Toasts />
 
       {installEvt && (

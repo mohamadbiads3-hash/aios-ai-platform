@@ -98,7 +98,7 @@ export default function CommandPalette({ open, onOpenChange }) {
         if (!(c.title || '').toLowerCase().includes(q) && !matchingMessage) continue
         out.push({ kind: 'conv', label: c.title || 'محادثة', icon: 'MessageSquare', hint: matchingMessage ? 'مطابقة في الرسائل المحمّلة' : 'محادثة محفوظة', run: () => { setActiveId(c.id); navigate('/chat') } })
       }
-      for (const cap of searchCapabilities(q, 14)) {
+      for (const cap of searchCapabilities(q, 30)) {
         out.push({
           kind: 'cap',
           label: cap.title,
@@ -120,7 +120,7 @@ export default function CommandPalette({ open, onOpenChange }) {
       }
     }
 
-    return out.slice(0, 26)
+    return out.slice(0, 40)
   }, [query, settings, conversations, workflows, lessons, createConversation, navigate, setActiveId, setSettings])
 
   useEffect(() => { setIndex(0) }, [query])
