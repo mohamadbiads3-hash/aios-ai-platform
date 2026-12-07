@@ -45,6 +45,9 @@ export async function detectPhoneRuntime() {
     cores: typeof navigator !== 'undefined' ? (navigator.hardwareConcurrency || 0) : 0,
     deviceMemoryGB: typeof navigator !== 'undefined' ? (navigator.deviceMemory || 0) : 0,
     storageEstimateMB: 0,
+    isSecureContext: typeof window !== 'undefined' ? Boolean(window.isSecureContext) : false,
+    crossOriginIsolated: typeof window !== 'undefined' ? Boolean(window.crossOriginIsolated) : false,
+    userAgentShort: typeof navigator !== 'undefined' ? String(navigator.userAgent || '').slice(0, 90) : '',
   }
   try {
     if (typeof navigator !== 'undefined' && 'gpu' in navigator) {
@@ -72,16 +75,27 @@ export function recommendedPhoneModel(runtime) {
   return affordable[affordable.length - 1]
 }
 
-const TRANSFORMERS_URL = 'https://esm.sh/@huggingface/transformers@3.7.1'
+const TRANSFORMERS_URLS = [
+  'https://esm.sh/@huggingface/transformers@3.7.1',
+  'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.1/+esm',
+]
 let tfPromise = null
-function loadTransformers() {
-  if (!tfPromise) tfPromise = import(/* @vite-ignore */ TRANSFORMERS_URL)
+async function loadTransformers() {
+  if (!tfPromise) {
+    tfPromise = (async () => {
+      let lastErr = null
+      for (const url of TRANSFORMERS_URLS) {
+        try { return await import(/* @vite-ignore */ url) } catch (e) { lastErr = e }
+      }
+      throw lastErr || new Error('تعذّر تحميل مكتبة Transformers.js من الشبكة')
+    })()
+  }
   return tfPromise
 }
 
 function friendlyError(err) {
   const raw = String(err?.message || err || '')
-  if (/^\d+$/.test(raw.trim())) return `فشل إنشاء جلسة النموذج على هذا المتصفح (رمز ${raw.trim()}) — جرّب نموذجًا أصغر أو أعد التحميل`
+  if (/^\d+$/.test(raw.trim())) return `رفض المتصفح جلسة النموذج (رمز ${raw.trim()}) — جرّب: متصفح Chrome محدّثًا، إغلاق التبويبات الثقيلة لتوفير الذاكرة، النموذج الأصغر 135M، أو إعادة المحاولة`
   return raw.slice(0, 300) || 'خطأ غير معروف'
 }
 
@@ -113,13 +127,22 @@ async function createPhoneEngine() {
       const gpuProbe = await probeWebGPU()
       let available = null
       try { available = await tf.ModelRegistry?.get_available_dtypes(repo) } catch { /* ignore */ }
+      // خيط WASM واحد: يتجنب اشتراط SharedArrayBuffer/عزل المصدر على أندرويد.
+      try { tf.env.backends.onnx.wasm.numThreads = 1 } catch { /* ignore */ }
       // WASM أولًا: فشل جلسة WebGPU قد يسمم محاولات لاحقة في نفس نسخة المكتبة (مثبت عمليًا في المتصفحات المدمجة).
-      const attempts = [['wasm', 'uint8'], ['wasm', 'q8']]
-      if (gpuProbe.ok) attempts.push(['webgpu', 'q4f16'], ['webgpu', 'q4'])
+      const attempts = [
+        { device: 'wasm', dtype: 'uint8' },
+        { device: 'wasm', dtype: 'q4' },
+        { device: 'wasm', dtype: 'uint8', cache: false },
+        { device: 'wasm', dtype: 'q8' },
+      ]
+      if (gpuProbe.ok) attempts.push({ device: 'webgpu', dtype: 'q4f16' }, { device: 'webgpu', dtype: 'q4' })
       const errors = []
-      for (const [device, dtype] of attempts) {
+      for (const attempt of attempts) {
+        const { device, dtype } = attempt
         if (available && !available.includes(dtype)) continue
         try {
+          try { tf.env.useBrowserCache = attempt.cache !== false } catch { /* ignore */ }
           const gen = await tf.pipeline('text-generation', repo, {
             device,
             dtype,

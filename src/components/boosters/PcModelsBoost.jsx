@@ -535,6 +535,11 @@ function PhoneModelsPanel({ pushToast }) {
         <StatMini label="رام الجهاز التقريبي" value={runtime?.deviceMemoryGB ? `${runtime.deviceMemoryGB} GB` : 'غير مُعلن'} />
         <StatMini label="مساحة متصفح حرة تقديريًا" value={runtime?.storageEstimateMB ? `${runtime.storageEstimateMB} MB` : '—'} />
       </div>
+      {runtime ? (
+        <p className="mt-2 rounded-lg bg-white/[0.03] px-2.5 py-1.5 text-[10px] leading-relaxed text-slate-500" dir="ltr">
+          {runtime.isSecureContext ? 'HTTPS ✓' : 'HTTPS ✗'} · {runtime.crossOriginIsolated ? 'COOP/COEP ✓' : 'COOP/COEP ✗ (WASM بخيط واحد)'} · {runtime.userAgentShort}
+        </p>
+      ) : null}
       <p className="mt-2 text-[11px] leading-relaxed text-slate-400">هذه النماذج تعمل **داخل متصفح جهازك** (هاتف أو حاسوب) عبر WebGPU/WASM دون أي مفتاح أو خادم: تُنزّل مرة واحدة إلى مخزن المتصفح ثم تعمل محليًا حتى دون إنترنت.</p>
       <div className="mt-2 grid gap-2 md:grid-cols-3">
         {PHONE_MODELS.map((m) => (
