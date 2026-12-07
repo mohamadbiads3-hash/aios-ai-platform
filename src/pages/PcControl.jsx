@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import ControlDeck from '../components/ControlDeck'
+import { PcBoosters } from '../components/boosters/PcModelsBoost'
 import QuickConnect from '../components/QuickConnect'
 import Icon from '../components/Icon'
 import { pcInfo, pcPing, pcDo, pcExec, pcFile, comfyPing, comfyGenerate, ollamaTags, ollamaChat, ollamaPs, ollamaUnload } from '../engine'
@@ -511,6 +512,8 @@ export default function PcControl() {
           info={info}
           onConnect={() => setShowSetup(true)}
         />
+
+        <PcBoosters />
 
         <section className="mt-4 rounded-2xl border border-white/[0.08] bg-white/[0.02] p-4" aria-label="إجراءات سريعة على الكمبيوتر">
           <div className="flex flex-wrap items-center gap-2">

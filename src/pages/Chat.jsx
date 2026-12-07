@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '../components/Icon'
 import Markdown from '../components/Markdown'
+import { ChatBoosters } from '../components/boosters/DashboardChatBoost'
 import ThinkingPanel from '../components/ThinkingPanel'
 import { useApp } from '../hooks/useAppState'
 import { findCapability, routeCapabilities, needsFreshInfo, capabilitySystem } from '../capabilities'
@@ -999,6 +1000,10 @@ export default function Chat({ capabilityId, setCapabilityId }) {
           </div>
         </div>
       )}
+
+      <div className="shrink-0 px-3 pt-2 md:px-6">
+        <ChatBoosters />
+      </div>
 
       {/* الرسائل */}
       <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto scroll-thin">

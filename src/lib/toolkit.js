@@ -593,3 +593,262 @@ export function pickRandomItems(items, count = 1, unique = true) {
 export function shuffleList(items) {
   return pickRandomItems(items, Array.isArray(items) ? items.filter((x) => String(x).trim()).length : 0, true)
 }
+
+/* ————— دفعة أدوات إضافية (15 أداة جديدة) ————— */
+
+const ROMAN_TABLE = [
+  [1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'],
+  [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I'],
+]
+
+export function toRoman(value) {
+  const n = Math.trunc(Number(value))
+  if (!Number.isFinite(n) || n < 1 || n > 3999) throw new Error('الرقم يجب أن يكون بين 1 و3999')
+  let rest = n
+  let out = ''
+  for (const [num, sym] of ROMAN_TABLE) {
+    while (rest >= num) { out += sym; rest -= num }
+  }
+  return out
+}
+
+export function fromRoman(text) {
+  const s = String(text || '').trim().toUpperCase()
+  if (!/^[MDCLXVI]+$/.test(s)) throw new Error('أدخل أرقامًا رومانية صحيحة فقط (M D C L X V I)')
+  const values = { I: 1, V: 5, X: 10, L: 50, C: 100, D: 500, M: 1000 }
+  let total = 0
+  for (let i = 0; i < s.length; i += 1) {
+    const cur = values[s[i]]
+    const next = i + 1 < s.length ? values[s[i + 1]] : 0
+    total += cur < next ? -cur : cur
+  }
+  if (total < 1 || total > 3999 || toRoman(total) !== s) throw new Error('تركيبة رومانية غير قياسية')
+  return total
+}
+
+const MORSE_MAP = {
+  A: '.-', B: '-...', C: '-.-.', D: '-..', E: '.', F: '..-.', G: '--.', H: '....', I: '..', J: '.---',
+  K: '-.-', L: '.-..', M: '--', N: '-.', O: '---', P: '.--.', Q: '--.-', R: '.-.', S: '...', T: '-',
+  U: '..-', V: '...-', W: '.--', X: '-..-', Y: '-.--', Z: '--..',
+  0: '-----', 1: '.----', 2: '..---', 3: '...--', 4: '....-', 5: '.....', 6: '-....', 7: '--...', 8: '---..', 9: '----.',
+  '.': '.-.-.-', ',': '--..--', '?': '..--..', "'": '.----.', '!': '-.-.--', '/': '-..-.', '(': '-.--.', ')': '-.--.-', '&': '.-...', ':': '---...', ';': '-.-.-.', '=': '-...-', '+': '.-.-.', '-': '-....-', '_': '..--.-', '"': '.-..-.', '$': '...-..-', '@': '.--.-.',
+}
+const MORSE_REVERSE = Object.fromEntries(Object.entries(MORSE_MAP).map(([k, v]) => [v, k]))
+
+export function morseEncode(text) {
+  return String(text || '')
+    .toUpperCase()
+    .split('')
+    .map((ch) => {
+      if (ch === ' ') return '/'
+      return MORSE_MAP[ch] || null
+    })
+    .filter((part) => part !== null)
+    .join(' ')
+    .replace(/\s*\/\s*/g, ' / ')
+    .trim()
+}
+
+export function morseDecode(code) {
+  return String(code || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((token) => (token === '/' ? ' ' : (MORSE_REVERSE[token] || '�')))
+    .join('')
+}
+
+export function caesarCipher(text, shift = 3, decode = false) {
+  const raw = Math.trunc(Number(shift) || 0)
+  const amount = ((decode ? -raw : raw) % 26 + 26) % 26
+  const shiftChar = (ch, from, size) => {
+    const code = ch.codePointAt(0) - from
+    return String.fromCodePoint(from + ((code + amount) % size))
+  }
+  return String(text || '').replace(/[A-Za-z]/g, (ch) => {
+    if (ch >= 'A' && ch <= 'Z') return shiftChar(ch, 65, 26)
+    return shiftChar(ch, 97, 26)
+  })
+}
+
+export function convertBase(input, fromBase = 10, toBase = 10) {
+  const from = clamp(Math.trunc(Number(fromBase) || 10), 2, 36)
+  const to = clamp(Math.trunc(Number(toBase) || 10), 2, 36)
+  const digits = String(input || '').trim().replace(/[\s_]/g, '')
+  if (!digits) throw new Error('أدخل رقمًا أولاً')
+  let value = 0n
+  try {
+    for (const ch of digits) {
+      const d = parseInt(ch, 36)
+      if (!Number.isFinite(d) || d >= from) throw new Error('رقم غير صالح في هذا الأساس')
+      value = value * BigInt(from) + BigInt(d)
+    }
+  } catch (e) {
+    if (e instanceof Error && e.message === 'رقم غير صالح في هذا الأساس') throw e
+    throw new Error('أدخل رقمًا صالحًا في الأساس المختار')
+  }
+  if (value === 0n) return '0'
+  const alphabet = '0123456789abcdefghijklmnopqrstuvwxyz'
+  let out = ''
+  let rest = value
+  while (rest > 0n) {
+    out = alphabet[Number(rest % BigInt(to))] + out
+    rest /= BigInt(to)
+  }
+  return to === 16 ? out.toUpperCase() : out
+}
+
+export function bmiCalculator(weightKg, heightCm) {
+  const w = Number(weightKg)
+  const hCm = Number(heightCm)
+  if (!(w > 0) || !(hCm > 0)) throw new Error('أدخل الوزن والطول بشكل صحيح')
+  const heightM = hCm > 3 ? hCm / 100 : hCm
+  const bmi = w / (heightM * heightM)
+  const category = bmi < 18.5 ? 'نقص وزن' : bmi < 25 ? 'وزن صحي' : bmi < 30 ? 'زيادة وزن' : 'سمنة'
+  return { bmi: Math.round(bmi * 10) / 10, category, healthyRangeKg: [Math.round(18.5 * heightM * heightM * 10) / 10, Math.round(24.9 * heightM * heightM * 10) / 10] }
+}
+
+export function percentageCalc(type, a, b) {
+  const x = Number(a)
+  const y = Number(b)
+  if (!Number.isFinite(x)) throw new Error('أدخل القيمة الأولى')
+  switch (type) {
+    case 'of': {
+      if (!Number.isFinite(y)) throw new Error('أدخل النسبة')
+      return { label: `${x}% من ${y}`, value: (x / 100) * y }
+    }
+    case 'whatPercent': {
+      if (!Number.isFinite(y) || y === 0) throw new Error('أدخل القيمة الكلية (غير صفرية)')
+      return { label: `${x} من ${y}`, value: Math.round(((x / y) * 100) * 100) / 100, suffix: '%' }
+    }
+    case 'change': {
+      if (!Number.isFinite(y) || y === 0) throw new Error('أدخل القيمة الأصلية (غير صفرية)')
+      return { label: `التغير من ${y} إلى ${x}`, value: Math.round((((x - y) / y) * 100) * 100) / 100, suffix: '%' }
+    }
+    case 'increase': {
+      if (!Number.isFinite(y)) throw new Error('أدخل النسبة')
+      return { label: `زيادة ${x}% على ${y}`, value: y * (1 + x / 100) }
+    }
+    default: throw new Error('نوع حساب غير معروف')
+  }
+}
+
+const round2 = (n) => Math.round(n * 100) / 100
+
+export function splitBill(total, tipPercent = 0, people = 1) {
+  const t = Number(total) || 0
+  const p = Math.max(1, Math.trunc(Number(people) || 1))
+  const tip = (t * (Number(tipPercent) || 0)) / 100
+  const grand = t + tip
+  return { subtotal: round2(t), tip: round2(tip), grandTotal: round2(grand), perPerson: round2(grand / p), people: p }
+}
+
+const PASSPHRASE_WORDS = [
+  'river', 'mountain', 'orange', 'planet', 'silver', 'garden', 'window', 'bridge', 'forest', 'winter',
+  'summer', 'morning', 'coffee', 'paper', 'stone', 'cloud', 'island', 'desert', 'ocean', 'valley',
+  'castle', 'rocket', 'marble', 'velvet', 'amber', 'breeze', 'canyon', 'delta', 'ember', 'falcon',
+  'glacier', 'harbor', 'ivory', 'jungle', 'karma', 'lagoon', 'magnet', 'nomad', 'onyx', 'prairie',
+  'quarry', 'ribbon', 'saffron', 'tundra', 'umbra', 'violet', 'willow', 'xenon', 'yonder', 'zephyr',
+]
+
+export function generatePassphrase({ words = 4, separator = '-', includeNumber = true, capitalize = false } = {}) {
+  const count = clamp(Math.trunc(Number(words) || 4), 2, 10)
+  const picked = Array.from({ length: count }, () => PASSPHRASE_WORDS[randomInt(PASSPHRASE_WORDS.length)])
+  const parts = picked.map((w) => (capitalize ? w.charAt(0).toUpperCase() + w.slice(1) : w))
+  if (includeNumber) parts.push(String(randomInt(90) + 10))
+  return parts.join(String(separator || '-'))
+}
+
+const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
+
+export function base32Encode(text) {
+  const bytes = new TextEncoder().encode(String(text || ''))
+  let bits = ''
+  for (const byte of bytes) bits += byte.toString(2).padStart(8, '0')
+  while (bits.length % 5 !== 0) bits += '0'
+  let out = ''
+  for (let i = 0; i < bits.length; i += 5) {
+    out += BASE32_ALPHABET[parseInt(bits.slice(i, i + 5), 2)]
+  }
+  while (out.length % 8 !== 0) out += '='
+  return out
+}
+
+export function base32Decode(code) {
+  const clean = String(code || '').toUpperCase().replace(/[^A-Z2-7=]/g, '')
+  if (!clean) throw new Error('أدخل نص Base32 صالحًا')
+  let bits = ''
+  for (const ch of clean) {
+    if (ch === '=') break
+    const idx = BASE32_ALPHABET.indexOf(ch)
+    if (idx < 0) throw new Error('حرف غير صالح في Base32')
+    bits += idx.toString(2).padStart(5, '0')
+  }
+  const bytes = []
+  for (let i = 0; i + 8 <= bits.length; i += 8) bytes.push(parseInt(bits.slice(i, i + 8), 2))
+  return new TextDecoder().decode(new Uint8Array(bytes))
+}
+
+export function jsonPathGet(jsonText, path) {
+  let data
+  try { data = JSON.parse(String(jsonText || '')) } catch { throw new Error('JSON غير صالح') }
+  const rawPath = String(path || '').trim()
+  if (!rawPath) return [data]
+  const parts = []
+  const re = /([^.[\]]+)|\[(\d+)\]/g
+  let m
+  while ((m = re.exec(rawPath)) !== null) parts.push(m[2] !== undefined ? Number(m[2]) : m[1])
+  let current = [data]
+  for (const part of parts) {
+    const next = []
+    for (const item of current) {
+      if (Array.isArray(item) && typeof part === 'number') { if (part < item.length) next.push(item[part]) }
+      else if (item && typeof item === 'object' && !Array.isArray(item) && part in item) next.push(item[part])
+    }
+    current = next
+    if (!current.length) break
+  }
+  return current
+}
+
+export function csvColumnStats(csvText) {
+  const rows = parseCsv(csvText, detectDelimiter(csvText))
+  if (!rows.length) throw new Error('لا بيانات كافية في الجدول')
+  const header = rows[0].map((h, i) => String(h || '').trim() || `عمود ${i + 1}`)
+  const body = rows.slice(1).filter((r) => r.some((c) => String(c).trim() !== ''))
+  return header.map((name, col) => {
+    const values = body.map((r) => Number(String(r[col] ?? '').replace(/[^0-9.\-]/g, ''))).filter((v) => Number.isFinite(v))
+    if (!values.length) return { name, count: 0, numeric: false }
+    const sum = values.reduce((a, b) => a + b, 0)
+    return { name, count: values.length, numeric: true, avg: round2(sum / values.length), min: Math.min(...values), max: Math.max(...values), sum: round2(sum) }
+  })
+}
+
+const FAKE_FIRST = ['محمد', 'أحمد', 'سارة', 'فاطمة', 'عمر', 'ليلى', 'يوسف', 'نور', 'هاني', 'ريم', 'كريم', 'هبة', 'طارق', 'دينا', 'سامي', 'مريم']
+const FAKE_LAST = ['النجار', 'حداد', 'الخطيب', 'عزيز', 'سلامة', 'قاسم', 'رحال', 'منصور', 'حبيب', 'عوض', 'شاهين', 'خليل']
+const FAKE_CITIES = ['عمّان', 'رام الله', 'القدس', 'غزة', 'نابلس', 'الخليل', 'بيرزيت', 'جنين', 'أريحا', 'بيت لحم']
+
+export function generateFakeRows(count = 5) {
+  const total = clamp(Math.trunc(Number(count) || 5), 1, 100)
+  const pick = (arr) => arr[randomInt(arr.length)]
+  return Array.from({ length: total }, (_, i) => {
+    const first = pick(FAKE_FIRST)
+    const last = pick(FAKE_LAST)
+    const emailHandle = `user${100 + i}${String.fromCodePoint(97 + randomInt(26))}`
+    return {
+      id: i + 1,
+      name: `${first} ${last}`,
+      city: pick(FAKE_CITIES),
+      email: `${emailHandle}@example.com`,
+      phone: `+9705${randomInt(10)}${String(randomInt(9000000) + 1000000)}`,
+    }
+  })
+}
+
+export function formatCountdown(totalSeconds) {
+  const s = Math.max(0, Math.floor(Number(totalSeconds) || 0))
+  const hh = String(Math.floor(s / 3600)).padStart(2, '0')
+  const mm = String(Math.floor((s % 3600) / 60)).padStart(2, '0')
+  const ss = String(s % 60).padStart(2, '0')
+  return `${hh}:${mm}:${ss}`
+}

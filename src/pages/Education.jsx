@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '../components/Icon'
 import Markdown from '../components/Markdown'
+import { EducationBoosters } from '../components/boosters/BuilderEduBoost'
+import { detectVideoEffect } from '../lib/sectionBoosters'
 import { useApp } from '../hooks/useAppState'
 import { ollamaChat, cloudChat, keyedCloudChat, comfyGenerate, comfyPing, fileToBase64 } from '../engine'
 import { webResearch } from '../weblive'
@@ -1684,6 +1686,30 @@ export default function Education() {
   const [videoScenes, setVideoScenes] = useState(4)
   const [videoMotion, setVideoMotion] = useState('dynamic')
   const [videoInfo, setVideoInfo] = useState(null)
+  const [videoSource, setVideoSource] = useState('ai')
+  const [videoEffect, setVideoEffect] = useState('auto')
+  const [videoRes, setVideoRes] = useState('1280x720')
+  const [videoFps, setVideoFps] = useState(30)
+  const [videoUploads, setVideoUploads] = useState([])
+  const [videoEndCard, setVideoEndCard] = useState(true)
+  const onVideoUploads = async (fileList) => {
+    const files = [...(fileList || [])].filter((f) => f.type.startsWith('image/')).slice(0, 8)
+    const loaded = []
+    for (const file of files) {
+      const url = URL.createObjectURL(file)
+      try {
+        const el = await new Promise((resolve, reject) => { const im = new Image(); im.onload = () => resolve(im); im.onerror = reject; im.src = url })
+        loaded.push({ el, name: file.name, url })
+      } catch { try { URL.revokeObjectURL(url) } catch { /* ignore */ } }
+    }
+    if (loaded.length) {
+      setVideoUploads((prev) => { prev.forEach((p) => { try { URL.revokeObjectURL(p.url) } catch { /* ignore */ } }); return loaded })
+      setVideoSource('upload')
+      pushToast(`حُمّلت ${loaded.length} صورة — ستُحرّك الآن كمشاهد فيديو`, 'ok')
+    } else {
+      pushToast('لم تُحمّل أي صورة صالحة', 'warn')
+    }
+  }
   const [mindmap, setMindmap] = useState(null)
   const [mindOffsets, setMindOffsets] = useState({})
   const [mindCollapsed, setMindCollapsed] = useState([])
@@ -1874,7 +1900,8 @@ export default function Education() {
   /* توليد فيديو مجاني لامحدود: صور مولّدة (Pollinations بلا مفتاح) + تحريك Ken Burns + تسجيل Canvas/WebM محليًا */
   const generateVideo = async () => {
     const basePrompt = videoPrompt.trim() || topic.trim()
-    if (!basePrompt) { pushToast('اكتب وصف الفيديو أولاً', 'warn'); return }
+    if (videoSource === 'upload' && !videoUploads.length) { pushToast('ارفع صورك أولاً من زر رفع الصور', 'warn'); return }
+    if (!basePrompt && videoSource !== 'upload') { pushToast('اكتب وصف الفيديو أولاً', 'warn'); return }
     setVideoBusy(true)
     if (videoUrl) { try { URL.revokeObjectURL(videoUrl) } catch { /* ignore */ } }
     setVideoUrl('')
@@ -1882,7 +1909,13 @@ export default function Education() {
     try {
       let scenePrompts = []
       let sceneCaptions = []
+      if (videoSource === 'upload') {
+        const promptLines = basePrompt.split('\n').map((s) => s.trim()).filter(Boolean)
+        const wantedUpload = Math.max(1, Math.min(8, Number(videoScenes) || 4))
+        sceneCaptions = Array.from({ length: wantedUpload }, (_, i) => promptLines[i] || (basePrompt ? `مشهد ${i + 1}: ${basePrompt.slice(0, 60)}` : `مشهد تعليمي ${i + 1}`))
+      }
       try {
+        if (videoSource === 'upload') throw new Error('مصدر الصور المرفوعة — بلا توليد خارجي')
         const txt = await callAI('أنت مخرج فيديو. أعد JSON فقط بهذا الشكل: {"scenes":[{"prompt":"rich English visual description for image generation, one distinct cinematic shot","caption":"تعليق عربي قصير يظهر أسفل المشهد"}]}\nقواعد: عدد المشاهد المطلوب بالضبط، لقطات متنوعة متسلسلة لقصة واحدة متماسكة بنفس الموضوع والشخصية والملابس والبيئة والأسلوب في كل المشاهد (لقطة واسعة، قريبة، منخفضة، علوية، متتبعة...)، كل prompt يذكر الموضوع الرئيسي صراحة، بلا نصوص أو حروف أو أرقام أو شعارات داخل الصور، والتعليقات عربية قصيرة.', `الفكرة: ${basePrompt}\nعدد المشاهد: ${videoScenes}`)
         const data = parseJsonObject(txt)
         const rawScenes = Array.isArray(data?.scenes) ? data.scenes : []
@@ -1897,8 +1930,9 @@ export default function Education() {
       scenePrompts = scenePrompts.slice(0, wantedScenes).map((prompt) => `${prompt}, same main subject and consistent style in every scene, photorealistic cinematic film still, coherent story, no text, no letters, no numbers, no watermark, no logo, no signs`)
       const captionPool = [`بداية الرحلة: ${basePrompt}`, 'تقترب الكاميرا من قلب الحدث', 'تتسع اللقطة ويظهر المشهد كاملًا', 'لحظة الذروة في القصة', 'تغيّر سريع في زاوية النظر', 'نتتبع الحركة من الجانب', 'منظر شامل يكشف الاتساع', 'خاتمة بصرية قوية']
       sceneCaptions = Array.from({ length: wantedScenes }, (_, i) => sceneCaptions[i] || String(captionPool[i] || basePrompt).slice(0, 110))
-      const W = 1280
-      const H = 720
+      const resParts = String(videoRes || '1280x720').split('x').map((n) => Number(n))
+      const W = resParts[0] >= 360 ? resParts[0] : 1280
+      const H = resParts[1] >= 360 ? resParts[1] : 720
       const imgs = []
       let fallbackScenes = 0
       const loadGeneratedImage = (src) => new Promise((resolve, reject) => {
@@ -1979,7 +2013,10 @@ export default function Education() {
           return { hash: '', placeholder: false }
         }
       }
-      for (let i = 0; i < scenePrompts.length; i++) {
+      if (videoSource === 'upload' && videoUploads.length) {
+        for (let i = 0; i < scenePrompts.length; i++) imgs.push(videoUploads[i % videoUploads.length].el)
+        setVideoProgress('يحرّك صورك المرفوعة بحركة كاميرا وتأثيرات حية لكل مشهد…')
+      } else for (let i = 0; i < scenePrompts.length; i++) {
         // الخدمة المجانية المجهولة تُرجع صورة "حد الاستخدام" عند الطلبات السريعة المتتالية؛ الإيقاع القصير يتجنبها.
         if (i > 0) {
           setVideoProgress(`يولّد المشهد ${i + 1}/${scenePrompts.length}… (انتظار ~45 ثانية لتجنب حد الخدمة المجانية)`)
@@ -2004,15 +2041,37 @@ export default function Education() {
         if (!loadedImg) { loadedImg = makeFallbackScene(i); fallbackScenes += 1 }
         imgs.push(loadedImg)
       }
-      setVideoProgress('يركّب الفيديو — حركة كاميرا حقيقية وتسجيل حي…')
+      if (videoEndCard) {
+        const ec = document.createElement('canvas')
+        ec.width = W; ec.height = H
+        const g = ec.getContext('2d')
+        const ecGrad = g.createLinearGradient(0, 0, W, H)
+        ecGrad.addColorStop(0, '#052e22'); ecGrad.addColorStop(1, '#0f2027')
+        g.fillStyle = ecGrad; g.fillRect(0, 0, W, H)
+        g.textAlign = 'center'
+        try { g.direction = 'rtl' } catch { /* ignore */ }
+        g.fillStyle = 'rgba(255,255,255,.96)'
+        g.font = `800 ${Math.round(W * 0.045)}px Tahoma, Arial`
+        g.fillText('الخلاصة', W / 2, H * 0.40)
+        g.font = `600 ${Math.round(W * 0.027)}px Tahoma, Arial`
+        const ecLines = String(basePrompt || topic || 'درس تعليمي').split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 3)
+        ecLines.forEach((line, li) => g.fillText(line.slice(0, 72), W / 2, H * 0.52 + li * Math.round(H * 0.075), W - Math.round(W * 0.12)))
+        g.font = `700 ${Math.round(W * 0.023)}px Tahoma, Arial`
+        g.fillStyle = 'rgba(52,211,153,.95)'
+        g.fillText('انتهى الدرس — راجع النقاط الأساسية مرة أخرى', W / 2, H * 0.88)
+        imgs.push(ec)
+        sceneCaptions.push('')
+      }
+      setVideoProgress('يركّب الفيديو — حركة كاميرا حقيقية وتأثيرات حية لكل مشهد وتسجيل حي…')
       const cv = document.createElement('canvas')
       cv.width = W
       cv.height = H
       const cx = cv.getContext('2d')
-      const stream = cv.captureStream(60)
+      const stream = cv.captureStream(Math.max(12, Math.min(60, Number(videoFps) || 30)))
       const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : MediaRecorder.isTypeSupported('video/webm;codecs=vp8') ? 'video/webm;codecs=vp8' : 'video/webm'
       const estimatedSeconds = imgs.length * (videoMotion === 'calm' ? 5.2 : videoMotion === 'cinematic' ? 4.6 : 4.2)
-      const videoBitsPerSecond = Math.max(1200000, Math.min(5000000, Math.round((3800000 * 8) / Math.max(1, estimatedSeconds))))
+      const resFactor = Math.max(0.7, Math.min(2.4, (W * H) / (1280 * 720)))
+      const videoBitsPerSecond = Math.max(1200000, Math.min(9000000, Math.round(((3800000 * 8) / Math.max(1, estimatedSeconds)) * resFactor)))
       const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond })
       const chunks = []
       rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data) }
@@ -2038,6 +2097,137 @@ export default function Education() {
         const rnd = (n) => { const v = Math.sin((i + 1) * 127.1 + n * 311.7) * 43758.5453; return v - Math.floor(v) }
         return { x: rnd(1) * W, y: rnd(2) * H, r: 0.8 + rnd(3) * 2.6, speed: 8 + rnd(4) * 34, drift: (rnd(5) - 0.35) * 30, phase: rnd(6) * Math.PI * 2 }
       })
+      // تأثيرات حية متحركة لكل مشهد (مطر/ثلج/أمواج/نجوم/أوراق/يراعات/غبار) تُرسم فوق الصورة أثناء التسجيل.
+      const prand = (i, n) => { const v = Math.sin(i * 127.1 + n * 311.7) * 43758.5453; return v - Math.floor(v) }
+      const drawDepthLayer = (t, local) => {
+        const drift = (0.5 - local) * W * 0.06 + Math.sin(t * 0.35) * 7
+        const layer = (baseY, amp, driftMul, alpha, phase) => {
+          cx.beginPath()
+          cx.moveTo(-40, H)
+          for (let x = -40; x <= W + 40; x += 32) {
+            const y = H * baseY + Math.sin((x + drift * driftMul) * 0.008 + phase) * amp + Math.sin((x + drift * driftMul) * 0.021 + phase + 1.7) * amp * 0.45 + Math.sin(t * 0.8 + x * 0.01) * 2
+            cx.lineTo(x, y)
+          }
+          cx.lineTo(W + 40, H)
+          cx.closePath()
+          cx.fillStyle = `rgba(3,10,8,${alpha})`
+          cx.fill()
+        }
+        layer(0.84, 20, 0.6, 0.16, 2.1)
+        layer(0.90, 15, 1.4, 0.28, 0.4)
+      }
+      const drawLiveEffect = (effect, t) => {
+        if (!effect || effect === 'none') return
+        cx.save()
+        if (effect === 'rain') {
+          cx.strokeStyle = 'rgba(174,216,255,.55)'
+          cx.lineWidth = 2
+          cx.lineCap = 'round'
+          cx.beginPath()
+          for (let i = 0; i < 120; i += 1) {
+            const speed = 780 + prand(i, 1) * 420
+            const x = ((i * 149 + t * 150) % (W + 160)) - 80
+            const y = ((i * 211 + t * speed) % (H + 80)) - 40
+            cx.moveTo(x + 10, y)
+            cx.lineTo(x, y + 26)
+          }
+          cx.stroke()
+          cx.fillStyle = 'rgba(190,225,255,.45)'
+          for (let i = 0; i < 24; i += 1) {
+            const phase = (t * 1.3 + i * 0.37) % 1
+            cx.beginPath()
+            cx.ellipse(prand(i, 5) * W, H - 10 - phase * 12, 4 + phase * 11, 1.6 + phase * 2.4, 0, 0, Math.PI * 2)
+            cx.fill()
+          }
+        } else if (effect === 'snow') {
+          cx.fillStyle = '#fff'
+          for (let i = 0; i < 90; i += 1) {
+            const speed = 55 + prand(i, 2) * 110
+            const baseX = prand(i, 3) * (W + 60) - 30
+            const x = baseX + Math.sin(t * (0.7 + prand(i, 4)) + i) * 34
+            const y = ((prand(i, 5) * H + t * speed) % (H + 30)) - 15
+            cx.globalAlpha = 0.35 + prand(i, 6) * 0.6
+            cx.beginPath(); cx.arc(x, y, 1.4 + prand(i, 7) * 3, 0, Math.PI * 2); cx.fill()
+          }
+        } else if (effect === 'waves') {
+          for (let layer = 0; layer < 3; layer += 1) {
+            cx.beginPath()
+            cx.moveTo(0, H)
+            for (let x = 0; x <= W; x += 24) {
+              const y = H * (0.76 + layer * 0.07) + Math.sin(x * 0.012 + t * (1.1 + layer * 0.5) + layer * 2) * 11 + Math.sin(x * 0.03 - t * 0.8) * 4
+              cx.lineTo(x, y)
+            }
+            cx.lineTo(W, H)
+            cx.closePath()
+            cx.fillStyle = `rgba(14,116,144,${0.22 + layer * 0.16})`
+            cx.fill()
+          }
+          cx.strokeStyle = 'rgba(255,255,255,.35)'
+          cx.lineWidth = 1.6
+          for (let i = 0; i < 14; i += 1) {
+            const y = H * 0.8 + prand(i, 8) * H * 0.18
+            const x = ((prand(i, 9) * W + t * (60 + prand(i, 10) * 90)) % (W + 140)) - 70
+            cx.beginPath(); cx.arc(x, y, 10 + prand(i, 11) * 18, Math.PI * 1.05, Math.PI * 1.95); cx.stroke()
+          }
+        } else if (effect === 'stars') {
+          cx.fillStyle = '#fff'
+          for (let i = 0; i < 140; i += 1) {
+            const x = prand(i, 1) * W
+            const y = prand(i, 2) * H * 0.85
+            const tw = 0.25 + 0.75 * Math.abs(Math.sin(t * (1 + prand(i, 3) * 2) + i * 1.7))
+            cx.globalAlpha = tw
+            const r = 0.8 + prand(i, 4) * 2.4
+            cx.beginPath(); cx.arc(x, y, r, 0, Math.PI * 2); cx.fill()
+            if (i % 18 === 0) {
+              cx.globalAlpha = tw * 0.8
+              cx.strokeStyle = '#fff'; cx.lineWidth = 1.2
+              const s = 5 + tw * 6
+              cx.beginPath()
+              cx.moveTo(x - s, y); cx.lineTo(x + s, y); cx.moveTo(x, y - s); cx.lineTo(x, y + s)
+              cx.stroke()
+            }
+          }
+        } else if (effect === 'leaves') {
+          for (let i = 0; i < 42; i += 1) {
+            const speed = 38 + prand(i, 2) * 70
+            const x = prand(i, 3) * (W + 80) - 40 + Math.sin(t * (0.5 + prand(i, 4)) + i * 2.1) * 46
+            const y = ((prand(i, 5) * (H + 60) + t * speed) % (H + 70)) - 35
+            const rot = t * (0.6 + prand(i, 6) * 1.4) + i
+            const colors = ['rgba(74,222,128,.85)', 'rgba(163,230,53,.85)', 'rgba(251,191,36,.85)', 'rgba(34,197,94,.85)']
+            cx.save()
+            cx.translate(x, y)
+            cx.rotate(rot)
+            cx.fillStyle = colors[i % colors.length]
+            cx.beginPath(); cx.ellipse(0, 0, 7 + prand(i, 7) * 6, 3.5 + prand(i, 8) * 3, 0, 0, Math.PI * 2); cx.fill()
+            cx.restore()
+          }
+        } else if (effect === 'fireflies') {
+          for (let i = 0; i < 36; i += 1) {
+            const sx = 0.22 + prand(i, 1) * 0.4
+            const sy = 0.18 + prand(i, 2) * 0.35
+            const x = W / 2 + Math.sin(t * sx + i * 1.93) * W * 0.42
+            const y = H / 2 + Math.cos(t * sy + i * 2.47) * H * 0.34
+            const glow = 0.3 + 0.7 * Math.abs(Math.sin(t * 1.4 + i * 2.3))
+            cx.globalAlpha = 0.16 * glow
+            cx.fillStyle = '#fde68a'
+            cx.beginPath(); cx.arc(x, y, 9, 0, Math.PI * 2); cx.fill()
+            cx.globalAlpha = 0.85 * glow
+            cx.beginPath(); cx.arc(x, y, 2.2, 0, Math.PI * 2); cx.fill()
+          }
+        } else {
+          // dust — غبار ضوئي
+          for (const pt of particles) {
+            const px = ((pt.x + t * pt.drift) % (W + 30) + W + 30) % (W + 30) - 15
+            const py = ((pt.y + t * pt.speed) % (H + 30) + H + 30) % (H + 30) - 15
+            const tw = 0.35 + 0.65 * Math.abs(Math.sin(t * 1.7 + pt.phase))
+            cx.globalAlpha = 0.5 * tw
+            cx.fillStyle = '#fff'
+            cx.beginPath(); cx.arc(px, py, pt.r, 0, Math.PI * 2); cx.fill()
+          }
+        }
+        cx.restore()
+        cx.globalAlpha = 1
+      }
       const vignette = cx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.38, W / 2, H / 2, Math.max(W, H) * 0.72)
       vignette.addColorStop(0, 'rgba(0,0,0,0)')
       vignette.addColorStop(1, 'rgba(0,0,0,0.34)')
@@ -2082,19 +2272,13 @@ export default function Education() {
         sweep.addColorStop(1, 'rgba(255,255,255,0)')
         cx.fillStyle = sweep
         cx.fillRect(0, 0, W, H)
-        // جسيمات متحركة.
+        // تأثير حي متحرك حسب وصف المشهد + طبقة عمق أمامية تتحرك عكس الكاميرا.
         const elapsedSec = clamped / 1000
-        cx.save()
-        for (const pt of particles) {
-          const px = ((pt.x + elapsedSec * pt.drift) % (W + 30) + W + 30) % (W + 30) - 15
-          const py = ((pt.y + elapsedSec * pt.speed) % (H + 30) + H + 30) % (H + 30) - 15
-          const tw = 0.35 + 0.65 * Math.abs(Math.sin(elapsedSec * 1.7 + pt.phase))
-          cx.globalAlpha = 0.5 * tw
-          cx.fillStyle = '#fff'
-          cx.beginPath(); cx.arc(px, py, pt.r, 0, Math.PI * 2); cx.fill()
-        }
-        cx.restore()
-        cx.globalAlpha = 1
+        const sceneEffect = videoEffect === 'auto'
+          ? detectVideoEffect(`${scenePrompts[idx] || ''} ${sceneCaptions[idx] || ''} ${basePrompt}`)
+          : videoEffect
+        if (sceneEffect !== 'none') drawDepthLayer(elapsedSec, local)
+        drawLiveEffect(sceneEffect, elapsedSec)
         cx.fillStyle = vignette
         cx.fillRect(0, 0, W, H)
         // شريط التعليق العربي + رقم المشهد وشريط التقدم.
@@ -2107,7 +2291,13 @@ export default function Education() {
         cx.font = '700 27px Tahoma, Arial'
         cx.textAlign = 'center'
         try { cx.direction = 'rtl' } catch { /* ignore */ }
-        cx.fillText(String(sceneCaptions[idx] || '').slice(0, 100), W / 2, H - 34, W - 90)
+        const capWords = String(sceneCaptions[idx] || '').slice(0, 100).split(/\s+/).filter(Boolean)
+        const capReveal = capWords.length ? Math.max(1, Math.ceil(capWords.length * Math.min(1, local * 1.15))) : 0
+        const capShown = capWords.slice(0, capReveal).join(' ')
+        const capIn = smooth(Math.min(1, local * 2.6))
+        cx.globalAlpha = capIn
+        cx.fillText(capShown, W / 2, H - 34 + (1 - capIn) * 16, W - 90)
+        cx.globalAlpha = 1
         try { cx.direction = 'ltr' } catch { /* ignore */ }
         cx.fillStyle = 'rgba(255,255,255,.92)'
         cx.font = '700 19px Tahoma, Arial'
@@ -2140,7 +2330,9 @@ export default function Education() {
       if (!blob.size) throw new Error('أنتج المسجّل ملفاً فارغاً')
       setVideoUrl(URL.createObjectURL(blob))
       setVideoInfo({
-        scenes: imgs.length,
+        scenes: imgs.length - (videoEndCard ? 1 : 0),
+        effect: videoEffect === 'auto' ? 'تلقائي حسب المشهد' : videoEffect,
+        res: `${W}×${H}`,
         durationSec: Math.round(total / 1000),
         sizeMb: (blob.size / 1048576).toFixed(2),
         motion: videoMotion === 'calm' ? 'هادئة' : videoMotion === 'cinematic' ? 'سينمائية' : 'ديناميكية',
@@ -2371,6 +2563,7 @@ export default function Education() {
             { id: 'timeline', label: 'خط زمني', icon: 'History' },
             { id: 'reports', label: 'تقارير', icon: 'FileText', badge: 'جديد' },
             { id: 'study', label: 'تلخيص وشرح وخطة', icon: 'BookOpen' },
+            { id: 'boost', label: 'أدوات مذاكرة ذكية', icon: 'Sparkles' },
           ].map((t) => (
             <button
               key={t.id}
@@ -3116,6 +3309,12 @@ export default function Education() {
           </div>
         )}
 
+        {tab === 'boost' && (
+          <div className="mt-4">
+            <EducationBoosters />
+          </div>
+        )}
+
         {tab === 'video' && (
           <div className="mt-4 grid gap-4 lg:grid-cols-[360px_1fr]">
             <section className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4" aria-label="إعداد توليد الفيديو">
@@ -3142,9 +3341,70 @@ export default function Education() {
                     <option value="calm">هادئة — اقتراب خفيف فقط</option>
                   </select>
                 </div>
+                <div>
+                  <label htmlFor="edu-video-source" className={labelCls}>مصدر مشاهد الصور</label>
+                  <select id="edu-video-source" value={videoSource} onChange={(e) => setVideoSource(e.target.value)} className={fieldCls}>
+                    <option value="ai">ذكاء اصطناعي — صور مولّدة لكل مشهد</option>
+                    <option value="upload">صورك المرفوعة — تُحرّك كما هي</option>
+                  </select>
+                </div>
+                {videoSource === 'upload' ? (
+                  <div>
+                    <label htmlFor="edu-video-upload" className={labelCls}>ارفع صور المشاهد (حتى 8)</label>
+                    <input id="edu-video-upload" type="file" accept="image/*" multiple className={fieldCls} onChange={(e) => { onVideoUploads(e.target.files); e.target.value = '' }} />
+                    {videoUploads.length ? (
+                      <div className="mt-2">
+                        <div className="flex flex-wrap gap-1.5">
+                          {videoUploads.map((u, i) => (
+                            <img key={i} src={u.url} alt={u.name} className="h-11 w-16 rounded-lg border border-white/10 object-cover" />
+                          ))}
+                        </div>
+                        <div className="mt-1.5 flex items-center gap-2">
+                          <span className="text-[10px] text-slate-400">{videoUploads.length} صورة جاهزة للتحريك</span>
+                          <button type="button" className={ghostBtn} onClick={() => { videoUploads.forEach((u) => { try { URL.revokeObjectURL(u.url) } catch { /* ignore */ } }); setVideoUploads([]) }}>مسح الكل</button>
+                        </div>
+                      </div>
+                    ) : <p className="mt-1 text-[10px] leading-relaxed text-slate-500">ارفع صور الدرس وسيحرّكها المحرك بحركة كاميرا وتأثيرات حية وتعليقات متتابعة.</p>}
+                  </div>
+                ) : null}
+                <div>
+                  <label htmlFor="edu-video-effect" className={labelCls}>تأثير حي لكل مشهد</label>
+                  <select id="edu-video-effect" value={videoEffect} onChange={(e) => setVideoEffect(e.target.value)} className={fieldCls}>
+                    <option value="auto">تلقائي — حسب وصف كل مشهد (مطر/ثلج/أمواج…)</option>
+                    <option value="rain">مطر</option>
+                    <option value="snow">ثلج</option>
+                    <option value="waves">أمواج</option>
+                    <option value="stars">نجوم متلألئة</option>
+                    <option value="leaves">أوراق متساقطة</option>
+                    <option value="fireflies">يراعات مضيئة</option>
+                    <option value="dust">غبار ضوئي</option>
+                    <option value="none">بلا تأثير — حركة كاميرا فقط</option>
+                  </select>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label htmlFor="edu-video-res" className={labelCls}>الدقة</label>
+                    <select id="edu-video-res" value={videoRes} onChange={(e) => setVideoRes(e.target.value)} className={fieldCls}>
+                      <option value="1280x720">720p أفقي 1280×720</option>
+                      <option value="1920x1080">1080p أفقي 1920×1080</option>
+                      <option value="720x1280">عمودي 720×1280</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="edu-video-fps" className={labelCls}>الإطارات</label>
+                    <select id="edu-video-fps" value={videoFps} onChange={(e) => setVideoFps(Number(e.target.value))} className={fieldCls}>
+                      <option value={30}>30 إطارًا/ثانية</option>
+                      <option value={60}>60 إطارًا/ثانية</option>
+                    </select>
+                  </div>
+                </div>
+                <label className="flex items-center gap-2 text-[11.5px] font-bold text-slate-300">
+                  <input type="checkbox" checked={videoEndCard} onChange={(e) => setVideoEndCard(e.target.checked)} className="h-4 w-4 accent-emerald-400" />
+                  بطاقة خلاصة ختامية في نهاية الفيديو
+                </label>
                 <button type="button" onClick={generateVideo} disabled={videoBusy} className={`${primaryBtn} w-full justify-center`}><Icon name="Clapperboard" size={14} /> {videoBusy ? 'جارٍ التوليد…' : 'ولّد الفيديو'}</button>
                 {videoProgress ? <p className="text-center text-[11px] font-bold text-emerald-200" role="status">{videoProgress}</p> : null}
-                <p className="text-[10px] leading-relaxed text-slate-500">مجاني وبلا حدود: صور مولّدة لكل مشهد + حركة كاميرا حقيقية متنوعة (زوم للداخل والخارج، بان يمين/يسار، ميلان خفيف، غبار ضوئي متحرك) + تسجيل محلي WebM في متصفحك — بلا خادم وبلا مفتاح.</p>
+                <p className="text-[10px] leading-relaxed text-slate-500">مشاهد متحركة حقيقية: صور مولّدة أو صورك + حركة كاميرا متنوعة (زوم وبان وميلان) + طبقة عمق أمامية متحركة + تأثير حي لكل مشهد يُختار من وصفه (مطر متساقط بقطرات ودوائر ماء، ثلج يتمايل، أمواج متداخلة، نجوم متلألئة، أوراق دوّارة، يراعات مضيئة) + تعليقات عربية تظهر كلمةً كلمة أثناء الشرح + بطاقة خلاصة ختامية — وتسجيل محلي WebM في متصفحك بلا خادم وبلا مفتاح.</p>
               </div>
             </section>
             <section className="min-w-0" aria-label="معاينة الفيديو">
@@ -3158,7 +3418,7 @@ export default function Education() {
               {!!videoUrl && (
                 <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4">
                   <video src={videoUrl} controls playsInline className="w-full rounded-xl bg-black" />
-                  {videoInfo ? <p className="mt-2 text-[10.5px] leading-relaxed text-slate-400">{videoInfo.scenes} مشاهد · {videoInfo.durationSec} ثانية · {videoInfo.sizeMb}MB · حركة {videoInfo.motion}</p> : null}
+                  {videoInfo ? <p className="mt-2 text-[10.5px] leading-relaxed text-slate-400">{videoInfo.scenes} مشهدًا · {videoInfo.durationSec} ثانية · {videoInfo.sizeMb}MB · حركة {videoInfo.motion}{videoInfo.res ? ` · دقة ${videoInfo.res}` : ''}{videoInfo.effect ? ` · تأثير ${videoInfo.effect}` : ''}</p> : null}
                   <div className="mt-3 flex flex-wrap gap-1.5">
                     <a href={videoUrl} download="aios-video.webm" className={primaryBtn}><Icon name="Download" size={12} /> تنزيل الفيديو WebM</a>
                     <button type="button" onClick={generateVideo} disabled={videoBusy} className={ghostBtn}><Icon name="RefreshCw" size={11} /> إعادة توليد</button>

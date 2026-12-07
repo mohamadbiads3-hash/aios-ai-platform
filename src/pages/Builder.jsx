@@ -5,6 +5,7 @@ import Icon from '../components/Icon'
 import Markdown from '../components/Markdown'
 import ThinkingPanel from '../components/ThinkingPanel'
 import { useApp } from '../hooks/useAppState'
+import { BuilderBoosters } from '../components/boosters/BuilderEduBoost'
 import { db } from '../lib/db'
 import { ollamaChat, cloudChat, webLookup, keyedCloudChat } from '../engine'
 import { saveTextFile, saveBlobFile } from '../fileExport'
@@ -1893,6 +1894,7 @@ ${research.notes}`
               <span className="text-[11px] font-semibold text-emerald-100">{planBusy ? 'يفكر…' : 'جارٍ البناء…'}</span>
             </div>
           )}
+          <BuilderBoosters files={files} activeFile={activeFile} projectTitle={projectTitle} />
           <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto scroll-thin px-3 md:px-4 py-3 space-y-3">
             {messages.map((m) =>
               m.role === 'user' ? (

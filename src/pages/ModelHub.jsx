@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Icon from '../components/Icon'
 import QuickConnect from '../components/QuickConnect'
+import { ModelsBoosters } from '../components/boosters/PcModelsBoost'
 import { useApp } from '../hooks/useAppState'
 import {
   ollamaPull, ollamaDelete, ollamaPs, ollamaUnload, ollamaVersion,
@@ -346,6 +347,9 @@ export default function ModelHub() {
   return (
     <div className="h-full overflow-y-auto scroll-thin">
       <div className="max-w-6xl mx-auto px-3 md:px-6 py-4 pb-[calc(env(safe-area-inset-bottom,0px)+30px)]">
+        <div className="mb-3">
+          <ModelsBoosters />
+        </div>
         {/* رأس */}
         <div className="flex items-start justify-between gap-3 mb-3">
           <div className="min-w-0">

@@ -10,6 +10,9 @@ import {
   contrastRatio, UNIT_CATEGORIES, convertUnits, loanCalculator,
   investmentCalculator, dateDifference, ageOn, addToDate, generateLorem,
   markdownToHtml, quantizeColors, pickRandomItems, shuffleList,
+  toRoman, fromRoman, morseEncode, morseDecode, caesarCipher, convertBase,
+  bmiCalculator, percentageCalc, splitBill, generatePassphrase,
+  base32Encode, base32Decode, jsonPathGet, csvColumnStats, generateFakeRows, formatCountdown,
 } from '../lib/toolkit'
 
 const inputCls = 'field w-full rounded-xl px-3 py-2 text-[12px] text-slate-100 outline-none'
@@ -736,6 +739,466 @@ function DecisionTool({ pushToast }) {
   )
 }
 
+function RomanTool({ pushToast }) {
+  const [mode, setMode] = useState('to')
+  const [value, setValue] = useState('2026')
+  const [error, setError] = useState('')
+  const output = useMemo(() => {
+    if (!value.trim()) { setError(''); return '' }
+    try {
+      const out = mode === 'to' ? toRoman(Number(value)) : String(fromRoman(value))
+      setError('')
+      return out
+    } catch (e) { setError(e.message); return '' }
+  }, [mode, value])
+  return (
+    <ToolShell icon="Type" title="أرقام رومانية" desc="تحويل بين الرقم العربي والروماني (1 ← 3999) مع تحقق من الصيغة القياسية.">
+      <div className="flex gap-1.5 mb-3">
+        <button type="button" onClick={() => setMode('to')} className={mode === 'to' ? primaryCls : ghostCls}>عربي ← روماني</button>
+        <button type="button" onClick={() => setMode('from')} className={mode === 'from' ? primaryCls : ghostCls}>روماني ← عربي</button>
+      </div>
+      <input value={value} onChange={(e) => setValue(e.target.value)} className={inputCls} placeholder={mode === 'to' ? 'مثال: 2026' : 'مثال: MMXXVI'} dir="ltr" aria-label="الرقم المراد تحويله" />
+      <ErrorNote error={error} />
+      {output ? <div className="mt-3 flex items-center gap-2"><p className="flex-1 rounded-xl bg-black/25 px-3 py-2.5 text-center text-[18px] font-black text-emerald-200" dir="ltr">{output}</p><CopyButton text={output} pushToast={pushToast} /></div> : null}
+    </ToolShell>
+  )
+}
+
+function MorseTool({ pushToast }) {
+  const [mode, setMode] = useState('encode')
+  const [text, setText] = useState(mode === 'encode' ? 'HELLO WORLD' : '.... . .-.. .-.. ---')
+  const output = useMemo(() => (mode === 'encode' ? morseEncode(text) : morseDecode(text)), [mode, text])
+  return (
+    <ToolShell icon="Radio" title="شفرة مورس" desc="ترميز النص إلى نقاط وشرطات وفكها — المسافة بين الكلمات تظهر / .">
+      <div className="flex gap-1.5 mb-3">
+        <button type="button" onClick={() => { setMode('encode'); setText('HELLO WORLD') }} className={mode === 'encode' ? primaryCls : ghostCls}>نص ← مورس</button>
+        <button type="button" onClick={() => { setMode('decode'); setText('.... . .-.. .-.. ---') }} className={mode === 'decode' ? primaryCls : ghostCls}>مورس ← نص</button>
+      </div>
+      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} className={textareaCls} dir="ltr" aria-label="النص" />
+      <p className="mt-3 whitespace-pre-wrap break-words rounded-xl bg-black/25 px-3 py-2.5 text-[13px] leading-relaxed text-slate-100" dir="ltr">{output || '—'}</p>
+      <div className="mt-2"><CopyButton text={output} pushToast={pushToast} /></div>
+    </ToolShell>
+  )
+}
+
+function CaesarTool({ pushToast }) {
+  const [text, setText] = useState('Hello AIOS')
+  const [shift, setShift] = useState(3)
+  const [decode, setDecode] = useState(false)
+  const output = useMemo(() => caesarCipher(text, shift, decode), [text, shift, decode])
+  return (
+    <ToolShell icon="Lock" title="شفرة سيزار" desc="إزاحة حروف ثابتة (1-25) — تشفير وفك للحروف اللاتينية.">
+      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} className={textareaCls} dir="auto" aria-label="النص" />
+      <div className="mt-2 flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-400">الإزاحة
+          <input type="number" min="1" max="25" value={shift} onChange={(e) => setShift(Math.max(1, Math.min(25, Number(e.target.value) || 1)))} className={`${inputCls} w-20`} dir="ltr" aria-label="مقدار الإزاحة" />
+        </label>
+        <label className="flex items-center gap-1.5 text-[11px] text-slate-300"><input type="checkbox" checked={decode} onChange={(e) => setDecode(e.target.checked)} className="h-4 w-4 accent-emerald-400" /> فك التشفير</label>
+      </div>
+      <p className="mt-3 whitespace-pre-wrap break-words rounded-xl bg-black/25 px-3 py-2.5 text-[13px] leading-relaxed text-slate-100" dir="auto">{output || '—'}</p>
+      <div className="mt-2"><CopyButton text={output} pushToast={pushToast} /></div>
+    </ToolShell>
+  )
+}
+
+function BaseConvertTool({ pushToast }) {
+  const [value, setValue] = useState('255')
+  const [fromBase, setFromBase] = useState(10)
+  const [toBase, setToBase] = useState(16)
+  const [error, setError] = useState('')
+  const output = useMemo(() => {
+    if (!value.trim()) { setError(''); return '' }
+    try { setError(''); return convertBase(value, fromBase, toBase) } catch (e) { setError(e.message); return '' }
+  }, [value, fromBase, toBase])
+  const bases = [2, 8, 10, 16]
+  return (
+    <ToolShell icon="Code2" title="محول الأساس العددي" desc="تحويل بين الثنائي والثماني والعشري والست عشري بأرقام كبيرة (BigInt).">
+      <input value={value} onChange={(e) => setValue(e.target.value)} className={inputCls} placeholder="الرقم" dir="ltr" aria-label="الرقم" />
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <label className="text-[11px] font-bold text-slate-400">من أساس
+          <select value={fromBase} onChange={(e) => setFromBase(Number(e.target.value))} className={`${inputCls} ms-1 w-24`} dir="ltr" aria-label="الأساس الأصلي">{bases.map((b) => <option key={b} value={b}>{b}</option>)}</select>
+        </label>
+        <label className="text-[11px] font-bold text-slate-400">إلى أساس
+          <select value={toBase} onChange={(e) => setToBase(Number(e.target.value))} className={`${inputCls} ms-1 w-24`} dir="ltr" aria-label="الأساس الهدف">{bases.map((b) => <option key={b} value={b}>{b}</option>)}</select>
+        </label>
+      </div>
+      <ErrorNote error={error} />
+      {output ? <div className="mt-3 flex items-center gap-2"><p className="flex-1 rounded-xl bg-black/25 px-3 py-2.5 text-center font-mono text-[15px] font-bold text-emerald-200" dir="ltr">{output}</p><CopyButton text={output} pushToast={pushToast} /></div> : null}
+    </ToolShell>
+  )
+}
+
+function CountdownTool({ pushToast }) {
+  const [parts, setParts] = useState({ h: 0, m: 5, s: 0 })
+  const [remaining, setRemaining] = useState(300)
+  const [running, setRunning] = useState(false)
+  useEffect(() => {
+    if (!running) return undefined
+    const id = window.setInterval(() => {
+      setRemaining((r) => {
+        if (r <= 1) {
+          setRunning(false)
+          pushToast('انتهى العدّاد التنازلي', 'ok')
+          return 0
+        }
+        return r - 1
+      })
+    }, 1000)
+    return () => window.clearInterval(id)
+  }, [running, pushToast])
+  const setPart = (key, v) => {
+    const next = { ...parts, [key]: Math.max(0, Number(v) || 0) }
+    setParts(next)
+    setRunning(false)
+    setRemaining(next.h * 3600 + next.m * 60 + next.s)
+  }
+  return (
+    <ToolShell icon="Clock" title="عدّاد تنازلي" desc="اضبط الساعات والدقائق والثواني ثم ابدأ — تنبيه عند الانتهاء طالما الصفحة مفتوحة.">
+      <div className="grid grid-cols-3 gap-2">
+        {[['h', 'ساعات'], ['m', 'دقائق'], ['s', 'ثوانٍ']].map(([key, label]) => (
+          <label key={key} className="block text-[11px] font-bold text-slate-400">{label}
+            <input type="number" min="0" value={parts[key]} onChange={(e) => setPart(key, e.target.value)} className={`${inputCls} mt-1 text-center`} dir="ltr" aria-label={label} />
+          </label>
+        ))}
+      </div>
+      <p className="mt-3 text-center text-[34px] font-black tabular-nums text-white" dir="ltr">{formatCountdown(remaining)}</p>
+      <div className="mt-1 flex justify-center gap-1.5">
+        <button type="button" className={primaryCls} disabled={remaining === 0} onClick={() => setRunning((v) => !v)}>{running ? 'إيقاف مؤقت' : 'بدء العدّ'} </button>
+        <button type="button" className={ghostCls} onClick={() => { setRunning(false); setRemaining(parts.h * 3600 + parts.m * 60 + parts.s) }}>إعادة ضبط</button>
+      </div>
+    </ToolShell>
+  )
+}
+
+function BmiTool() {
+  const [weight, setWeight] = useState('')
+  const [height, setHeight] = useState('')
+  const [result, setResult] = useState(null)
+  const [error, setError] = useState('')
+  const calc = () => {
+    try { setResult(bmiCalculator(weight, height)); setError('') } catch (e) { setResult(null); setError(e.message) }
+  }
+  return (
+    <ToolShell icon="Heart" title="حاسبة مؤشر الكتلة BMI" desc="الوزن بالكيلوغرام والطول بالسنتيمتر — مؤشر إرشادي لا يغني عن طبيب.">
+      <div className="grid gap-2 sm:grid-cols-2">
+        <label className="block text-[11px] font-bold text-slate-400">الوزن (كغ)
+          <input type="number" value={weight} onChange={(e) => setWeight(e.target.value)} className={`${inputCls} mt-1`} dir="ltr" aria-label="الوزن بالكيلوغرام" />
+        </label>
+        <label className="block text-[11px] font-bold text-slate-400">الطول (سم)
+          <input type="number" value={height} onChange={(e) => setHeight(e.target.value)} className={`${inputCls} mt-1`} dir="ltr" aria-label="الطول بالسنتيمتر" />
+        </label>
+      </div>
+      <button type="button" className={`${primaryCls} mt-3`} onClick={calc}>حساب المؤشر</button>
+      <ErrorNote error={error} />
+      {result ? (
+        <div className="mt-3 grid gap-2 sm:grid-cols-3">
+          <Stat label="المؤشر BMI" value={result.bmi} />
+          <Stat label="التصنيف" value={result.category} />
+          <Stat label="الوزن الصحي التقريبي" value={`${result.healthyRangeKg[0]}–${result.healthyRangeKg[1]} كغ`} />
+        </div>
+      ) : null}
+    </ToolShell>
+  )
+}
+
+function PercentTool() {
+  const [type, setType] = useState('of')
+  const [a, setA] = useState('')
+  const [b, setB] = useState('')
+  const [error, setError] = useState('')
+  const [result, setResult] = useState(null)
+  const hints = {
+    of: ['النسبة المئوية', 'العدد الكلي'],
+    whatPercent: ['الجزء', 'الكل'],
+    change: ['القيمة الجديدة', 'القيمة الأصلية'],
+    increase: ['النسبة المئوية', 'القيمة الأصلية'],
+  }
+  const calc = () => {
+    try { setResult(percentageCalc(type, a, b)); setError('') } catch (e) { setResult(null); setError(e.message) }
+  }
+  return (
+    <ToolShell icon="Calculator" title="حاسبة النسب المئوية" desc="نسبة من عدد، الجزء من الكل، ونسبة التغير والزيادة.">
+      <div className="flex flex-wrap gap-1.5 mb-3">
+        {[['of', 'النسبة من العدد'], ['whatPercent', 'الجزء من الكل'], ['change', 'نسبة التغير'], ['increase', 'زيادة بنسبة']].map(([id, label]) => (
+          <button key={id} type="button" onClick={() => setType(id)} className={type === id ? primaryCls : ghostCls}>{label}</button>
+        ))}
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <label className="block text-[11px] font-bold text-slate-400">{hints[type][0]}
+          <input type="number" value={a} onChange={(e) => setA(e.target.value)} className={`${inputCls} mt-1`} dir="ltr" aria-label={hints[type][0]} />
+        </label>
+        <label className="block text-[11px] font-bold text-slate-400">{hints[type][1]}
+          <input type="number" value={b} onChange={(e) => setB(e.target.value)} className={`${inputCls} mt-1`} dir="ltr" aria-label={hints[type][1]} />
+        </label>
+      </div>
+      <button type="button" className={`${primaryCls} mt-3`} onClick={calc}>حساب</button>
+      <ErrorNote error={error} />
+      {result ? <p className="mt-3 rounded-xl bg-emerald-500/[0.1] px-3 py-2.5 text-[13px] font-bold text-emerald-100" role="status">{result.label} = {result.value}{result.suffix || ''}</p> : null}
+    </ToolShell>
+  )
+}
+
+function BillTool() {
+  const [total, setTotal] = useState('')
+  const [tip, setTip] = useState(10)
+  const [people, setPeople] = useState(2)
+  const result = useMemo(() => splitBill(total, tip, people), [total, tip, people])
+  return (
+    <ToolShell icon="Wallet" title="تقسيم الفاتورة" desc="المبلغ مع البقشيش مقسومًا على الأشخاص.">
+      <div className="grid gap-2 sm:grid-cols-3">
+        <label className="block text-[11px] font-bold text-slate-400">المبلغ
+          <input type="number" value={total} onChange={(e) => setTotal(e.target.value)} className={`${inputCls} mt-1`} dir="ltr" aria-label="مبلغ الفاتورة" />
+        </label>
+        <label className="block text-[11px] font-bold text-slate-400">البقشيش %
+          <input type="number" min="0" value={tip} onChange={(e) => setTip(e.target.value)} className={`${inputCls} mt-1`} dir="ltr" aria-label="نسبة البقشيش" />
+        </label>
+        <label className="block text-[11px] font-bold text-slate-400">الأشخاص
+          <input type="number" min="1" value={people} onChange={(e) => setPeople(e.target.value)} className={`${inputCls} mt-1`} dir="ltr" aria-label="عدد الأشخاص" />
+        </label>
+      </div>
+      <div className="mt-3 grid gap-2 sm:grid-cols-4">
+        <Stat label="المبلغ" value={result.subtotal} />
+        <Stat label="البقشيش" value={result.tip} />
+        <Stat label="الإجمالي" value={result.grandTotal} />
+        <Stat label="نصيب الفرد" value={result.perPerson} />
+      </div>
+    </ToolShell>
+  )
+}
+
+function PassphraseTool({ pushToast }) {
+  const [words, setWords] = useState(4)
+  const [separator, setSeparator] = useState('-')
+  const [includeNumber, setIncludeNumber] = useState(true)
+  const [capitalize, setCapitalize] = useState(false)
+  const [passphrase, setPassphrase] = useState('')
+  return (
+    <ToolShell icon="Key" title="عبارة مرور سهلة الحفظ" desc="كلمات عشوائية يسهل تذكّرها ويصعب تخمينها — خيار أمن وأسهل من كلمة عشوائية.">
+      <div className="grid gap-2 sm:grid-cols-3">
+        <label className="block text-[11px] font-bold text-slate-400">عدد الكلمات
+          <input type="number" min="2" max="10" value={words} onChange={(e) => setWords(Math.max(2, Math.min(10, Number(e.target.value) || 4)))} className={`${inputCls} mt-1`} dir="ltr" aria-label="عدد الكلمات" />
+        </label>
+        <label className="block text-[11px] font-bold text-slate-400">الفاصل
+          <select value={separator} onChange={(e) => setSeparator(e.target.value)} className={`${inputCls} mt-1`} dir="ltr" aria-label="فاصل الكلمات">
+            <option value="-">شرطة -</option><option value="_">شرطة سفلية _</option><option value=".">نقطة .</option><option value=" ">مسافة</option>
+          </select>
+        </label>
+        <div className="flex items-end gap-3 pb-1">
+          <label className="flex items-center gap-1.5 text-[11px] text-slate-300"><input type="checkbox" checked={includeNumber} onChange={(e) => setIncludeNumber(e.target.checked)} className="h-4 w-4 accent-emerald-400" /> رقم ختامي</label>
+          <label className="flex items-center gap-1.5 text-[11px] text-slate-300"><input type="checkbox" checked={capitalize} onChange={(e) => setCapitalize(e.target.checked)} className="h-4 w-4 accent-emerald-400" /> أول حرف كبير</label>
+        </div>
+      </div>
+      <button type="button" className={`${primaryCls} mt-3`} onClick={() => setPassphrase(generatePassphrase({ words, separator, includeNumber, capitalize }))}>توليد عبارة</button>
+      {passphrase ? (
+        <div className="mt-3 flex items-center gap-2">
+          <p className="flex-1 break-all rounded-xl bg-black/25 px-3 py-2.5 text-center font-mono text-[13px] font-bold text-emerald-200" dir="ltr">{passphrase}</p>
+          <CopyButton text={passphrase} pushToast={pushToast} />
+        </div>
+      ) : null}
+    </ToolShell>
+  )
+}
+
+function Base32Tool({ pushToast }) {
+  const [mode, setMode] = useState('encode')
+  const [text, setText] = useState('مرحبا بالعالم')
+  const [error, setError] = useState('')
+  const output = useMemo(() => {
+    if (!text) { setError(''); return '' }
+    try { setError(''); return mode === 'encode' ? base32Encode(text) : base32Decode(text) } catch (e) { setError(e.message); return '' }
+  }, [mode, text])
+  return (
+    <ToolShell icon="FileCode2" title="Base32" desc="ترميز UTF-8 بصيغة Base32 (RFC 4648) وفكّه — مثل Base64 لكن بحروف وأرقام فقط.">
+      <div className="flex gap-1.5 mb-3">
+        <button type="button" onClick={() => setMode('encode')} className={mode === 'encode' ? primaryCls : ghostCls}>ترميز</button>
+        <button type="button" onClick={() => setMode('decode')} className={mode === 'decode' ? primaryCls : ghostCls}>فك ترميز</button>
+      </div>
+      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} className={textareaCls} dir="auto" aria-label="النص" />
+      <ErrorNote error={error} />
+      {output ? <p className="mt-3 whitespace-pre-wrap break-all rounded-xl bg-black/25 px-3 py-2.5 text-[12px] leading-relaxed text-slate-100" dir="auto">{output}</p> : null}
+      <div className="mt-2"><CopyButton text={output} pushToast={pushToast} /></div>
+    </ToolShell>
+  )
+}
+
+function JsonPathTool({ pushToast }) {
+  const [json, setJson] = useState('{\n  "users": [\n    { "name": "أحمد", "age": 30 },\n    { "name": "سارة", "age": 25 }\n  ]\n}')
+  const [path, setPath] = useState('users[0].name')
+  const [error, setError] = useState('')
+  const output = useMemo(() => {
+    try { setError(''); return JSON.stringify(jsonPathGet(json, path), null, 2) } catch (e) { setError(e.message); return '' }
+  }, [json, path])
+  return (
+    <ToolShell icon="Search" title="مستخرج مسار JSON" desc="استخرج قيمة بمسار مثل users[0].name أو a.b — اترك المسار فارغًا لعرض الكل.">
+      <textarea value={json} onChange={(e) => setJson(e.target.value)} rows={5} className={`${textareaCls} font-mono`} dir="ltr" aria-label="نص JSON" />
+      <input value={path} onChange={(e) => setPath(e.target.value)} className={`${inputCls} mt-2 font-mono`} placeholder="users[0].name" dir="ltr" aria-label="مسار JSON" />
+      <ErrorNote error={error} />
+      {output ? <pre className="mt-3 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-black/25 px-3 py-2.5 text-[12px] leading-relaxed text-slate-100" dir="ltr">{output}</pre> : null}
+      <div className="mt-2"><CopyButton text={output} pushToast={pushToast} /></div>
+    </ToolShell>
+  )
+}
+
+function CsvStatsTool({ pushToast }) {
+  const [csv, setCsv] = useState('المنتج,المبيعات,السعر\nأحمد,10,100\nسارة,20,150\nعمر,30,200')
+  const [error, setError] = useState('')
+  const stats = useMemo(() => {
+    try { setError(''); return csvColumnStats(csv) } catch (e) { setError(e.message); return [] }
+  }, [csv])
+  const textOut = stats.map((s) => (s.numeric ? `${s.name}: عدد ${s.count} · متوسط ${s.avg} · أدنى ${s.min} · أعلى ${s.max} · مجموع ${s.sum}` : `${s.name}: غير رقمي (${s.count} قيمة)`)).join('\n')
+  return (
+    <ToolShell icon="BarChart3" title="إحصائيات أعمدة CSV" desc="متوسط وأدنى وأعلى ومجموع كل عمود رقمي في جدولك.">
+      <textarea value={csv} onChange={(e) => setCsv(e.target.value)} rows={5} className={textareaCls} dir="auto" aria-label="جدول CSV" />
+      <ErrorNote error={error} />
+      {stats.length ? (
+        <ul className="mt-3 space-y-1.5">
+          {stats.map((s) => (
+            <li key={s.name} className="flex flex-wrap items-center gap-2 rounded-lg bg-white/[0.03] px-2.5 py-2 text-[11px]">
+              <span className="font-bold text-slate-100">{s.name}</span>
+              {s.numeric ? <span className="text-slate-400">عدد {s.count} · متوسط <b className="text-emerald-200" dir="ltr">{s.avg}</b> · أدنى <b dir="ltr">{s.min}</b> · أعلى <b dir="ltr">{s.max}</b></span> : <span className="text-slate-500">غير رقمي</span>}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <div className="mt-2"><CopyButton text={textOut} pushToast={pushToast} label="نسخ الملخص" /></div>
+    </ToolShell>
+  )
+}
+
+function FakeDataTool({ pushToast }) {
+  const [count, setCount] = useState(5)
+  const [rows, setRows] = useState(() => generateFakeRows(5))
+  const tsv = rows.map((r) => [r.id, r.name, r.city, r.email, r.phone].join('\t')).join('\n')
+  const json = JSON.stringify(rows, null, 2)
+  return (
+    <ToolShell icon="Users" title="بيانات وهمية عربية" desc="صفوف اختبار بأسماء ومدن وهواتف مولّدة محليًا — للاختبار فقط لا تستخدمها كبيانات حقيقية.">
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="text-[11px] font-bold text-slate-400">عدد الصفوف
+          <input type="number" min="1" max="100" value={count} onChange={(e) => setCount(Math.max(1, Math.min(100, Number(e.target.value) || 5)))} className={`${inputCls} ms-1 w-20`} dir="ltr" aria-label="عدد الصفوف" />
+        </label>
+        <button type="button" className={primaryCls} onClick={() => setRows(generateFakeRows(count))}>توليد جديد</button>
+        <CopyButton text={tsv} pushToast={pushToast} label="نسخ TSV" />
+        <DownloadButton text={json} filename="fake-data.json" pushToast={pushToast} label="تنزيل JSON" />
+      </div>
+      <div className="mt-3 overflow-x-auto scroll-thin rounded-xl border border-white/[0.07]">
+        <table className="w-full min-w-[520px] text-right text-[11px]">
+          <thead><tr className="bg-white/[0.05] text-slate-400">{['#', 'الاسم', 'المدينة', 'البريد', 'الهاتف'].map((h) => <th key={h} className="px-2.5 py-2 font-bold">{h}</th>)}</tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} className="border-t border-white/[0.05] text-slate-300">
+                <td className="px-2.5 py-1.5" dir="ltr">{r.id}</td><td className="px-2.5 py-1.5">{r.name}</td><td className="px-2.5 py-1.5">{r.city}</td>
+                <td className="px-2.5 py-1.5" dir="ltr">{r.email}</td><td className="px-2.5 py-1.5" dir="ltr">{r.phone}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </ToolShell>
+  )
+}
+
+function PaletteGenTool({ pushToast }) {
+  const [hue, setHue] = useState(160)
+  const [harmony, setHarmony] = useState('analogous')
+  const colors = useMemo(() => {
+    const offsets = harmony === 'analogous' ? [0, 35, 70, 150, 210]
+      : harmony === 'complementary' ? [0, 180, 20, 200, 90]
+        : harmony === 'triadic' ? [0, 120, 240, 30, 270]
+          : [0, 8, 16, 24, 32]
+    return offsets.map((off, i) => {
+      const h = ((hue + off) % 360 + 360) % 360
+      const s = harmony === 'monochrome' ? 65 : 55 + ((i * 13) % 30)
+      const l = harmony === 'monochrome' ? 32 + i * 12 : 45 + ((i * 11) % 25)
+      return rgbToHex(hslToRgb({ h, s, l }))
+    })
+  }, [hue, harmony])
+  return (
+    <ToolShell icon="Palette" title="مولّد لوحات ألوان متناسقة" desc="اختر درجة لون وأسلوب تناسق وانسخ أي لون بنقرة.">
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-2 text-[11px] font-bold text-slate-400">الدرجة
+          <input type="range" min="0" max="360" value={hue} onChange={(e) => setHue(Number(e.target.value))} className="w-36 accent-emerald-400" aria-label="درجة اللون" />
+          <span dir="ltr">{hue}°</span>
+        </label>
+        <label className="text-[11px] font-bold text-slate-400">الأسلوب
+          <select value={harmony} onChange={(e) => setHarmony(e.target.value)} className={`${inputCls} ms-1 w-36`}>
+            <option value="analogous">متجاور Analogous</option>
+            <option value="complementary">متمم Complementary</option>
+            <option value="triadic">ثلاثي Triadic</option>
+            <option value="monochrome">أحادي Monochrome</option>
+          </select>
+        </label>
+      </div>
+      <div className="mt-3 grid grid-cols-5 gap-2">
+        {colors.map((hex) => (
+          <button key={hex} type="button" onClick={() => copyText(hex, pushToast, `نُسخ اللون ${hex}`)} className="overflow-hidden rounded-xl border border-white/10 text-left transition hover:scale-[1.03]" dir="ltr">
+            <span className="block h-14 w-full" style={{ background: hex }} />
+            <span className="block bg-black/30 px-2 py-1 text-center font-mono text-[10px] font-bold text-slate-100">{hex}</span>
+          </button>
+        ))}
+      </div>
+      <div className="mt-2"><CopyButton text={colors.join(', ')} pushToast={pushToast} label="نسخ الكل" /></div>
+    </ToolShell>
+  )
+}
+
+function ShareLinksTool({ pushToast }) {
+  const [tab, setTab] = useState('wa')
+  const [phone, setPhone] = useState('')
+  const [message, setMessage] = useState('')
+  const [email, setEmail] = useState('')
+  const [subject, setSubject] = useState('')
+  const [body, setBody] = useState('')
+  const waLink = useMemo(() => {
+    const digits = phone.replace(/\D/g, '')
+    return digits ? `https://wa.me/${digits}${message ? `?text=${encodeURIComponent(message)}` : ''}` : ''
+  }, [phone, message])
+  const mailLink = useMemo(() => {
+    const params = new URLSearchParams()
+    if (subject) params.set('subject', subject)
+    if (body) params.set('body', body)
+    const qs = params.toString()
+    return email ? `mailto:${email}${qs ? `?${qs}` : ''}` : ''
+  }, [email, subject, body])
+  const link = tab === 'wa' ? waLink : mailLink
+  return (
+    <ToolShell icon="Send" title="منشئ روابط مشاركة" desc="روابط واتساب wa.me وبريد mailto جاهزة للنسخ أو الفتح — تُبنى محليًا.">
+      <div className="flex gap-1.5 mb-3">
+        <button type="button" onClick={() => setTab('wa')} className={tab === 'wa' ? primaryCls : ghostCls}>واتساب</button>
+        <button type="button" onClick={() => setTab('mail')} className={tab === 'mail' ? primaryCls : ghostCls}>بريد إلكتروني</button>
+      </div>
+      {tab === 'wa' ? (
+        <div className="space-y-2">
+          <label className="block text-[11px] font-bold text-slate-400">رقم الهاتف الدولي (أرقام فقط)
+            <input value={phone} onChange={(e) => setPhone(e.target.value)} className={`${inputCls} mt-1`} dir="ltr" placeholder="9705xxxxxxxx" aria-label="رقم واتساب" />
+          </label>
+          <label className="block text-[11px] font-bold text-slate-400">الرسالة المسبقة
+            <textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={3} className={`${textareaCls} mt-1`} aria-label="رسالة واتساب" />
+          </label>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <label className="block text-[11px] font-bold text-slate-400">البريد المستلم
+            <input value={email} onChange={(e) => setEmail(e.target.value)} className={`${inputCls} mt-1`} dir="ltr" placeholder="name@example.com" aria-label="البريد المستلم" />
+          </label>
+          <label className="block text-[11px] font-bold text-slate-400">الموضوع
+            <input value={subject} onChange={(e) => setSubject(e.target.value)} className={`${inputCls} mt-1`} aria-label="موضوع البريد" />
+          </label>
+          <label className="block text-[11px] font-bold text-slate-400">نص الرسالة
+            <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={3} className={`${textareaCls} mt-1`} aria-label="نص البريد" />
+          </label>
+        </div>
+      )}
+      {link ? (
+        <div className="mt-3 flex items-center gap-2">
+          <p className="min-w-0 flex-1 break-all rounded-xl bg-black/25 px-3 py-2.5 font-mono text-[11px] text-emerald-200" dir="ltr">{link}</p>
+          <CopyButton text={link} pushToast={pushToast} />
+          <a href={link} target="_blank" rel="noreferrer" className={ghostCls}>فتح</a>
+        </div>
+      ) : <p className="mt-2 text-[11px] text-slate-500">أدخل البيانات لبناء الرابط.</p>}
+    </ToolShell>
+  )
+}
+
 const TOOL_DEFS = [
   { id: 'text-stats', title: 'محلل النص', desc: 'كلمات وقراءة وكلام', icon: 'BarChart3', Component: TextStatsTool },
   { id: 'text-transform', title: 'تحويل النص', desc: 'حالة وslug وأسطر', icon: 'Type', Component: TextTransformTool },
@@ -757,6 +1220,21 @@ const TOOL_DEFS = [
   { id: 'palette', title: 'لوحة صورة', desc: 'ألوان سائدة', icon: 'Image', Component: PaletteTool },
   { id: 'markdown', title: 'Markdown آمن', desc: 'معاينة HTML حية', icon: 'FileText', Component: MarkdownTool },
   { id: 'decision', title: 'اختيار عشوائي', desc: 'خلط ونرد', icon: 'Sparkles', Component: DecisionTool },
+  { id: 'roman', title: 'أرقام رومانية', desc: 'عربي ↔ روماني', icon: 'Type', Component: RomanTool },
+  { id: 'morse', title: 'شفرة مورس', desc: 'نص ↔ نقاط وشرطات', icon: 'Radio', Component: MorseTool },
+  { id: 'caesar', title: 'شفرة سيزار', desc: 'إزاحة وفك تشفير', icon: 'Lock', Component: CaesarTool },
+  { id: 'base-convert', title: 'محول الأساس العددي', desc: 'ثنائي/ثماني/عشري/16', icon: 'Code2', Component: BaseConvertTool },
+  { id: 'countdown', title: 'عدّاد تنازلي', desc: 'ساعات ودقائق وثوانٍ', icon: 'Clock', Component: CountdownTool },
+  { id: 'bmi', title: 'حاسبة BMI', desc: 'مؤشر كتلة الجسم', icon: 'Heart', Component: BmiTool },
+  { id: 'percent', title: 'حاسبة النسب', desc: 'نسبة وتغير وزيادة', icon: 'Calculator', Component: PercentTool },
+  { id: 'bill', title: 'تقسيم الفاتورة', desc: 'بقشيش وأشخاص', icon: 'Wallet', Component: BillTool },
+  { id: 'passphrase', title: 'عبارة مرور', desc: 'كلمات سهلة الحفظ', icon: 'Key', Component: PassphraseTool },
+  { id: 'base32', title: 'Base32', desc: 'ترميز UTF-8', icon: 'FileCode2', Component: Base32Tool },
+  { id: 'jsonpath', title: 'مسار JSON', desc: 'استخراج قيمة بمسار', icon: 'Search', Component: JsonPathTool },
+  { id: 'csvstats', title: 'إحصائيات CSV', desc: 'متوسط وأعلى وأدنى', icon: 'BarChart3', Component: CsvStatsTool },
+  { id: 'fakedata', title: 'بيانات وهمية', desc: 'صفوف اختبار عربية', icon: 'Users', Component: FakeDataTool },
+  { id: 'palette-gen', title: 'لوحات ألوان', desc: 'تناسق لوني فوري', icon: 'Palette', Component: PaletteGenTool },
+  { id: 'sharelinks', title: 'روابط مشاركة', desc: 'واتساب وبريد جاهزة', icon: 'Send', Component: ShareLinksTool },
 ]
 
 export default function PlatformToolkit() {
@@ -792,9 +1270,9 @@ export default function PlatformToolkit() {
             <div className="min-w-0 flex-1">
               <p className="text-[9.5px] tracking-widest text-emerald-300/80 font-bold uppercase">Platform Toolkit</p>
               <h1 className="text-lg md:text-2xl font-extrabold text-white leading-tight mt-0.5">صندوق أدوات المنصة</h1>
-              <p className="text-[11.5px] text-slate-300/90 mt-1 leading-relaxed">20 أداة عملية تعمل محلياً على جهازك دون إرسال بياناتك إلى خادم — نصوص وتطوير وتحويلات ومالية وألوان وصور.</p>
+              <p className="text-[11.5px] text-slate-300/90 mt-1 leading-relaxed">35 أداة عملية تعمل محلياً على جهازك دون إرسال بياناتك إلى خادم — نصوص وتطوير وتحويلات ومالية وألوان وصور وشفرات.</p>
             </div>
-            <span className="chip shrink-0 border-emerald-300/30 bg-emerald-400/10 text-emerald-100">20 أداة · بلا مفاتيح</span>
+            <span className="chip shrink-0 border-emerald-300/30 bg-emerald-400/10 text-emerald-100">35 أداة · بلا مفاتيح</span>
           </div>
         </section>
 
