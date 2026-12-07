@@ -712,6 +712,15 @@ function CloudTab() {
   const [cloudChecking, setCloudChecking] = useState(false)
   const [cloudCheckedAt, setCloudCheckedAt] = useState('')
   const [offerFilter, setOfferFilter] = useState('all')
+  const [computeTargets, setComputeTargets] = useState(() => { try { return JSON.parse(localStorage.getItem('aios_compute_targets_v1') || '{}') } catch { return {} } })
+  const setComputeTarget = (id, status) => {
+    setComputeTargets((prev) => {
+      const next = { ...prev, [id]: status }
+      try { localStorage.setItem('aios_compute_targets_v1', JSON.stringify(next)) } catch { /* ignore */ }
+      return next
+    })
+    pushToast(status === 'running' ? 'عُلّم الهدف كعامل — تأكد أن الخادم الفعلي يعمل من مزوده' : 'حُدّثت حالة هدف الحاسوب', 'ok')
+  }
   const cloudHealth = async () => {
     setCloudChecking(true)
     const started = performance.now()
@@ -896,6 +905,57 @@ function CloudTab() {
         {!FREE_COMPUTE_OFFERS.some((o) => offerFilter === 'all' || o.cat === offerFilter) && <p className="text-center text-[11px] text-slate-500 py-4">لا خيارات في هذه الفئة.</p>}
         <p className="text-[9.5px] text-slate-500 mt-2 leading-relaxed">
           أقوى خطة مجانية مركّبة: BlueServers/ishosting/OSUOSL لخادم كبير قابل للتجديد بعد نشر المشروع مفتوح المصدر ← Modal شهريًا لنقاط GPU ← Kaggle أسبوعيًا للاختبارات ← Oracle الدائم كاحتياط وتخزين.
+        </p>
+      </div>
+
+      <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3">
+        <div className="flex items-center gap-2 mb-1">
+          <Icon name="Rocket" size={13} className="text-emerald-300" />
+          <h3 className="text-[12px] font-bold text-slate-100">تشغيل الحواسيب الأربعة الأطول مدة</h3>
+          <span className="chip ms-auto border-emerald-300/25 bg-emerald-400/[0.08] text-emerald-100">
+            {Object.values(computeTargets).filter((s) => s === 'running').length}/4 يعمل · {Object.values(computeTargets).filter((s) => s === 'applied' || s === 'approved').length} قيد المعالجة
+          </span>
+        </div>
+        <p className="text-[10px] text-slate-500 leading-relaxed mb-2">
+          هذه الحواسيب الأربعة الأطول مدة تُشغَّل عبر تقديمات رسمية (لا تفعيل فوري بلا حساب وقبول):
+          افتح صفحة التقديم الرسمية، أكمل بياناتك، ثم حدّث الحالة هنا. يبقى Oracle الحالي مستخدمًا للمنصة إلى حين قبول أي منها.
+          التأهيل المشترك: نشر AIOS بمستودع عام وترخيص OSI وجمهور وتبرير بالأرقام.
+        </p>
+        <div className="grid md:grid-cols-2 gap-1.5">
+          {[
+            { id: 'osuosl', name: 'OSU Open Source Lab', duration: 'استمراري للمؤهلين', specs: 'VM أو خادم كامل بمواصفات تُبنى حسب الحاجة', desc: 'الأعرق والأطول رسوخًا؛ يشترط ترخيص OSI ونموذج تطوير مفتوح وأثرًا ومجتمعًا نشطًا.', url: 'https://osuosl.org/services/hosting', cta: 'افتح طلب استضافة OSUOSL' },
+            { id: 'blueservers', name: 'BlueServers', duration: 'سنة قابلة للتجديد سنويًا', specs: 'VPS/مخصص؛ نموذج طلب حتى قرص 250GB+ ورام كبير بتبرير', desc: 'الأسرع مراجعة (3–5 أيام) والأوضح لطلب مواصفات كبيرة بالأرقام. يتطلب منظمة/فريقًا ومشروعًا حيًا وإقرارًا علنيًا.', url: 'https://blueservers.com/free-dedicated-server', cta: 'افتح تقديم BlueServers' },
+            { id: 'ishosting', name: 'ishosting Hosting for Good', duration: '12 شهرًا قابل للتجديد سنويًا', specs: 'VPS أو خادم مخصص بمواصفات تحددها المراجعة', desc: 'منحة بنية تحتية لمشاريع OSI أو منظمات غير ربحية نشطة باحتياج واضح ومجتمع ظاهر.', url: 'https://ishosting.com/en/for-good', cta: 'افتح تقديم ishosting' },
+            { id: 'simafri', name: 'Simafri VPS', duration: 'طالما المشروع حي ونشط', specs: 'مُدار: 2 vCPU · 4GB رام · 50GB NVMe + نسخ ليلية', desc: 'الأبسط تأهيلًا إن نُشر المشروع بترخيص معترف به وصيانة معلنة؛ الإدارة والنسخ على المؤسسة.', url: 'https://www.simafri.com/en/free-vps-for-open-source-projects/', cta: 'افتح تقديم Simafri' },
+          ].map((t) => {
+            const status = computeTargets[t.id] || 'not-started'
+            const statusMeta = {
+              'not-started': ['لم يبدأ', 'border-white/10 bg-white/[0.03] text-slate-300'],
+              applied: ['قُدّم — بانتظار المراجعة', 'border-amber-300/30 bg-amber-400/[0.10] text-amber-100'],
+              approved: ['قُبل — جارٍ الإعداد', 'border-sky-300/30 bg-sky-400/[0.10] text-sky-100'],
+              running: ['يعمل', 'border-emerald-300/35 bg-emerald-400/[0.12] text-emerald-100'],
+            }[status]
+            return (
+              <article key={t.id} className="rounded-xl border border-white/[0.06] bg-black/20 px-2.5 py-2.5">
+                <div className="flex items-center gap-1.5">
+                  <h4 className="text-[11px] font-bold text-slate-100" dir="ltr">{t.name}</h4>
+                  <span className={`chip ms-auto shrink-0 ${statusMeta[1]}`}>{statusMeta[0]}</span>
+                </div>
+                <p className="text-[9.5px] font-bold text-emerald-200/85 mt-1">{t.duration} · <span dir="auto">{t.specs}</span></p>
+                <p className="text-[10px] text-slate-400 leading-relaxed mt-1">{t.desc}</p>
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  <a href={t.url} target="_blank" rel="noopener noreferrer" onClick={() => setComputeTarget(t.id, status === 'not-started' ? 'applied' : status)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-400 px-2.5 py-1.5 text-[10.5px] font-extrabold text-[#052e22] hover:bg-emerald-300">
+                    <Icon name="Rocket" size={11} /> {t.cta}
+                  </a>
+                  <button type="button" onClick={() => setComputeTarget(t.id, 'approved')} disabled={status === 'approved' || status === 'running'} className="rounded-lg border border-white/10 px-2 py-1.5 text-[10px] font-bold text-slate-300 hover:bg-white/[0.06] disabled:opacity-40">قُبل طلبي</button>
+                  <button type="button" onClick={() => setComputeTarget(t.id, 'running')} disabled={status === 'running'} className="rounded-lg border border-emerald-300/25 bg-emerald-400/[0.08] px-2 py-1.5 text-[10px] font-bold text-emerald-100 hover:bg-emerald-400/[0.16] disabled:opacity-40">علّم كعامل</button>
+                </div>
+              </article>
+            )
+          })}
+        </div>
+        <p className="text-[9.5px] text-slate-500 mt-2 leading-relaxed">
+          تنبيه صدق: زر التقديم يفتح الصفحة الرسمية فقط — لا يُنشأ أي خادم قبل قبول المزود وتسليم بياناته. لا تعلّم «يعمل» إلا بعد استلام الخادم وتشغيله فعليًا.
         </p>
       </div>
 
