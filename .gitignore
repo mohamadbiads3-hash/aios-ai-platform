@@ -6,3 +6,6 @@ dist/
 !.env.example
 !.env.server.example
 .vercel
+
+.vercel
+.env*
