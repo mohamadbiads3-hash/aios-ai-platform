@@ -3641,6 +3641,12 @@ export default function Education() {
               ) : null}
             </section>
 
+            <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-sky-300/20 bg-sky-400/[0.06] p-3.5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-400 text-[#082f49]"><Icon name="Cloud" size={17} /></span>
+              <p className="min-w-0 flex-1 text-[11.5px] leading-relaxed text-sky-100">حاسوبك ممتلئ بالنماذج؟ بديل سحابي مجاني بلا بطاقة: نواة <b dir="ltr">aios-wan-cloud-video</b> على Kaggle GPU ‏T4 (‏16GB) في مجلد <span dir="ltr" className="font-mono">kaggle/wan-cloud</span> بالمستودع — نفس Wan يولّد سحابيًا ثم تنزّل المقطع. التفاصيل والبدائل في <span dir="ltr" className="font-mono">docs/CLOUD-MODELS-AR.md</span>.</p>
+              <a href="https://www.kaggle.com/code/mohamadbiadsy/aios-wan-cloud-video" target="_blank" rel="noreferrer" className={ghostBtn}><Icon name="ExternalLink" size={12} /> نواة Kaggle السحابية</a>
+            </div>
+
             <div className="grid gap-4 lg:grid-cols-[380px_1fr] items-start">
               <section className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4" aria-label="إعدادات توليد المقطع">
                 <h3 className="text-[12.5px] font-extrabold text-white">وصف المقطع</h3>
