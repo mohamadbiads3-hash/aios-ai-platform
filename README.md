@@ -1,21 +1,72 @@
-# AI Operating System
+# AI Operating System (AIOS)
 
-React/Vite application source with an Express backend for model requests.
+An Arabic/English AI platform in a single workspace: smart chat with live web
+research, an AI app builder, an education center with interactive exams, PC
+control through a local bridge, a 20-tool local toolkit, and support for local
+(Ollama/ComfyUI) and cloud models.
+
+Live demo: https://mohamad-aios-platform-gamma.vercel.app/
+
+Maintainer: Mohamadbiadsy
+
+## Features
+
+- **Chat & web research** — multi-source live answers (time, weather,
+  currency, news, Wikipedia, academic sources) and reading real content from
+  pasted URLs through a guarded server proxy.
+- **App Builder** — generate multi-file web apps with a sandboxed live
+  preview, quality gate and extended audit, snapshots/undo, ZIP and
+  deploy-bundle export, and build-from-reference-URL support.
+- **Education** — interactive quizzes and printable/downloadable exams
+  (math/geometry with drawn labeled shapes, up to 100 questions), flashcards
+  with spaced repetition, slides with presenter notes, mind maps, charts,
+  timelines, reports — and AI video generation (generated scenes with
+  cinematic camera motion recorded locally to WebM, no key required).
+- **PC Control** — mouse-first screen control through a local bridge
+  (screenshots, UIA clicks, window management, macros, emergency stop).
+- **Local models** — device-aware Ollama/ComfyUI integration that fits models
+  to your RAM/VRAM/CPU and frees memory before large models load.
+- **Platform** — command palette, shortcuts, backup/restore, PIN lock, PWA,
+  hidden owner console, and a browser-local toolkit (passwords, SHA, JSON/CSV
+  tools, regex, diff, colors/WCAG, converters, calculators, and more).
+
+## Quick start
+
+```bash
+npm ci
+npm run dev:full   # Vite on http://127.0.0.1:5173 + Express API on http://127.0.0.1:8787
+```
+
+Production build:
+
+```bash
+npm run build
+npm start          # serves dist/ and the API on PORT (default 8787)
+```
+
+Configuration uses placeholder examples only: `.env.example` (client-safe
+values) and `.env.server.example` (server-only secrets). Never commit real
+keys; provider/server secrets belong in server environment variables, never
+in browser code.
 
 ## Model integrations
 
-- **Manus models:** requested through the server-side Manus gateway in a supported deployment. Server credentials are not exposed to browser code.
-- **Ollama:** local models run through the user's local Ollama service without provider usage fees.
-- **Personal-key providers:** OpenRouter, Groq and Gemini are routed through fixed server-side provider adapters. Keys are held temporarily in page memory and sent to the app server per request; the server does not persist or log them.
+- **Ollama (local):** models run on your machine without provider fees;
+  optional local image generation through ComfyUI on port 8188.
+- **Cloud models:** routed through the app server; credentials stay
+  server-side. Personal provider keys are held in page memory and sent per
+  request; the server does not persist or log them.
+- **PC bridge (local only):** the optional control bridge runs on the user's
+  own machine with a per-session token; it is never hosted in the cloud.
 
-The unused legacy Whacka AI client, its unused knowledge-base client, and the old named-action mechanism have been removed. There are no active model calls to the legacy platform AI endpoint. Cloud vision and image generation are explicitly unavailable in this integration; they do not silently fall back to unrelated services.
+## Deployment
 
-## Build and run
+- **Vercel:** the project deploys as a Vite build plus serverless functions
+  under `api/` (see `vercel.json`).
+- **Docker:** a ready-made bundle lives in `deploy/` (multi-stage Dockerfile,
+  docker-compose, Arabic hosting guide). One container serves the built
+  frontend and the Express API on a single port.
 
-Install dependencies with `npm ci`. Run the frontend and backend together with `npm run dev:full`, or build the frontend with `npm run build` and start the server with `npm start`. Server configuration is documented in [`SERVER-SETUP.md`](SERVER-SETUP.md); `.env.server.example` contains placeholders only.
+## License
 
-## Remaining platform dependencies
-
-This cleanup is limited to the old **AI/model** integration; it is not a full migration away from the original app platform. Existing sign-in, database, file storage, payments, team, notifications and related features still use platform-specific services and configuration (including the variables shown in `.env.example`). Removing those services without replacing them with a compatible identity provider, database and storage backend would break core application features. Do not deploy the Manus gateway until a supported hosting platform and a verified JWT/JWKS identity contract are configured.
-
-The app's runtime records and uploaded files are not part of this source archive.
+MIT — see [LICENSE](LICENSE).
