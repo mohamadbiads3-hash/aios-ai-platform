@@ -3,6 +3,7 @@ import Icon from '../components/Icon'
 import Markdown from '../components/Markdown'
 import { EducationBoosters } from '../components/boosters/BuilderEduBoost'
 import { detectVideoEffect } from '../lib/sectionBoosters'
+import { buildWanWorkflow, composeWanPrompt, findVideoOutput, wanViewUrl, WAN_MODEL, WAN_NEGATIVE, WAN_STYLES, WAN_TEMPLATES, WAN_RESOLUTIONS } from '../lib/videoStudio'
 import { useApp } from '../hooks/useAppState'
 import { ollamaChat, cloudChat, keyedCloudChat, comfyGenerate, comfyPing, fileToBase64 } from '../engine'
 import { webResearch } from '../weblive'
@@ -1692,6 +1693,200 @@ export default function Education() {
   const [videoFps, setVideoFps] = useState(30)
   const [videoUploads, setVideoUploads] = useState([])
   const [videoEndCard, setVideoEndCard] = useState(true)
+  /* استوديو الفيديو الحقيقي (Wan على ComfyUI) */
+  const [wanPrompt, setWanPrompt] = useState('A young anime girl in a school uniform happily runs through a blooming cherry blossom park, petals floating in the air, tracking camera follows her from the side, joyful dynamic motion')
+  const [wanStyle, setWanStyle] = useState('anime')
+  const [wanNegative, setWanNegative] = useState(WAN_NEGATIVE)
+  const [wanRes, setWanRes] = useState('832x480')
+  const [wanFrames, setWanFrames] = useState(81)
+  const [wanFps, setWanFps] = useState(24)
+  const [wanSteps, setWanSteps] = useState(25)
+  const [wanCfg, setWanCfg] = useState(6)
+  const [wanSeed, setWanSeed] = useState('')
+  const [wanBusy, setWanBusy] = useState(false)
+  const [wanProgress, setWanProgress] = useState('')
+  const [wanModelReady, setWanModelReady] = useState(null)
+  const [wanClips, setWanClips] = useState([])
+  const [wanPreview, setWanPreview] = useState(null)
+  const [wanStartImage, setWanStartImage] = useState(null)
+  const wanAbortRef = useRef(false)
+  const comfyBase = String(settings.comfyHost || 'http://127.0.0.1:8188').replace(/\/+$/, '')
+  const checkWanModel = async () => {
+    try {
+      const r = await fetch(`${comfyBase}/object_info/UNETLoader`)
+      if (!r.ok) throw new Error(`http ${r.status}`)
+      const j = await r.json()
+      const list = j?.UNETLoader?.input?.required?.unet_name?.[0] || []
+      const ready = list.includes(WAN_MODEL)
+      setWanModelReady(ready)
+      return ready
+    } catch {
+      setWanModelReady(false)
+      return false
+    }
+  }
+  useEffect(() => { if (tab === 'videostudio') checkWanModel() }, [tab]) // eslint-disable-line react-hooks/exhaustive-deps
+  const generateWanVideo = async () => {
+    if (!wanPrompt.trim()) { pushToast('اكتب وصف المقطع أولًا (بالإنجليزية أفضل نتائج)', 'warn'); return }
+    const promptText = composeWanPrompt(wanPrompt, wanStyle)
+    setWanBusy(true)
+    wanAbortRef.current = false
+    const t0 = Date.now()
+    const tick = window.setInterval(() => {
+      if (!wanAbortRef.current) setWanProgress(`يولّد نموذج Wan المقطع على كرت الشاشة… ${Math.round((Date.now() - t0) / 1000)} ثانية — الدقة والطول الأعلى يأخذان وقتًا أطول`)
+    }, 1000)
+    try {
+      setWanProgress('يتحقق من نموذج Wan على ComfyUI…')
+      const ready = await checkWanModel()
+      if (!ready) throw new Error('نموذج Wan غير متاح على خادم ComfyUI (شغّل ComfyUI على 8188 ونزّل ملفات Wan) — أو استخدم «تحريك الصور» السريع بالأسفل')
+      let startImageName = null
+      if (wanStartImage?.file) {
+        setWanProgress('يرفع صورة البداية إلى ComfyUI…')
+        const form = new FormData()
+        form.append('image', wanStartImage.file, wanStartFileSafeName(wanStartImage.file))
+        form.append('overwrite', 'true')
+        const up = await fetch(`${comfyBase}/upload/image`, { method: 'POST', body: form })
+        if (!up.ok) throw new Error(`فشل رفع صورة البداية (${up.status})`)
+        const uj = await up.json()
+        startImageName = uj.name
+      }
+      const res = WAN_RESOLUTIONS[wanRes] || WAN_RESOLUTIONS['832x480']
+      const seed = wanSeed === '' ? Math.floor(Math.random() * 1000000000) : Math.trunc(Number(wanSeed)) || 0
+      const workflow = buildWanWorkflow({
+        prompt: promptText, negative: wanNegative, width: res.width, height: res.height,
+        frames: wanFrames, fps: wanFps, steps: wanSteps, cfg: wanCfg, seed, startImageName,
+        filenamePrefix: 'aios/wan-video',
+      })
+      setWanProgress('يُرسل الطلب إلى ComfyUI ويبدأ التوليد الحقيقي…')
+      const pr = await fetch(`${comfyBase}/prompt`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: workflow, client_id: 'aios-video-studio' }) })
+      if (!pr.ok) throw new Error(`رفض ComfyUI الطلب (${pr.status}): ${(await pr.text()).slice(0, 180)}`)
+      const pj = await pr.json()
+      const promptId = pj.prompt_id
+      if (!promptId) throw new Error('لم يُرجع ComfyUI معرّف مهمة')
+      while (!wanAbortRef.current) {
+        await new Promise((r) => window.setTimeout(r, 3000))
+        const hr = await fetch(`${comfyBase}/history/${promptId}`).catch(() => null)
+        if (!hr?.ok) continue
+        const hj = await hr.json()
+        const entry = hj[promptId]
+        if (!entry) continue
+        if (entry.status?.status_str === 'error') {
+          throw new Error(`فشل التوليد داخل ComfyUI: ${JSON.stringify(entry.status?.messages || '').slice(0, 240)}`)
+        }
+        const found = findVideoOutput(entry)
+        if (found) {
+          const clip = {
+            id: promptId, url: wanViewUrl(comfyBase, found), prompt: wanPrompt.trim(), fullPrompt: promptText,
+            style: wanStyle, seed, at: new Date().toLocaleString('ar'), frames: wanFrames, fps: wanFps, res: wanRes, startImage: Boolean(startImageName),
+          }
+          setWanClips((prev) => [clip, ...prev].slice(0, 12))
+          setWanPreview(clip)
+          pushToast('اكتمل توليد المقطع الحقيقي بنموذج Wan', 'ok')
+          break
+        }
+        if (entry.status?.status_str === 'success') break
+      }
+      if (wanAbortRef.current) pushToast('توقف الانتظار — قد يكمل ComfyUI التوليد في الخلفية', 'warn')
+    } catch (e) {
+      pushToast(`تعذّر توليد الفيديو: ${e?.message || 'خطأ'}`, 'warn')
+    } finally {
+      window.clearInterval(tick)
+      setWanBusy(false)
+      if (!wanAbortRef.current) setWanProgress('')
+    }
+  }
+  const wanStartFileSafeName = (file) => String(file?.name || 'start.png').replace(/[^\w.\-]+/g, '_') || 'start.png'
+  const sendWanClipToChat = async (clip) => {
+    try {
+      const resp = await fetch(clip.url)
+      if (!resp.ok) throw new Error(`http ${resp.status}`)
+      const blob = await resp.blob()
+      if (blob.size > 4200000) { pushToast('المقطع كبير على النقل المباشر للمحادثة — نزّله أولًا ثم أرفقه يدويًا من زر الإرفاق', 'warn'); return }
+      const dataUrl = await new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(blob) })
+      sessionStorage.setItem('aios_pending_chat_video', JSON.stringify({ name: 'aios-wan-video.webm', dataUrl: String(dataUrl), label: clip.prompt || '' }))
+      try { window.dispatchEvent(new Event('aios-pending-chat-video')) } catch { /* ignore */ }
+      pushToast('نُقل المقطع إلى المحادثة — أكمل الإرسال من هناك', 'ok')
+      window.location.hash = '#/chat'
+    } catch (e) {
+      pushToast(`تعذّر نقل المقطع للمحادثة: ${e?.message || 'خطأ'}`, 'warn')
+    }
+  }
+  const mergeWanClips = async () => {
+    if (wanBusy || wanClips.length < 2) return
+    setWanBusy(true)
+    wanAbortRef.current = false
+    try {
+      setWanProgress('يدمج المقاطع في فيلم واحد مع تعليقات لكل مشهد…')
+      const clips = [...wanClips].reverse()
+      const loadVideo = (src) => new Promise((resolve, reject) => {
+        const v = document.createElement('video')
+        v.crossOrigin = 'anonymous'; v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = src
+        v.onloadedmetadata = () => resolve(v)
+        v.onerror = () => reject(new Error('تعذّر تحميل مقطع للدمج'))
+        window.setTimeout(() => reject(new Error('انتهت مهلة تحميل مقطع')), 60000)
+      })
+      const first = await loadVideo(clips[0].url)
+      const W = first.videoWidth || 832
+      const H = first.videoHeight || 480
+      const cv = document.createElement('canvas')
+      cv.width = W; cv.height = H
+      const cx = cv.getContext('2d')
+      const stream = cv.captureStream(30)
+      const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm'
+      const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4000000 })
+      const chunks = []
+      rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data) }
+      const doneRec = new Promise((res) => { rec.onstop = res })
+      rec.start(200)
+      for (let ci = 0; ci < clips.length; ci += 1) {
+        if (wanAbortRef.current) break
+        const clip = clips[ci]
+        const v = ci === 0 ? first : await loadVideo(clip.url)
+        v.muted = true
+        setWanProgress(`يدمج المشهد ${ci + 1}/${clips.length}…`)
+        await v.play().catch(() => {})
+        await new Promise((resolve) => {
+          const draw = () => {
+            if (wanAbortRef.current || v.ended) { resolve(); return }
+            const scale = Math.max(W / (v.videoWidth || W), H / (v.videoHeight || H))
+            const dw = (v.videoWidth || W) * scale
+            const dh = (v.videoHeight || H) * scale
+            cx.fillStyle = '#000'; cx.fillRect(0, 0, W, H)
+            cx.drawImage(v, (W - dw) / 2, (H - dh) / 2, dw, dh)
+            const grad = cx.createLinearGradient(0, H - 100, 0, H)
+            grad.addColorStop(0, 'rgba(0,0,0,0)'); grad.addColorStop(1, 'rgba(0,0,0,0.8)')
+            cx.fillStyle = grad; cx.fillRect(0, H - 100, W, 100)
+            cx.fillStyle = 'rgba(255,255,255,.96)'
+            cx.font = `700 ${Math.round(W * 0.03)}px Tahoma, Arial`
+            cx.textAlign = 'center'
+            try { cx.direction = 'rtl' } catch { /* ignore */ }
+            cx.fillText(`مشهد ${ci + 1}: ${String(clip.prompt || '').slice(0, 80)}`, W / 2, H - 30, W - 80)
+            window.requestAnimationFrame(draw)
+          }
+          v.onended = () => resolve()
+          draw()
+          window.setTimeout(() => { if (!v.ended) { try { v.pause() } catch { /* ignore */ } resolve() } }, 30000)
+        })
+        try { v.pause(); v.removeAttribute('src'); v.load() } catch { /* ignore */ }
+      }
+      rec.stop()
+      await doneRec
+      const blob = new Blob(chunks, { type: 'video/webm' })
+      if (!blob.size) throw new Error('أنتج الدمج ملفًا فارغًا')
+      const clip = {
+        id: `merged_${Date.now()}`, url: URL.createObjectURL(blob), prompt: `فيلم مدمج من ${clips.length} مقاطع`, fullPrompt: '',
+        style: 'merged', seed: 0, at: new Date().toLocaleString('ar'), frames: 0, fps: 30, res: `${W}×${H}`, startImage: false, merged: true,
+      }
+      setWanClips((prev) => [clip, ...prev].slice(0, 12))
+      setWanPreview(clip)
+      pushToast('اكتمل دمج المقطع في فيلم واحد', 'ok')
+    } catch (e) {
+      pushToast(`تعذّر الدمج: ${e?.message || 'خطأ'}`, 'warn')
+    } finally {
+      setWanBusy(false)
+      setWanProgress('')
+    }
+  }
   const onVideoUploads = async (fileList) => {
     const files = [...(fileList || [])].filter((f) => f.type.startsWith('image/')).slice(0, 8)
     const loaded = []
@@ -2558,6 +2753,7 @@ export default function Education() {
             { id: 'audio', label: 'ملخص صوتي', icon: 'Mic' },
             { id: 'slides', label: 'مجموعة شرائح', icon: 'Presentation' },
             { id: 'video', label: 'فيديو ذكاء اصطناعي', icon: 'Clapperboard' },
+            { id: 'videostudio', label: 'استوديو فيديو حقيقي', icon: 'Film' },
             { id: 'mindmap', label: 'خريطة ذهنية', icon: 'Brain' },
             { id: 'chart', label: 'مخطط بياني', icon: 'BarChart3' },
             { id: 'timeline', label: 'خط زمني', icon: 'History' },
@@ -3315,8 +3511,177 @@ export default function Education() {
           </div>
         )}
 
+        {tab === 'videostudio' && (
+          <div className="mt-4 space-y-3">
+            <section className="rounded-2xl border border-emerald-300/20 bg-gradient-to-l from-emerald-500/[0.08] to-transparent p-4" aria-label="حالة نموذج الفيديو">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-400 text-[#052e22]"><Icon name="Film" size={19} /></span>
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-[14px] font-extrabold text-white">استوديو الفيديو الحقيقي — Wan2.1 على كرت جهازك</h2>
+                  <p className="mt-0.5 text-[11px] leading-relaxed text-slate-400">توليد مقاطع متحركة فعليًا (شخصيات تمشي وتتحدث وتتحرك، أنمي، لقطات تعليمية) بنموذج Wan عبر ComfyUI على <span dir="ltr">127.0.0.1:8188</span> — لا صور ثابتة. كل مقطع يُولّد كاملًا على كرت الشاشة ثم يُعرض هنا.</p>
+                </div>
+                <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-extrabold ${wanModelReady === true ? 'bg-emerald-400/15 text-emerald-200' : wanModelReady === false ? 'bg-rose-500/15 text-rose-200' : 'bg-white/[0.06] text-slate-300'}`}>
+                  <span className={`h-2 w-2 rounded-full ${wanModelReady === true ? 'bg-emerald-400' : wanModelReady === false ? 'bg-rose-400' : 'bg-slate-400'}`} />
+                  {wanModelReady === true ? 'نموذج Wan جاهز' : wanModelReady === false ? 'النموذج غير متاح' : 'لم يُفحص بعد'}
+                </span>
+                <button type="button" onClick={() => checkWanModel()} className={ghostBtn}><Icon name="RefreshCw" size={12} /> فحص النموذج</button>
+              </div>
+              {wanModelReady === false ? (
+                <p className="mt-2 rounded-xl border border-amber-300/25 bg-amber-400/[0.07] px-3 py-2 text-[11px] leading-relaxed text-amber-100">
+                  شغّل ComfyUI على المنفذ 8188 وضع هذه الملفات في مجلدات النماذج: <span dir="ltr" className="font-mono">wan2.1_t2v_1.3B_bf16.safetensors</span> في <span dir="ltr" className="font-mono">models/diffusion_models</span>، و<span dir="ltr" className="font-mono">umt5_xxl_int8_convrot.safetensors</span> في <span dir="ltr" className="font-mono">models/text_encoders</span>، و<span dir="ltr" className="font-mono">wan_2.1_vae.safetensors</span> في <span dir="ltr" className="font-mono">models/vae</span> (من مستودع Comfy-Org/Wan_2.1_ComfyUI_Repackaged على HuggingFace). حتى تجهّزه، «تحريك الصور» في تبويب الفيديو يعمل فورًا.
+                </p>
+              ) : null}
+            </section>
+
+            <div className="grid gap-4 lg:grid-cols-[380px_1fr] items-start">
+              <section className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4" aria-label="إعدادات توليد المقطع">
+                <h3 className="text-[12.5px] font-extrabold text-white">وصف المقطع</h3>
+                <div className="mt-2 flex flex-wrap gap-1.5" aria-label="أنماط بصرية">
+                  {WAN_STYLES.map((s) => (
+                    <button key={s.id} type="button" onClick={() => setWanStyle(s.id)} className={wanStyle === s.id ? primaryBtn : ghostBtn}>{s.label}</button>
+                  ))}
+                </div>
+                <div className="mt-3">
+                  <label htmlFor="edu-wan-prompt" className={labelCls}>الوصف (الإنجليزية أدقّ مع النموذج)</label>
+                  <textarea id="edu-wan-prompt" value={wanPrompt} onChange={(e) => setWanPrompt(e.target.value)} rows={4} className={`${fieldCls} resize-y`} dir="auto" placeholder="مثال: a cat playing with yarn in a sunny room, tracking camera…" />
+                </div>
+                <div className="mt-3">
+                  <span className={labelCls}>قوالب جاهزة — انقر لاستخدامها</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {WAN_TEMPLATES.map((t) => (
+                      <button key={t.id} type="button" className={ghostBtn} onClick={() => { setWanPrompt(t.prompt); pushToast(`حُمّل قالب: ${t.label}`, 'ok') }}>{t.label}</button>
+                    ))}
+                  </div>
+                </div>
+                <div className="mt-3">
+                  <label htmlFor="edu-wan-negative" className={labelCls}>السلبيات (ما يجب تجنّبه)</label>
+                  <input id="edu-wan-negative" value={wanNegative} onChange={(e) => setWanNegative(e.target.value)} className={fieldCls} dir="ltr" />
+                </div>
+                <div className="mt-3">
+                  <label htmlFor="edu-wan-start" className={labelCls}>صورة بداية اختيارية (تحريك من صورة I2V)</label>
+                  <input id="edu-wan-start" type="file" accept="image/*" className={fieldCls} onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    if (file) setWanStartImage({ file, url: URL.createObjectURL(file) })
+                    e.target.value = ''
+                  }} />
+                  {wanStartImage ? (
+                    <div className="mt-2 flex items-center gap-2">
+                      <img src={wanStartImage.url} alt="صورة البداية" className="h-12 w-20 rounded-lg border border-white/10 object-cover" />
+                      <span className="min-w-0 flex-1 truncate text-[10.5px] text-slate-400" dir="ltr">{wanStartImage.file.name}</span>
+                      <button type="button" className={ghostBtn} onClick={() => { try { URL.revokeObjectURL(wanStartImage.url) } catch { /* ignore */ } setWanStartImage(null) }}>إزالة</button>
+                    </div>
+                  ) : <p className="mt-1 text-[10px] leading-relaxed text-slate-500">إذا أرفقت صورة، سيبدأ المقطع منها ويحرّك محتواها حسب الوصف.</p>}
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <div>
+                    <label htmlFor="edu-wan-res" className={labelCls}>الدقة</label>
+                    <select id="edu-wan-res" value={wanRes} onChange={(e) => setWanRes(e.target.value)} className={fieldCls}>
+                      {Object.entries(WAN_RESOLUTIONS).map(([key, r]) => <option key={key} value={key}>{r.label}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="edu-wan-frames" className={labelCls}>طول المقطع (إطارات)</label>
+                    <select id="edu-wan-frames" value={wanFrames} onChange={(e) => setWanFrames(Number(e.target.value))} className={fieldCls}>
+                      <option value={49}>49 إطارًا (~ثانيتان)</option>
+                      <option value={81}>81 إطارًا (~3.4 ثانية)</option>
+                      <option value={97}>97 إطارًا (~4 ثوانٍ)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="edu-wan-fps" className={labelCls}>سرعة التشغيل</label>
+                    <select id="edu-wan-fps" value={wanFps} onChange={(e) => setWanFps(Number(e.target.value))} className={fieldCls}>
+                      <option value={16}>16 إطارًا/ثانية (أبطأ حركة)</option>
+                      <option value={24}>24 إطارًا/ثانية (سلاسة سينمائية)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="edu-wan-steps" className={labelCls}>خطوات الجودة</label>
+                    <select id="edu-wan-steps" value={wanSteps} onChange={(e) => setWanSteps(Number(e.target.value))} className={fieldCls}>
+                      <option value={20}>20 — أسرع</option>
+                      <option value={25}>25 — متوازن</option>
+                      <option value={30}>30 — أجود (أبطأ)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="edu-wan-cfg" className={labelCls}>الالتزام بالوصف CFG</label>
+                    <input id="edu-wan-cfg" type="number" min="1" max="12" step="0.5" value={wanCfg} onChange={(e) => setWanCfg(e.target.value)} className={fieldCls} dir="ltr" />
+                  </div>
+                  <div>
+                    <label htmlFor="edu-wan-seed" className={labelCls}>البذرة (فارغ = عشوائي)</label>
+                    <input id="edu-wan-seed" type="number" value={wanSeed} onChange={(e) => setWanSeed(e.target.value)} className={fieldCls} dir="ltr" placeholder="عشوائي" />
+                  </div>
+                </div>
+                <button type="button" onClick={generateWanVideo} disabled={wanBusy} className={`${primaryBtn} mt-3 w-full justify-center`}>
+                  <Icon name="Film" size={14} /> {wanBusy ? 'جارٍ التوليد على كرت الشاشة…' : wanStartImage ? 'ولّد مقطعًا من الصورة (حقيقي)' : 'ولّد مقطع فيديو حقيقي (Wan)'}
+                </button>
+                {wanBusy ? (
+                  <button type="button" onClick={() => { wanAbortRef.current = true }} className={`${ghostBtn} mt-1.5 w-full justify-center`}><Icon name="StopCircle" size={12} /> إيقاف الانتظار (قد يكمل الخادم في الخلفية)</button>
+                ) : null}
+                {wanProgress ? <p className="mt-2 text-center text-[11px] font-bold text-emerald-200" role="status">{wanProgress}</p> : null}
+                <p className="mt-2 text-[10px] leading-relaxed text-slate-500">التوليد على جهازك (RTX 4060): المقطع القصير يأخذ عادة ١–٥ دقائق حسب الدقة والخطوات. النتيجة WebM حقيقية بلا حدود استخدام.</p>
+              </section>
+
+              <section className="min-w-0 space-y-3" aria-label="معاينة وسجل المقاطع">
+                <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4">
+                  {wanPreview ? (
+                    <div>
+                      <video key={wanPreview.id} src={wanPreview.url} controls playsInline className="w-full rounded-xl bg-black" />
+                      <p className="mt-2 text-[10.5px] leading-relaxed text-slate-400" dir="auto">{wanPreview.prompt}{wanPreview.res ? ` · ${wanPreview.res}` : ''}{wanPreview.frames ? ` · ${wanPreview.frames} إطارًا` : ''} · {wanPreview.at}</p>
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        <a href={wanPreview.url} download="aios-wan-video.webm" className={primaryBtn}><Icon name="Download" size={12} /> تنزيل المقطع</a>
+                        <button type="button" onClick={() => sendWanClipToChat(wanPreview)} className={ghostBtn}><Icon name="Send" size={12} /> إرسال إلى المحادثة</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex min-h-[220px] flex-col items-center justify-center p-6 text-center">
+                      <Icon name="Film" size={34} className="text-slate-600" />
+                      <p className="mt-3 text-[13px] font-bold text-slate-200">لا مقطع بعد</p>
+                      <p className="mt-1 max-w-sm text-[11px] leading-relaxed text-slate-500">اختر نمطًا أو قالبًا، اكتب وصف الحركة، ثم ولّد — سيظهر المقطع الحقيقي هنا للتشغيل والتنزيل والإرسال للمحادثة.</p>
+                    </div>
+                  )}
+                </div>
+
+                <div className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-[12.5px] font-extrabold text-white">مقاطعك المولّدة ({wanClips.length})</h3>
+                    <span className="ms-auto flex gap-1.5">
+                      <button type="button" disabled={wanBusy || wanClips.length < 2} onClick={mergeWanClips} className={primaryBtn}><Icon name="Layers" size={12} /> دمج الكل في فيلم واحد</button>
+                    </span>
+                  </div>
+                  {wanClips.length ? (
+                    <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                      {wanClips.map((clip) => (
+                        <article key={clip.id} className="overflow-hidden rounded-xl border border-white/[0.08] bg-black/20">
+                          <video src={clip.url} muted playsInline preload="metadata" className="h-28 w-full bg-black object-cover" />
+                          <div className="p-2.5">
+                            <p className="line-clamp-2 text-[11px] leading-relaxed text-slate-200" dir="auto">{clip.prompt}</p>
+                            <p className="mt-0.5 text-[9.5px] text-slate-500">{WAN_STYLES.find((s) => s.id === clip.style)?.label || clip.style} · {clip.res} · {clip.at}</p>
+                            <div className="mt-1.5 flex flex-wrap gap-1">
+                              <button type="button" onClick={() => setWanPreview(clip)} className={ghostBtn}>عرض</button>
+                              <a href={clip.url} download="aios-wan-video.webm" className={ghostBtn}><Icon name="Download" size={11} /> تنزيل</a>
+                              <button type="button" onClick={() => sendWanClipToChat(clip)} className={ghostBtn}><Icon name="Send" size={11} /> للمحادثة</button>
+                              <button type="button" aria-label="حذف من القائمة" onClick={() => { setWanClips((prev) => prev.filter((c) => c.id !== clip.id)); if (wanPreview?.id === clip.id && !String(clip.url).startsWith('blob:')) setWanPreview(null) }} className={ghostBtn}><Icon name="Trash2" size={11} /></button>
+                            </div>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  ) : <p className="mt-2 text-[11px] leading-relaxed text-slate-500">ستظهر مقاطعك هنا بعد أول توليد — جرّب قالب «أنمي: فتاة تركض» أو اكتب وصف شخصية تتحرك.</p>}
+                  <p className="mt-2 text-[10px] leading-relaxed text-slate-500">«دمج الكل» يركّب المقاطع متسلسلة في فيلم واحد مع تعليق «مشهد N» أسفل كل مقطع. المقاطع المدمجة (blob) تعمل داخل الجلسة؛ نزّلها لحفظها.</p>
+                </div>
+              </section>
+            </div>
+          </div>
+        )}
+
         {tab === 'video' && (
-          <div className="mt-4 grid gap-4 lg:grid-cols-[360px_1fr]">
+          <div className="mt-4 space-y-3">
+            <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-emerald-300/25 bg-emerald-400/[0.07] px-4 py-3">
+              <Icon name="Film" size={18} className="text-emerald-300" />
+              <p className="min-w-0 flex-1 text-[12px] leading-relaxed text-emerald-100">تريد مقاطع حقيقية بشخصيات متحركة وأنمي وتعليمي بنموذج فيديو؟ جرّب <b>استوديو الفيديو الحقيقي</b> (Wan على كرت جهازك) — هذا القسم أدناه تحريك صور سريع فقط.</p>
+              <button type="button" onClick={() => setTab('videostudio')} className={primaryBtn}>افتح الاستوديو الحقيقي</button>
+            </div>
+            <div className="grid gap-4 lg:grid-cols-[360px_1fr]">
             <section className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4" aria-label="إعداد توليد الفيديو">
               <h2 className="text-[13px] font-extrabold text-white">توليد فيديو بالذكاء الاصطناعي</h2>
               <div className="mt-3 space-y-3">
@@ -3426,6 +3791,7 @@ export default function Education() {
                 </div>
               )}
             </section>
+            </div>
           </div>
         )}
 

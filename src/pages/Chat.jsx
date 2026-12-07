@@ -285,6 +285,43 @@ export default function Chat({ capabilityId, setCapabilityId }) {
 
   useEffect(() => { convIdRef.current = activeId }, [activeId])
   useEffect(() => { messagesRef.current = messages }, [messages])
+  /* استقبال مقطع مرسل من استوديو الفيديو في قسم التعليم (عند التحميل وعند كل وصول لهذا القسم) */
+  useEffect(() => {
+    let cancelled = false
+    const consumePending = async () => {
+      let raw = null
+      try { raw = sessionStorage.getItem('aios_pending_chat_video') } catch { /* ignore */ }
+      if (!raw) return
+      try { sessionStorage.removeItem('aios_pending_chat_video') } catch { /* ignore */ }
+      try {
+        const pending = JSON.parse(raw)
+        const blob = await (await fetch(pending.dataUrl)).blob()
+        const file = new File([blob], pending.name || 'aios-wan-video.webm', { type: blob.type || 'video/webm' })
+        let attachment = null
+        try {
+          const uploaded = await storage.upload(file, file.name)
+          attachment = { id: uid(), kind: 'video', url: uploaded.url, bucket: uploaded.bucket, path: uploaded.path, name: file.name, size: file.size }
+        } catch {
+          attachment = { id: uid(), kind: 'video', url: URL.createObjectURL(file), name: file.name, size: file.size }
+        }
+        setAttachments((prev) => (prev.some((a) => a.kind === 'video' && a.name === file.name) ? prev : [...prev, attachment]))
+        setDraft((prev) => prev || 'هذا مقطع فيديو مولّد من استوديو الفيديو الحقيقي في قسم التعليم — شغّله من المرفق.')
+        pushToast('وصل مقطع الفيديو من الاستوديو كمرفق — اضغط إرسال لعرضه داخل الرسالة', 'ok')
+      } catch {
+        if (!cancelled) pushToast('تعذّر استلام الفيديو من الاستوديو — أعد المحاولة من زر الإرسال للمحادثة', 'warn')
+      }
+    }
+    consumePending()
+    const onArrive = () => { consumePending() }
+    window.addEventListener('hashchange', onArrive)
+    window.addEventListener('aios-pending-chat-video', onArrive)
+    return () => {
+      cancelled = true
+      window.removeEventListener('hashchange', onArrive)
+      window.removeEventListener('aios-pending-chat-video', onArrive)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     if (skipSync.current && skipSync.current === activeId) {
