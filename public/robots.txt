@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://aios-original-mohamadbiadsy.vercel.app/sitemap.xml
+Sitemap: https://mohamad-aios-platform-gamma.vercel.app/sitemap.xml
