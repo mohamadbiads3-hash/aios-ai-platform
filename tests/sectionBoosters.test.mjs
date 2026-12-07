@@ -11,7 +11,10 @@ import {
   modelSizeGB, kvCacheGB, generationSeconds, cloudMonthlyCost, fitAssessment,
   parseHFModelRef, analyzeProjectFiles, minifyHtml, detectVideoEffect,
   comprehensionQuestions, definitionsFromText, timelineFromText, studyPlanDays,
+  computeProjectScores,
 } from '../src/lib/sectionBoosters.js'
+import { BUILDER_TEMPLATES, DESIGN_PALETTES, generateDesignTokens, pickBuilderModel } from '../src/lib/builder-protocol.js'
+import { PHONE_MODELS, recommendedPhoneModel } from '../src/lib/phoneModels.js'
 
 test('roman numerals round-trip', () => {
   assert.equal(toRoman(2024), 'MMXXIV')
@@ -150,6 +153,56 @@ test('video effect detection arabic', () => {
   assert.equal(detectVideoEffect('أمواج البحر عند الغروب'), 'waves')
   assert.equal(detectVideoEffect('سماء مليئة بالنجوم ليلًا'), 'stars')
   assert.equal(detectVideoEffect('a calm product shot'), 'dust')
+})
+
+test('project scores from analysis', () => {
+  const a = analyzeProjectFiles([{ name: 'index.html', content: '<html lang="ar"><head><title>تطبيق</title><meta name="viewport" content="width=device-width"></head><body><h1>مرحبا</h1></body></html>' }])
+  const s = computeProjectScores(a)
+  assert.equal(s.seo, 75)
+  assert.equal(s.security, 100)
+  assert.ok(s.overall >= 70 && s.overall <= 100)
+})
+
+test('builder templates produce runnable html', () => {
+  assert.ok(BUILDER_TEMPLATES.length >= 4)
+  for (const t of BUILDER_TEMPLATES) {
+    const files = t.files()
+    assert.ok(files.length >= 1)
+    assert.ok(files[0].content.includes('<!doctype html>'), t.id)
+    assert.ok(!files[0].content.includes('`'), t.id + ' must avoid nested backticks')
+  }
+})
+
+test('design tokens use palette colors', () => {
+  const { css, palette } = generateDesignTokens('ocean')
+  assert.ok(css.includes(palette.primary))
+  assert.ok(css.includes(':root'))
+  assert.ok(DESIGN_PALETTES.length >= 6)
+})
+
+test('pickBuilderModel chooses strongest coder that fits', () => {
+  const best = pickBuilderModel([
+    { name: 'llama3:latest', size: 4.7e9 },
+    { name: 'qwen2.5-coder:7b', size: 4.7e9 },
+    { name: 'qwen3-coder:30b', size: 19e9 },
+    { name: 'gemma4:26b', size: 17e9 },
+  ], 32)
+  assert.equal(best.name, 'qwen3-coder:30b')
+  assert.equal(best.fits, true)
+  assert.equal(pickBuilderModel([], 32), null)
+})
+
+test('phone models catalogue is well-formed', () => {
+  assert.ok(PHONE_MODELS.length >= 3)
+  const ids = new Set(PHONE_MODELS.map((m) => m.id))
+  assert.equal(ids.size, PHONE_MODELS.length)
+  for (const m of PHONE_MODELS) {
+    assert.ok(m.repo.includes('onnx-community'))
+    assert.ok(m.sizeWebGpuMB > 50 && m.sizeWasmMB > 50)
+    assert.ok(m.minRamGB >= 1)
+  }
+  assert.equal(recommendedPhoneModel({ deviceMemoryGB: 2, storageEstimateMB: 2000 }).id, 'smollm2-135m')
+  assert.equal(recommendedPhoneModel({ deviceMemoryGB: 8, storageEstimateMB: 5000 }).id, 'qwen2.5-0.5b')
 })
 
 test('study helpers', () => {

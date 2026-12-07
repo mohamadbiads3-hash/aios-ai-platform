@@ -1894,7 +1894,17 @@ ${research.notes}`
               <span className="text-[11px] font-semibold text-emerald-100">{planBusy ? 'يفكر…' : 'جارٍ البناء…'}</span>
             </div>
           )}
-          <BuilderBoosters files={files} activeFile={activeFile} projectTitle={projectTitle} />
+          <BuilderBoosters
+            files={files}
+            activeFile={activeFile}
+            projectTitle={projectTitle}
+            onApplyFiles={(newFiles, label) => {
+              setFiles(newFiles)
+              if (newFiles[0]) setActiveFile(newFiles[0].name)
+              setTab('preview')
+              pushToast(`طُبّق بنجاح: ${label}`, 'ok')
+            }}
+          />
           <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto scroll-thin px-3 md:px-4 py-3 space-y-3">
             {messages.map((m) =>
               m.role === 'user' ? (

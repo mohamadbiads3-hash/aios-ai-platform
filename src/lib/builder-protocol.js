@@ -586,3 +586,285 @@ export function qualityGate(files, html) {
   const okCount = rows.filter((r) => r.ok).length
   return { rows, ok: okCount === rows.length, okCount, total: rows.length }
 }
+
+/* ─── تقوية منشئ التطبيقات: لوحات تصميم + قوالب كاملة + اختيار النموذج الأقوى ─── */
+
+export const DESIGN_PALETTES = [
+  { id: 'emerald', label: 'زمردي ليلي', bg: '#070A12', surface: '#0D1220', primary: '#10B981', accent: '#2DD4BF', text: '#E2E8F0', muted: '#94A3B8' },
+  { id: 'ocean', label: 'محيطي', bg: '#04101F', surface: '#0A1E33', primary: '#0EA5E9', accent: '#38BDF8', text: '#E0F2FE', muted: '#7DD3FC' },
+  { id: 'sunset', label: 'غروب', bg: '#170B12', surface: '#241119', primary: '#F97316', accent: '#FB7185', text: '#FFF1E6', muted: '#FDBA74' },
+  { id: 'violet', label: 'بنفسجي', bg: '#0E0818', surface: '#1B1030', primary: '#8B5CF6', accent: '#E879F9', text: '#EDE9FE', muted: '#C4B5FD' },
+  { id: 'sand', label: 'رملي دافئ', bg: '#171310', surface: '#241C16', primary: '#D97706', accent: '#F59E0B', text: '#F5EFE6', muted: '#D6C7B2' },
+  { id: 'mono', label: 'أحادي حدّي', bg: '#0A0A0A', surface: '#171717', primary: '#FAFAFA', accent: '#A3A3A3', text: '#FAFAFA', muted: '#A3A3A3' },
+]
+
+export function generateDesignTokens(paletteId = 'emerald') {
+  const p = DESIGN_PALETTES.find((x) => x.id === paletteId) || DESIGN_PALETTES[0]
+  const css = `:root{
+  --bg:${p.bg}; --surface:${p.surface}; --primary:${p.primary}; --accent:${p.accent}; --text:${p.text}; --muted:${p.muted};
+  --radius:14px; --radius-lg:20px; --space:16px; --font:'Segoe UI',Tahoma,Arial,sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font)}
+.card{background:var(--surface);border:1px solid rgba(255,255,255,.08);border-radius:var(--radius-lg);padding:calc(var(--space)*1.25)}
+.btn-primary{background:var(--primary);color:#fff;border:0;border-radius:var(--radius);padding:10px 18px;font-weight:700;cursor:pointer}
+.btn-ghost{background:transparent;color:var(--text);border:1px solid rgba(255,255,255,.15);border-radius:var(--radius);padding:10px 18px;cursor:pointer}
+input,textarea,select{background:var(--surface);color:var(--text);border:1px solid rgba(255,255,255,.12);border-radius:var(--radius);padding:10px 12px;width:100%}
+.muted{color:var(--muted)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+`
+  const tailwind = `// theme.extend.colors من لوحة «${p.label}»
+module.exports = {
+  theme: { extend: { colors: {
+    bg: '${p.bg}', surface: '${p.surface}', primary: '${p.primary}', accent: '${p.accent}', ink: '${p.text}', muted: '${p.muted}',
+  } } },
+}`
+  return { palette: p, css, tailwind }
+}
+
+export function pickBuilderModel(models, ramGB = 32) {
+  const list = (Array.isArray(models) ? models : []).filter((m) => m && m.name)
+  if (!list.length) return null
+  const ram = Number(ramGB) || 32
+  const estimateGB = (m) => {
+    if (typeof m.size === 'number' && m.size > 1000000) return m.size / 1073741824
+    const pm = String(m.name).toLowerCase().match(/(\d+(?:\.\d+)?)b/)
+    return (pm ? Number(pm[1]) : 7) * 0.62
+  }
+  const scored = list.map((m) => {
+    const name = String(m.name).toLowerCase()
+    const pm = name.match(/(\d+(?:\.\d+)?)b/)
+    const params = pm ? Number(pm[1]) : 7
+    const estGB = Math.round(estimateGB(m) * 10) / 10
+    let score = params
+    if (name.includes('coder')) score += 100
+    if (name.includes('qwen3')) score += 15
+    if (name.includes('deepseek')) score += 10
+    if (estGB > ram * 0.85) score -= 60
+    else if (estGB > ram * 0.55) score -= 12
+    return { name: m.name, params, estGB, score }
+  }).sort((a, b) => b.score - a.score)
+  const best = scored[0]
+  return {
+    ...best,
+    fits: best.estGB <= ram * 0.85,
+    reason: best.name.toLowerCase().includes('coder') ? 'نموذج برمجة متخصص هو الأقوى المتاح محليًا ضمن ذاكرة جهازك' : 'الأقوى المتاح محليًا ضمن ذاكرة جهازك',
+  }
+}
+
+export const BUILDER_TEMPLATES = [
+  {
+    id: 'store', label: 'متجر إلكتروني', desc: 'منتجات وسلة شراء ومجموع فوري', icon: 'LayoutTemplate',
+    files: () => [{ name: 'index.html', content: STORE_APP }],
+  },
+  {
+    id: 'snake', label: 'لعبة الثعبان', desc: 'كانفس كاملة بلوحة مفاتيح وأزرار لمس', icon: 'Puzzle',
+    files: () => [{ name: 'index.html', content: SNAKE_APP }],
+  },
+  {
+    id: 'notes', label: 'دفتر ملاحظات', desc: 'إضافة وحذف وبحث محفوظة محليًا', icon: 'FileText',
+    files: () => [{ name: 'index.html', content: NOTES_APP }],
+  },
+  {
+    id: 'finance', label: 'لوحة مالية', desc: 'دخل ومصاريف ورسم أعمدة للفئات', icon: 'BarChart3',
+    files: () => [{ name: 'index.html', content: FINANCE_APP }],
+  },
+]
+
+const STORE_APP = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>متجري</title><style>
+*{box-sizing:border-box}body{margin:0;font-family:Tahoma,Arial;background:#070A12;color:#E2E8F0}
+header{position:sticky;top:0;background:#0D1220;border-bottom:1px solid rgba(255,255,255,.08);padding:14px 18px;display:flex;justify-content:space-between;align-items:center;z-index:2}
+h1{margin:0;font-size:20px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px;padding:18px}
+.card{background:#0D1220;border:1px solid rgba(255,255,255,.08);border-radius:16px;padding:14px}
+.emoji{font-size:38px}.price{color:#34D399;font-weight:800}
+button{background:#10B981;color:#052e22;border:0;border-radius:10px;padding:9px 14px;font-weight:700;cursor:pointer;width:100%}
+#cartBar{position:fixed;bottom:0;inset-inline:0;background:#0D1220;border-top:1px solid rgba(255,255,255,.1);padding:12px 18px;display:flex;justify-content:space-between;align-items:center}
+#cartBar button{width:auto}
+</style></head><body>
+<header><h1>🛍 متجري</h1><span>السلة: <b id="count">0</b> · المجموع: <b id="total" style="color:#34D399">0 ₪</b></span></header>
+<main class="grid" id="grid"></main>
+<div id="cartBar"><span id="cartText">سلتك فارغة</span><button id="checkout">إتمام الطلب</button></div>
+<script>
+var PRODUCTS=[
+ {name:'سماعات لاسلكية',price:149,emoji:'🎧'},{name:'ساعة ذكية',price:299,emoji:'⌚'},
+ {name:'حذاء رياضي',price:210,emoji:'👟'},{name:'حقيبة ظهر',price:120,emoji:'🎒'},
+ {name:'لوحة مفاتيح',price:180,emoji:'⌨️'},{name:'مصباح مكتب',price:75,emoji:'💡'},
+ {name:'زجاجة ماء',price:35,emoji:'💧'},{name:'دفتر ملاحظات',price:25,emoji:'📓'}];
+var cart={};
+function money(n){return n+' ₪'}
+function render(){
+ var g=document.getElementById('grid'); g.innerHTML='';
+ PRODUCTS.forEach(function(p,i){
+  var d=document.createElement('div'); d.className='card';
+  d.innerHTML='<div class="emoji">'+p.emoji+'</div><h3>'+p.name+'</h3><p class="price">'+money(p.price)+'</p>';
+  var b=document.createElement('button'); b.textContent=cart[i]?('في السلة ('+cart[i]+') — أضف أخرى'):'أضف إلى السلة';
+  b.onclick=function(){cart[i]=(cart[i]||0)+1; render()};
+  d.appendChild(b); g.appendChild(d);
+ });
+ var c=0,t=0; Object.keys(cart).forEach(function(k){c+=cart[k]; t+=cart[k]*PRODUCTS[k].price});
+ document.getElementById('count').textContent=c;
+ document.getElementById('total').textContent=money(t);
+ document.getElementById('cartText').textContent=c?('لديك '+c+' منتج — المجموع '+money(t)):'سلتك فارغة';
+}
+document.getElementById('checkout').onclick=function(){
+ var c=Object.keys(cart).length;
+ if(!c){alert('أضف منتجات أولًا');return}
+ alert('تم إرسال طلبك بنجاح! شكرًا لتسوقك معنا');
+ cart={}; render();
+};
+render();
+</script></body></html>`
+
+const SNAKE_APP = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>لعبة الثعبان</title><style>
+*{box-sizing:border-box}body{margin:0;font-family:Tahoma,Arial;background:#070A12;color:#E2E8F0;text-align:center}
+h1{margin:14px 0 4px}p{color:#94A3B8;margin:4px}
+canvas{background:#0D1220;border:2px solid #10B981;border-radius:12px;max-width:92vw}
+button{background:#10B981;color:#052e22;border:0;border-radius:10px;padding:10px 16px;font-weight:700;cursor:pointer;margin:3px;font-size:17px}
+</style></head><body>
+<h1>🐍 الثعبان</h1><p>النقاط: <b id="score">0</b> · الأفضل: <b id="best">0</b></p>
+<canvas id="c" width="400" height="400"></canvas>
+<p id="msg">استخدم الأسهم أو الأزرار للتحكم</p>
+<button id="restart">↻ إعادة البدء</button>
+<div>
+<button data-d="up">⬆</button><br>
+<button data-d="left">⬅</button><button data-d="down">⬇</button><button data-d="right">➡</button>
+</div>
+<script>
+var cv=document.getElementById('c'),x=cv.getContext('2d'),N=20,cell=20;
+var snake,dir,food,score,timer;
+var best=Number(localStorage.getItem('snake-best')||0);
+document.getElementById('best').textContent=best;
+function placeFood(){food={x:Math.floor(Math.random()*N),y:Math.floor(Math.random()*N)}}
+function reset(){snake=[{x:10,y:10},{x:9,y:10},{x:8,y:10}];dir={x:1,y:0};score=0;placeFood();document.getElementById('score').textContent=0;document.getElementById('msg').textContent='انطلق!';clearInterval(timer);timer=setInterval(step,110)}
+function step(){
+ var h={x:snake[0].x+dir.x,y:snake[0].y+dir.y};
+ if(h.x<0||h.y<0||h.x>=N||h.y>=N||snake.some(function(s){return s.x===h.x&&s.y===h.y})){
+  clearInterval(timer);
+  if(score>best){best=score;localStorage.setItem('snake-best',best);document.getElementById('best').textContent=best}
+  document.getElementById('msg').textContent='انتهت اللعبة! نقاطك '+score+' — اضغط إعادة البدء';
+  return;
+ }
+ snake.unshift(h);
+ if(h.x===food.x&&h.y===food.y){score++;document.getElementById('score').textContent=score;placeFood()}else snake.pop();
+ x.fillStyle='#0D1220';x.fillRect(0,0,400,400);
+ x.fillStyle='#F87171';x.beginPath();x.arc(food.x*cell+10,food.y*cell+10,8,0,7);x.fill();
+ snake.forEach(function(s,i){x.fillStyle=i?'#34D399':'#10B981';x.fillRect(s.x*cell+1,s.y*cell+1,cell-2,cell-2)});
+}
+function setDir(d){var m={up:{x:0,y:-1},down:{x:0,y:1},left:{x:-1,y:0},right:{x:1,y:0}};var n=m[d];if(n.x===-dir.x&&n.y===-dir.y)return;dir=n}
+document.addEventListener('keydown',function(e){var k=e.key;if(k==='ArrowUp')setDir('up');else if(k==='ArrowDown')setDir('down');else if(k==='ArrowLeft')setDir('left');else if(k==='ArrowRight')setDir('right');else return;e.preventDefault()});
+document.querySelectorAll('[data-d]').forEach(function(b){b.onclick=function(){setDir(b.dataset.d)}});
+document.getElementById('restart').onclick=reset;
+reset();
+</script></body></html>`
+
+const NOTES_APP = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ملاحظاتي</title><style>
+*{box-sizing:border-box}body{margin:0;font-family:Tahoma,Arial;background:#070A12;color:#E2E8F0}
+.wrap{max-width:720px;margin:0 auto;padding:18px}
+h1{margin:4px 0 14px}
+textarea,input{width:100%;background:#0D1220;color:#E2E8F0;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:11px 12px;margin-bottom:9px}
+button{background:#10B981;color:#052e22;border:0;border-radius:10px;padding:10px 16px;font-weight:700;cursor:pointer}
+.note{background:#0D1220;border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:13px 15px;margin-top:10px;white-space:pre-wrap}
+.note small{color:#64748B;display:block;margin-top:7px}
+.del{background:transparent;color:#F87171;border:1px solid rgba(248,113,113,.4);padding:5px 10px;font-size:12px}
+.row{display:flex;justify-content:space-between;align-items:center}
+</style></head><body><div class="wrap">
+<h1>📝 ملاحظاتي</h1>
+<textarea id="txt" rows="3" placeholder="اكتب ملاحظتك هنا..."></textarea>
+<button id="add">+ إضافة الملاحظة</button>
+<input id="q" placeholder="ابحث في ملاحظاتك..." style="margin-top:14px">
+<div id="list"></div>
+</div><script>
+var KEY='my-notes-v1';
+function load(){try{return JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){return[]}}
+function save(n){localStorage.setItem(KEY,JSON.stringify(n))}
+function render(){
+ var q=document.getElementById('q').value.trim();
+ var list=document.getElementById('list'); list.innerHTML='';
+ load().filter(function(n){return !q||n.text.indexOf(q)>-1}).forEach(function(n,i){
+  var d=document.createElement('div'); d.className='note';
+  var head=document.createElement('div'); head.className='row';
+  var t=document.createElement('span'); t.textContent='ملاحظة';
+  var b=document.createElement('button'); b.className='del'; b.textContent='حذف';
+  b.onclick=function(){var a=load();a=a.filter(function(x){return x.id!==n.id});save(a);render()};
+  head.appendChild(t); head.appendChild(b);
+  var body=document.createElement('div'); body.textContent=n.text;
+  var meta=document.createElement('small'); meta.textContent=n.at;
+  d.appendChild(head); d.appendChild(body); d.appendChild(meta);
+  list.appendChild(d);
+ });
+ if(!list.children.length) list.innerHTML='<p style="color:#64748B">لا ملاحظات بعد — أضف أول ملاحظة.</p>';
+}
+document.getElementById('add').onclick=function(){
+ var t=document.getElementById('txt').value.trim(); if(!t)return;
+ var a=load(); a.unshift({id:Date.now(),text:t,at:new Date().toLocaleString('ar')}); save(a);
+ document.getElementById('txt').value=''; render();
+};
+document.getElementById('q').oninput=render;
+render();
+</script></body></html>`
+
+const FINANCE_APP = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>لوحتي المالية</title><style>
+*{box-sizing:border-box}body{margin:0;font-family:Tahoma,Arial;background:#070A12;color:#E2E8F0}
+.wrap{max-width:760px;margin:0 auto;padding:18px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:14px 0}
+.stat{background:#0D1220;border:1px solid rgba(255,255,255,.08);border-radius:16px;padding:16px;text-align:center}
+.stat b{font-size:21px;display:block;margin-top:5px}
+input,select{width:100%;background:#0D1220;color:#E2E8F0;border:1px solid rgba(255,255,255,.12);border-radius:11px;padding:10px 12px;margin-bottom:8px}
+button{background:#10B981;color:#052e22;border:0;border-radius:10px;padding:10px 16px;font-weight:700;cursor:pointer}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.item{display:flex;justify-content:space-between;background:#0D1220;border:1px solid rgba(255,255,255,.07);border-radius:12px;padding:9px 13px;margin-top:7px}
+canvas{background:#0D1220;border:1px solid rgba(255,255,255,.08);border-radius:16px;width:100%;margin-top:14px}
+</style></head><body><div class="wrap">
+<h1>💰 لوحتي المالية</h1>
+<div class="stats">
+ <div class="stat">الدخل<b id="inc" style="color:#34D399">0</b></div>
+ <div class="stat">المصاريف<b id="exp" style="color:#F87171">0</b></div>
+ <div class="stat">الرصيد<b id="bal">0</b></div>
+</div>
+<div class="row">
+ <input id="label" placeholder="الوصف (مثال: راتب / تسوق)">
+ <input id="amount" type="number" min="1" placeholder="المبلغ">
+ <select id="kind"><option value="in">دخل</option><option value="out">مصروف</option></select>
+ <select id="cat"><option>عام</option><option>طعام</option><option>مواصلات</option><option>تسوق</option><option>فواتير</option></select>
+</div>
+<button id="add">+ إضافة</button>
+<canvas id="chart" width="700" height="220"></canvas>
+<div id="list"></div>
+</div><script>
+var KEY='my-finance-v1';
+function load(){try{return JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){return[]}}
+function save(a){localStorage.setItem(KEY,JSON.stringify(a))}
+function render(){
+ var a=load(),inc=0,exp=0,byCat={};
+ a.forEach(function(x){if(x.kind==='in')inc+=x.amount;else{exp+=x.amount;byCat[x.cat]=(byCat[x.cat]||0)+x.amount}});
+ document.getElementById('inc').textContent=inc+' ₪';
+ document.getElementById('exp').textContent=exp+' ₪';
+ var bal=document.getElementById('bal'); bal.textContent=(inc-exp)+' ₪'; bal.style.color=inc-exp>=0?'#34D399':'#F87171';
+ var list=document.getElementById('list'); list.innerHTML='';
+ a.forEach(function(x){
+  var d=document.createElement('div'); d.className='item';
+  d.innerHTML='<span>'+x.label+' <small style="color:#64748B">('+x.cat+')</small></span><b style="color:'+(x.kind==='in'?'#34D399':'#F87171')+'">'+(x.kind==='in'?'+':'-')+x.amount+' ₪</b>';
+  list.appendChild(d);
+ });
+ var cv=document.getElementById('chart'),c=cv.getContext('2d');
+ c.clearRect(0,0,700,220); c.fillStyle='#94A3B8'; c.font='13px Tahoma';
+ var cats=Object.keys(byCat); if(!cats.length){c.fillText('أضف مصروفات لعرض الرسم البياني حسب الفئة',20,110);return}
+ var max=Math.max.apply(null,cats.map(function(k){return byCat[k]}));
+ var bw=Math.min(90,(660/cats.length)-18),x=30;
+ cats.forEach(function(k){
+  var h=(byCat[k]/max)*130;
+  c.fillStyle='#F97316'; c.fillRect(x,180-h,bw,h);
+  c.fillStyle='#E2E8F0'; c.fillText(k,x,205);
+  c.fillText(byCat[k]+'',x,172-h);
+  x+=bw+18;
+ });
+}
+document.getElementById('add').onclick=function(){
+ var label=document.getElementById('label').value.trim();
+ var amount=Number(document.getElementById('amount').value);
+ if(!label||!(amount>0)){alert('أدخل الوصف والمبلغ');return}
+ var a=load(); a.unshift({label:label,amount:amount,kind:document.getElementById('kind').value,cat:document.getElementById('cat').value});
+ save(a); document.getElementById('label').value=''; document.getElementById('amount').value=''; render();
+};
+render();
+</script></body></html>`

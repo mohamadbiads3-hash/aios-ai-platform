@@ -10,8 +10,9 @@ import {
   analyzeProjectFiles, minifyHtml, generateReadme, buildManifest, buildRobotsTxt,
   buildFaviconSvg, buildDeployInfo, frequentWords, extractiveSummary, readabilityEstimate,
   comprehensionQuestions, definitionsFromText, timelineFromText, trueFalseFromText,
-  splitSentences, studyPlanDays,
+  splitSentences, studyPlanDays, computeProjectScores,
 } from '../../lib/sectionBoosters'
+import { BUILDER_TEMPLATES, DESIGN_PALETTES, generateDesignTokens, pickBuilderModel } from '../../lib/builder-protocol'
 
 function fmtBytes(bytes) {
   if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(2)} MB`
@@ -41,9 +42,39 @@ const BUILDER_TOOLS = [
   { id: 'broken', label: 'روابط داخلية', icon: 'Link2' },
   { id: 'complexity', label: 'تعقيد الكود', icon: 'Gauge' },
   { id: 'deployinfo', label: 'معلومات النشر', icon: 'Rocket' },
+  { id: 'templates', label: 'قوالب تطبيقات كاملة', icon: 'LayoutTemplate' },
+  { id: 'design', label: 'نظام التصميم', icon: 'Palette' },
+  { id: 'scores', label: 'درجات الجودة', icon: 'Gauge' },
+  { id: 'bestmodel', label: 'النموذج المحلي الأقوى', icon: 'Cpu' },
+  { id: 'appicon', label: 'أيقونة التطبيق', icon: 'Image' },
 ]
 
-function BuilderTool({ active, files, activeFile, projectTitle, pushToast }) {
+function BuilderTool({ active, files, activeFile, projectTitle, pushToast, onApplyFiles, bestModel, currentModel, onApplyModel }) {
+  const [paletteId, setPaletteId] = useState('emerald')
+  const [iconLetter, setIconLetter] = useState('A')
+  const [iconPaletteId, setIconPaletteId] = useState('emerald')
+  const iconCanvasRef = useRef(null)
+  useEffect(() => {
+    if (active !== 'appicon') return
+    const cv = iconCanvasRef.current
+    if (!cv) return
+    const pal = DESIGN_PALETTES.find((p) => p.id === iconPaletteId) || DESIGN_PALETTES[0]
+    const ctx = cv.getContext('2d')
+    const grad = ctx.createLinearGradient(0, 0, 512, 512)
+    grad.addColorStop(0, pal.primary)
+    grad.addColorStop(1, pal.accent)
+    ctx.clearRect(0, 0, 512, 512)
+    ctx.fillStyle = grad
+    ctx.beginPath()
+    if (ctx.roundRect) ctx.roundRect(0, 0, 512, 512, 96)
+    else ctx.rect(0, 0, 512, 512)
+    ctx.fill()
+    ctx.fillStyle = '#FFFFFF'
+    ctx.font = '800 260px Tahoma, Arial'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(String(iconLetter || 'A').slice(0, 2), 256, 272)
+  }, [active, iconLetter, iconPaletteId])
   const analysis = useMemo(() => analyzeProjectFiles(files), [files])
   const activeContent = useMemo(() => {
     const found = (files || []).find((f) => f.name === activeFile)
@@ -275,19 +306,140 @@ function BuilderTool({ active, files, activeFile, projectTitle, pushToast }) {
         </div>
       )
     }
+    case 'templates':
+      return (
+        <div>
+          <p className="text-[11px] text-slate-400">تطبيقات كاملة جاهزة للتشغيل فورًا — التطبيق يستبدل ملفات المشروع الحالي (احفظ نسخة من اللقطات أولًا إن لزم).</p>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            {BUILDER_TEMPLATES.map((t) => (
+              <div key={t.id} className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-3">
+                <p className="flex items-center gap-1.5 text-[12px] font-extrabold text-white"><Icon name={t.icon} size={14} className="text-emerald-300" /> {t.label}</p>
+                <p className="mt-0.5 text-[10.5px] text-slate-400">{t.desc}</p>
+                <button type="button" className={`${boostPrimary} mt-2`} onClick={() => { if (!onApplyFiles) { pushToast('افتح مشروعًا من مساحة العمل أولًا', 'warn'); return } onApplyFiles(t.files(), t.label) }}>تطبيق القالب كاملًا</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )
+    case 'design': {
+      const tokens = generateDesignTokens(paletteId)
+      const pal = tokens.palette
+      const applyTokens = () => {
+        if (!onApplyFiles) { pushToast('افتح مشروعًا من مساحة العمل أولًا', 'warn'); return }
+        let next = (files || []).filter((f) => f.name !== 'design-tokens.css')
+        next = [...next, { name: 'design-tokens.css', content: tokens.css }]
+        if (next.some((f) => f.name === 'index.html')) {
+          next = next.map((f) => (f.name === 'index.html' && !f.content.includes('design-tokens.css') ? { ...f, content: f.content.replace(/<head([^>]*)>/i, '<head$1><link rel="stylesheet" href="design-tokens.css">') } : f))
+        }
+        onApplyFiles(next, `نظام التصميم: ${pal.label}`)
+      }
+      return (
+        <div>
+          <div className="flex flex-wrap gap-1.5">
+            {DESIGN_PALETTES.map((p) => (
+              <button key={p.id} type="button" onClick={() => setPaletteId(p.id)} aria-pressed={paletteId === p.id} className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold ${paletteId === p.id ? 'border-emerald-400/50 bg-emerald-500/[0.16] text-emerald-100' : 'border-white/[0.08] text-slate-300 hover:bg-white/[0.05]'}`}>
+                <span className="h-3.5 w-3.5 rounded" style={{ background: `linear-gradient(135deg, ${p.primary}, ${p.accent})` }} /> {p.label}
+              </button>
+            ))}
+          </div>
+          <pre className={`${boostOut} mt-2`} dir="ltr">{tokens.css}</pre>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            <button type="button" className={boostPrimary} onClick={applyTokens}><Icon name="Check" size={12} /> تطبيق على المشروع</button>
+            <button type="button" className={boostBtn} onClick={() => downloadTextFile('design-tokens.css', tokens.css)}><Icon name="Download" size={12} /> تنزيل CSS</button>
+            <button type="button" className={boostBtn} onClick={() => copyText(tokens.tailwind, pushToast)}><Icon name="Copy" size={12} /> نسخ ألوان Tailwind</button>
+          </div>
+        </div>
+      )
+    }
+    case 'scores': {
+      if (!files?.length) return <EmptyNote>لا ملفات بعد — ولّد مشروعًا أولًا لحساب درجاته.</EmptyNote>
+      const s = computeProjectScores(analysis)
+      const rows = [['SEO والظهور', s.seo], ['إمكانية الوصول', s.a11y], ['الأمان', s.security], ['الأداء (الحجم)', s.perf]]
+      return (
+        <div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+            {rows.map(([label, v]) => <StatMini key={label} label={label} value={`${v}/100`} />)}
+            <StatMini label="الدرجة الكلية" value={`${s.overall}/100`} hint={s.overall >= 80 ? 'ممتازة' : s.overall >= 55 ? 'جيدة' : 'تحتاج تحسينًا'} />
+          </div>
+          <div className="mt-2 space-y-1.5">
+            {rows.map(([label, v]) => (
+              <div key={label}>
+                <div className="mb-0.5 flex justify-between text-[10px] text-slate-400"><span>{label}</span><span dir="ltr">{v}</span></div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-white/[0.07]"><div className="h-full rounded-full bg-emerald-400" style={{ width: `${v}%` }} /></div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )
+    }
+    case 'bestmodel': {
+      if (!bestModel) return <EmptyNote>لا نماذج Ollama مقروءة الآن — شغّل Ollama على جهازك (مجاني تمامًا بلا مفاتيح) ثم افتح هذه الأداة. النماذج المحلية تعمل على جهازك دون أي رسوم أو مفاتيح API.</EmptyNote>
+      const isCurrent = currentModel === bestModel.name
+      return (
+        <div className="rounded-xl border border-emerald-300/20 bg-emerald-400/[0.06] p-3">
+          <p className="text-[12.5px] font-extrabold text-white" dir="ltr">{bestModel.name}</p>
+          <p className="mt-0.5 text-[11px] leading-relaxed text-slate-300">{bestModel.reason} · حجم تقديري {bestModel.estGB}GB · {bestModel.fits ? 'ضمن ذاكرة جهازك بالراحة' : 'أكبر من المريح لذاكرة جهازك — قد يبطئ التوليد'}</p>
+          {isCurrent ? <p className="mt-1.5 text-[11px] font-bold text-emerald-300">هذا هو النموذج المستخدم حاليًا في الاستوديو ✓</p> : (
+            <button type="button" className={`${boostPrimary} mt-2`} onClick={() => onApplyModel?.(bestModel.name)}><Icon name="Cpu" size={13} /> اجعله نموذج الاستوديو المحلي (مجاني بلا مفاتيح)</button>
+          )}
+          <p className="mt-1.5 text-[10px] text-slate-500">يعمل محليًا على Ollama في جهازك دون أي مفتاح API.</p>
+        </div>
+      )
+    }
+    case 'appicon': {
+      const pal = DESIGN_PALETTES.find((p) => p.id === iconPaletteId) || DESIGN_PALETTES[0]
+      return (
+        <div className="flex flex-wrap items-start gap-3">
+          <canvas ref={iconCanvasRef} width={512} height={512} className="h-28 w-28 rounded-[22%] border border-white/10 bg-white/[0.03]" aria-label="معاينة أيقونة التطبيق" />
+          <div className="min-w-[180px] flex-1 space-y-2">
+            <div>
+              <label className={boostLabel} htmlFor="appicon-letter">حرف/رمز الأيقونة</label>
+              <input id="appicon-letter" value={iconLetter} onChange={(e) => setIconLetter(e.target.value.slice(0, 2))} className={boostField} dir="ltr" />
+            </div>
+            <div>
+              <label className={boostLabel} htmlFor="appicon-pal">تدرّج الألوان</label>
+              <select id="appicon-pal" value={iconPaletteId} onChange={(e) => setIconPaletteId(e.target.value)} className={boostField}>
+                {DESIGN_PALETTES.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+              </select>
+            </div>
+            <button type="button" className={boostPrimary} onClick={() => {
+              const cv = iconCanvasRef.current
+              if (!cv) return
+              cv.toBlob((b) => { if (!b) return; const url = URL.createObjectURL(b); const a = document.createElement('a'); a.href = url; a.download = 'app-icon-512.png'; a.click(); window.setTimeout(() => URL.revokeObjectURL(url), 3000) }, 'image/png')
+              pushToast('نُزّلت أيقونة 512×512 PNG', 'ok')
+            }}><Icon name="Download" size={13} /> تنزيل PNG ‏512×512</button>
+            <p className="text-[10px] text-slate-500">الأسلوب: {pal.label} — صالحة كأيقونة تطبيق/PWA بعد التصغير.</p>
+          </div>
+        </div>
+      )
+    }
     default:
       return null
   }
 }
 
-export function BuilderBoosters({ files = [], activeFile = '', projectTitle = '' }) {
-  const { pushToast } = useApp()
+export function BuilderBoosters({ files = [], activeFile = '', projectTitle = '', onApplyFiles }) {
+  const { pushToast, ollama, settings, setSettings } = useApp()
   const [active, setActive] = useState('analyze')
+  const bestModel = useMemo(
+    () => pickBuilderModel(ollama?.models || [], (typeof navigator !== 'undefined' && navigator.deviceMemory) || 32),
+    [ollama],
+  )
   return (
     <div className="mx-3 mt-1 shrink-0 md:mx-4">
       <BoosterShell id="builder" title="أدوات تحليل المشروع ونشره" icon="LayoutTemplate">
         <ToolTabs tools={BUILDER_TOOLS} active={active} onChange={setActive} />
-        <BuilderTool active={active} files={files} activeFile={activeFile} projectTitle={projectTitle} pushToast={pushToast} />
+        <BuilderTool
+          active={active}
+          files={files}
+          activeFile={activeFile}
+          projectTitle={projectTitle}
+          pushToast={pushToast}
+          onApplyFiles={onApplyFiles}
+          bestModel={bestModel}
+          currentModel={settings.localModel}
+          onApplyModel={(name) => { setSettings({ provider: 'local', localModel: name }); pushToast(`فُعّل النموذج المحلي الأقوى: ${name}`, 'ok') }}
+        />
       </BoosterShell>
     </div>
   )

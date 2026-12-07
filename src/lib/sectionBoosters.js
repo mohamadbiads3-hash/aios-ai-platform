@@ -474,3 +474,15 @@ export function trueFalseFromText(text, limit = 6) {
     .slice(0, Math.max(1, Math.min(15, Number(limit) || 6)))
     .map((s) => ({ statement: s.replace(/\s+/g, ' ').trim() }))
 }
+
+export function computeProjectScores(analysis) {
+  if (!analysis) return null
+  const seoChecks = [analysis.seo?.hasTitle, analysis.seo?.hasMetaDescription, analysis.seo?.hasViewport, analysis.seo?.hasLang]
+  const seo = seoChecks.filter(Boolean).length * 25
+  const a11y = Math.max(0, 100 - (analysis.a11y?.length || 0) * 18)
+  const security = Math.max(0, (analysis.secretFindings?.length ? 15 : 100) - (analysis.insecure?.length || 0) * 12)
+  const bytes = analysis.totalBytes || 0
+  const perf = bytes < 100 * 1024 ? 100 : bytes < 300 * 1024 ? 85 : bytes < 800 * 1024 ? 65 : bytes < 2 * 1048576 ? 45 : 25
+  const overall = Math.round((seo + a11y + security + perf) / 4)
+  return { seo, a11y, security, perf, overall }
+}

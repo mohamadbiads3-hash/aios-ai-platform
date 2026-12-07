@@ -11,6 +11,7 @@ import {
   modelSizeGB, kvCacheGB, generationSeconds, cloudMonthlyCost, fitAssessment, parseHFModelRef,
 } from '../../lib/sectionBoosters'
 import { generatePassword } from '../../lib/toolkit'
+import { PHONE_MODELS, detectPhoneRuntime, recommendedPhoneModel, getPhoneEngine, clearPhoneModelCache } from '../../lib/phoneModels'
 
 function ErrorText({ err }) {
   if (!err) return null
@@ -458,6 +459,124 @@ const MODEL_TASKS = {
   vision: { label: 'فهم صور', size: 'حسب النموذج البصري', ctx: 'متوسط', note: 'اختر نموذجًا متعدد الوسائط (vision) صغيرًا أولًا للاختبار.' },
 }
 
+function PhoneModelsPanel({ pushToast }) {
+  const [runtime, setRuntime] = useState(null)
+  const [modelId, setModelId] = useState(PHONE_MODELS[0].id)
+  const [status, setStatus] = useState('idle')
+  const [progress, setProgress] = useState(null)
+  const [deviceUsed, setDeviceUsed] = useState('')
+  const [question, setQuestion] = useState('ما عاصمة فرنسا؟ أجب في سطر واحد.')
+  const [answer, setAnswer] = useState('')
+  const [errorText, setErrorText] = useState('')
+  const filesRef = useRef(new Map())
+  useEffect(() => {
+    detectPhoneRuntime().then((r) => { setRuntime(r); setModelId(recommendedPhoneModel(r).id) }).catch(() => {})
+  }, [])
+  const model = PHONE_MODELS.find((m) => m.id === modelId) || PHONE_MODELS[0]
+  const loadModel = async () => {
+    setErrorText('')
+    setStatus('loading')
+    setAnswer('')
+    setProgress(null)
+    filesRef.current = new Map()
+    try {
+      const engine = await getPhoneEngine()
+      try { engine.dispose() } catch { /* ignore */ }
+      const info = await engine.load(model.repo, (p) => {
+        if (p && p.file) {
+          filesRef.current.set(p.file, { loaded: p.loaded || 0, total: p.total || 0, pct: p.progress || 0 })
+          let loaded = 0
+          let total = 0
+          let maxPct = 0
+          filesRef.current.forEach((v) => { loaded += v.loaded; total += v.total; maxPct = Math.max(maxPct, v.pct || 0) })
+          setProgress({ pct: total ? Math.round((loaded / total) * 100) : Math.round(maxPct), file: p.file })
+        }
+      })
+      setDeviceUsed(`${info.device} · ${info.dtype}`)
+      setStatus('ready')
+      pushToast(`حُمّل نموذج ${model.label} على جهازك بنجاح`, 'ok')
+    } catch (e) {
+      setStatus('error')
+      setErrorText(String(e?.message || e).slice(0, 300))
+    }
+  }
+  const ask = async () => {
+    if (status !== 'ready') return
+    const q = question.trim()
+    if (!q) return
+    setErrorText('')
+    setAnswer('')
+    setStatus('generating')
+    try {
+      await (await getPhoneEngine()).generate([
+        { role: 'system', content: 'أنت مساعد عربي موجز ودقيق ومفيد. أجب باختصار واضح.' },
+        { role: 'user', content: q },
+      ], 160, (t) => setAnswer((p) => p + t))
+      setStatus('ready')
+    } catch (e) {
+      setStatus('ready')
+      setErrorText(String(e?.message || e).slice(0, 300))
+    }
+  }
+  const clearAll = async () => {
+    try { (await getPhoneEngine()).terminate() } catch { /* ignore */ }
+    await clearPhoneModelCache()
+    setStatus('idle')
+    setProgress(null)
+    setAnswer('')
+    setDeviceUsed('')
+    pushToast('حُذف النموذج من مخزن المتصفح على جهازك', 'ok')
+  }
+  return (
+    <div>
+      <div className="grid gap-2 sm:grid-cols-4">
+        <StatMini label="WebGPU على جهازك" value={runtime ? (runtime.webGpuAdapter ? 'متاح وسريع' : runtime.hasWebGpu ? 'واجهة بلا محول' : 'غير متاح (WASM)') : 'يفحص…'} />
+        <StatMini label="أنوية المعالج" value={runtime ? (runtime.cores || '—') : '—'} />
+        <StatMini label="رام الجهاز التقريبي" value={runtime?.deviceMemoryGB ? `${runtime.deviceMemoryGB} GB` : 'غير مُعلن'} />
+        <StatMini label="مساحة متصفح حرة تقديريًا" value={runtime?.storageEstimateMB ? `${runtime.storageEstimateMB} MB` : '—'} />
+      </div>
+      <p className="mt-2 text-[11px] leading-relaxed text-slate-400">هذه النماذج تعمل **داخل متصفح جهازك** (هاتف أو حاسوب) عبر WebGPU/WASM دون أي مفتاح أو خادم: تُنزّل مرة واحدة إلى مخزن المتصفح ثم تعمل محليًا حتى دون إنترنت.</p>
+      <div className="mt-2 grid gap-2 md:grid-cols-3">
+        {PHONE_MODELS.map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            onClick={() => { setModelId(m.id); setStatus('idle'); setAnswer(''); setProgress(null) }}
+            aria-pressed={modelId === m.id}
+            className={`rounded-xl border p-3 text-right transition ${modelId === m.id ? 'border-emerald-400/50 bg-emerald-500/[0.12]' : 'border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.05]'}`}
+          >
+            <span className="block text-[12px] font-extrabold text-white">{m.label}</span>
+            <span className="mt-0.5 block text-[10.5px] leading-relaxed text-slate-400">{m.desc}</span>
+            <span className="mt-1.5 block text-[10px] font-bold text-emerald-200" dir="ltr">{runtime?.webGpuAdapter ? m.sizeWebGpuMB : m.sizeWasmMB} MB · RAM ~{m.minRamGB}GB · {m.license}</span>
+          </button>
+        ))}
+      </div>
+      <div className="mt-3 flex flex-wrap gap-1.5">
+        <button type="button" className={boostPrimary} disabled={status === 'loading' || status === 'generating'} onClick={loadModel}>
+          <Icon name="Download" size={13} /> {status === 'loading' ? 'يُنزّل النموذج إلى الجهاز…' : status === 'ready' || status === 'generating' ? 'النموذج جاهز على الجهاز' : `تنزيل وتشغيل ${model.label.split('—')[0].trim()}`}
+        </button>
+        <button type="button" className={boostBtn} onClick={clearAll}><Icon name="Trash2" size={12} /> حذف النموذج من الجهاز</button>
+        {deviceUsed ? <span className="inline-flex items-center rounded-lg border border-emerald-300/25 bg-emerald-400/10 px-2.5 py-1.5 text-[10.5px] font-bold text-emerald-200" dir="ltr">{deviceUsed}</span> : null}
+      </div>
+      {progress ? (
+        <div className="mt-2">
+          <div className="h-2 overflow-hidden rounded-full bg-white/[0.07]">
+            <div className="h-full rounded-full bg-emerald-400 transition-all" style={{ width: `${progress.pct}%` }} />
+          </div>
+          <p className="mt-1 truncate text-[10px] text-slate-500" dir="ltr">{progress.pct}% · {progress.file}</p>
+        </div>
+      ) : null}
+      <ErrorText err={errorText} />
+      <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto]">
+        <input value={question} onChange={(e) => setQuestion(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') ask() }} className={boostField} placeholder="اسأل نموذج الهاتف المحلي…" aria-label="سؤال لنموذج الهاتف" />
+        <button type="button" className={boostPrimary} disabled={status !== 'ready'} onClick={ask}><Icon name="Send" size={13} /> {status === 'generating' ? 'يُجيب محليًا…' : 'اسأل النموذج'}</button>
+      </div>
+      {answer ? <p className={`${boostOut} mt-2`}>{answer}</p> : null}
+      {status === 'ready' && !answer ? <p className="mt-2 text-[10.5px] text-slate-500">النموذج يعمل الآن على جهازك — اسأله أي شيء وستظهر الإجابة مولّدة محليًا دون أي خادم.</p> : null}
+    </div>
+  )
+}
+
 function ModelsToolPanel({ active, pushToast }) {
   const { ollama, refreshOllama } = useApp()
   const [params, setParams] = useState(7)
@@ -498,6 +617,8 @@ function ModelsToolPanel({ active, pushToast }) {
   }, [paramInput])
 
   switch (active) {
+    case 'phone':
+      return <PhoneModelsPanel pushToast={pushToast} />
     case 'list': {
       const models = ollama?.models || []
       return (
@@ -778,6 +899,7 @@ const MODEL_TOOLS = [
   { id: 'ctx', label: 'سياق مقترح حسب RAM', icon: 'Database' },
   { id: 'trials', label: 'سجل تجارب النماذج', icon: 'ClipboardList' },
   { id: 'fit', label: 'فحص توافق الجهاز', icon: 'ShieldCheck' },
+  { id: 'phone', label: 'نماذج الهاتف (على الجهاز)', icon: 'Smartphone' },
 ]
 
 export function ModelsBoosters() {
