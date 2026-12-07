@@ -12,7 +12,7 @@ const DEFAULT_SETTINGS = {
   numCtx: 16384,
   webSearch: true,
   autoSpeak: false,
-  showThinking: true,
+  showThinking: false,
   autoRoute: true,
   userName: '',
   /* عناوين الخدمات المحلية ومسار التمرير */

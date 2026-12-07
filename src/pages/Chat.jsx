@@ -46,6 +46,17 @@ const MAX_ATTACHMENTS = 10
 const MAX_TEXT_CHARS = 20000
 const LEGENDARY_ROUTE_ID = '__legendary_all__'
 
+const SLASH_COMMANDS = [
+  { cmd: '/بحث', label: 'بحث ويب فوري', insert: 'ابحث في الويب عن: ' },
+  { cmd: '/ترجم', label: 'ترجمة للإنجليزية', insert: 'ترجم إلى الإنجليزية: ' },
+  { cmd: '/لخص', label: 'تلخيص', insert: 'لخّص التالي: ' },
+  { cmd: '/صورة', label: 'توليد صورة', insert: 'ارسم صورة عن: ' },
+  { cmd: '/جدول', label: 'تحويل لجدول', insert: 'حوّل المعلومات التالية إلى جدول Markdown واضح:\n' },
+  { cmd: '/كود', label: 'كتابة كود', insert: 'اكتب كودًا لـ: ' },
+  { cmd: '/قارن', label: 'مقارنة بين خيارين', insert: '/قارن ' },
+  { cmd: '/اشرح', label: 'شرح مبسط مع مثال', insert: 'اشرح ببساطة مع مثال عملي: ' },
+]
+
 export default function Chat({ capabilityId, setCapabilityId }) {
   const {
     settings, ollama, conversations, activeId, createConversation, updateConversation,
@@ -1027,6 +1038,9 @@ export default function Chat({ capabilityId, setCapabilityId }) {
     pushToast(`وضع ${s.label} مفعّل — اكتب طلبك`, 'info')
   }
 
+  const slashQuery = draft.startsWith('/') && !draft.includes('\n') ? draft.slice(1).trim() : null
+  const slashItems = slashQuery === null ? [] : SLASH_COMMANDS.filter((c) => !slashQuery || c.cmd.includes(`/${slashQuery}`) || c.label.includes(slashQuery))
+
   const showWelcome = messages.length === 0
 
   return (
@@ -1048,10 +1062,6 @@ export default function Chat({ capabilityId, setCapabilityId }) {
           </div>
         </div>
       )}
-
-      <div className="shrink-0 px-3 pt-2 md:px-6">
-        <ChatBoosters />
-      </div>
 
       {/* الرسائل */}
       <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto scroll-thin">
@@ -1186,17 +1196,7 @@ export default function Chat({ capabilityId, setCapabilityId }) {
                       <Icon name={m.error ? 'AlertTriangle' : 'Zap'} size={13} className="text-white" strokeWidth={2.4} />
                     </span>
                     <div className="min-w-0 flex-1">
-                      {(m.capMode === 'legendary' || m.caps?.length > 0) && (
-                        <div className="mb-1.5 flex flex-wrap items-center gap-1 text-[9px] text-fuchsia-200/80" aria-label="القدرات التي اختارها التوجيه">
-                          <Icon name={m.capMode === 'legendary' ? 'Sparkles' : 'Zap'} size={10} />
-                          <span>{m.capMode === 'legendary' ? 'الحزمة الأسطورية:' : 'القدرات:'}</span>
-                          {(m.caps || []).map((id) => {
-                            const selected = findCapability(id)
-                            return <span key={id} className="rounded-md border border-white/[0.07] bg-white/[0.03] px-1.5 py-0.5">{selected?.title || id}{selected?.super ? ' · حزمة مدمجة' : ''}</span>
-                          })}
-                          {m.capMode === 'legendary' && !m.caps?.length && <span>رد عام؛ لا توجد قدرة تخصصية لازمة</span>}
-                        </div>
-                      )}
+                      {/* القدرات تعمل صامتًا في الخلفية ولا تُعرض في المحادثة */}
                       {!!m.stages?.length && (m.streaming || m.stages.some((s) => s.status === 'fail')) && (
                         <div className="flex flex-wrap gap-1 mb-1.5" role="status" aria-live="polite">
                           {m.stages.map((s) => (
@@ -1219,7 +1219,7 @@ export default function Chat({ capabilityId, setCapabilityId }) {
                         </div>
                       )}
 
-                      {!!m.thinking && settings.showThinking !== false && (
+                      {!!m.thinking && settings.showThinking === true && (
                         <ThinkingPanel text={m.thinking} streaming={!!m.streaming} />
                       )}
 
@@ -1334,6 +1334,19 @@ export default function Chat({ capabilityId, setCapabilityId }) {
                                 title="ترجمة هذا الرد"
                               >
                                 <Icon name="Languages" size={12.5} />
+                              </button>
+                              <button
+                                onClick={async () => {
+                                  const mi = messages.findIndex((x) => x.id === m.id)
+                                  const q = [...messages.slice(0, mi)].reverse().find((x) => x.role === 'user')?.content || 'درس من المحادثة'
+                                  const ok = await addLesson({ mistake: String(q).slice(0, 200), lesson: String(m.content || '').slice(0, 2000), source: 'chat-save' })
+                                  pushToast(ok ? 'حُفظ الرد كدرس — يظهر في التعلّم من الأخطاء' : 'تعذّر حفظ الدرس', ok ? 'ok' : 'error')
+                                }}
+                                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06] transition-colors"
+                                title="حفظ هذا الرد كدرس"
+                                aria-label="حفظ الرد كدرس"
+                              >
+                                <Icon name="Bookmark" size={12.5} />
                               </button>
                               <button
                                 onClick={() => shareAsImage(m)}
@@ -1545,7 +1558,41 @@ export default function Chat({ capabilityId, setCapabilityId }) {
 
           {recognition.error && <p className="text-[10px] text-amber-300 mb-1.5" role="alert" aria-live="assertive">تعذّر الإدخال الصوتي: {recognition.error}</p>}
 
+          {slashItems.length > 0 && (
+            <div className="mb-1.5 flex flex-wrap gap-1.5" role="menu" aria-label="أوامر سريعة مائلة">
+              {slashItems.map((c) => (
+                <button
+                  key={c.cmd}
+                  type="button"
+                  onClick={() => {
+                    setDraft(c.insert)
+                    requestAnimationFrame(() => {
+                      const ta = [...document.querySelectorAll('textarea')].filter((x) => x.offsetParent !== null).pop()
+                      ta?.focus()
+                    })
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-indigo-300/25 bg-indigo-500/[0.12] px-2.5 py-1 text-[11px] font-bold text-indigo-100 transition hover:bg-indigo-500/[0.22]"
+                >
+                  <span className="font-mono" dir="ltr">{c.cmd}</span> {c.label}
+                </button>
+              ))}
+            </div>
+          )}
+
           <div className="field rounded-2xl px-2 py-1.5 flex items-end gap-1">
+            <ChatBoosters
+              onQuickSend={(t) => {
+                if (busyRef.current) { pushToast('انتظر اكتمال الرد الحالي أولًا', 'warn'); return }
+                send(t)
+              }}
+              onInsertDraft={(t) => {
+                setDraft(t)
+                requestAnimationFrame(() => {
+                  const ta = [...document.querySelectorAll('textarea')].filter((x) => x.offsetParent !== null).pop()
+                  ta?.focus()
+                })
+              }}
+            />
             <button
               onClick={() => fileRef.current?.click()}
               disabled={uploading}

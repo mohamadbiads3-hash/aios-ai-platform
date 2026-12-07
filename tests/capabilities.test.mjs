@@ -9,16 +9,26 @@ import {
   routeCapabilities,
 } from '../src/capabilities.js'
 
-test('capability catalogue has 163 unique, well-formed entries', () => {
-  assert.equal(CAPABILITY_COUNT, 163)
-  assert.equal(ALL_CAPABILITIES.length, 163)
+test('capability catalogue has 233 unique, well-formed entries', () => {
+  assert.equal(CAPABILITY_COUNT, 233)
+  assert.equal(ALL_CAPABILITIES.length, 233)
   const ids = new Set(ALL_CAPABILITIES.map((c) => c.id))
   assert.equal(ids.size, ALL_CAPABILITIES.length, 'capability ids must be unique')
   for (const cap of ALL_CAPABILITIES) {
     assert.ok(cap.id && cap.title && cap.icon && cap.sys, `capability ${cap.id} is incomplete`)
   }
   const tabTotal = CAPABILITY_TABS.reduce((n, t) => n + t.items.length, 0)
-  assert.equal(tabTotal, 163)
+  assert.equal(tabTotal, 233)
+})
+
+test('new silent capabilities route by everyday intent', () => {
+  assert.equal(routeCapabilities('خطط رحلة لثلاثة أيام في إسطنبول')[0]?.id, 'travel-planner')
+  assert.equal(routeCapabilities('اكتب لي وصفة كيكة شوكولاتة سهلة')[0]?.id, 'cooking-recipes')
+  assert.equal(routeCapabilities('ساعدني أكتب سيرة ذاتية قوية لوظيفة محاسب')[0]?.id, 'resume-writer')
+  assert.equal(routeCapabilities('الإسعافات الأولية للحروق: ماذا أفعل فورًا؟')[0]?.id, 'first-aid')
+  assert.equal(routeCapabilities('اكتب reels عن الطبخ')[0]?.id, 'reels-script')
+  assert.ok(findCapability('rag-guide'))
+  assert.ok(findCapability('ebook-outliner'))
 })
 
 test('findCapability resolves known ids and rejects unknown ones', () => {

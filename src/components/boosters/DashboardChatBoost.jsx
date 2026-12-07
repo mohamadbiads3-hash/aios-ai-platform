@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useLocation } from 'react-router-dom'
 import Icon from '../Icon'
 import { useApp } from '../../hooks/useAppState'
@@ -9,7 +10,7 @@ import {
 } from './BoostShared'
 import {
   greetingForHour, hijriToday, conversationStats, conversationToMarkdown, conversationToHtml,
-  extractLinks, extractCodeBlocks, extractTasks, extractiveSummary, countWords,
+  extractLinks, extractCodeBlocks, extractTasks, extractiveSummary, countWords, frequentWords,
 } from '../../lib/sectionBoosters'
 
 function useNow(intervalMs = 1000) {
@@ -811,28 +812,171 @@ const CHAT_TOOLS = [
   { id: 'archive', label: 'أرشيف JSON', icon: 'FileArchive' },
 ]
 
-export function ChatBoosters() {
-  const { pushToast, activeId } = useApp()
+const PROMPT_TEMPLATES = [
+  { label: 'شرح مبسط', text: 'اشرح لي التالي ببساطة مع مثال عملي: ' },
+  { label: 'تلخيص تنفيذي', text: 'لخّص التالي في ٥ نقاط تنفيذية مع توصية واضحة: ' },
+  { label: 'جدول مقارنة', text: 'قارن التالي في جدول (المعيار | الخيار الأول | الثاني | الثالث): ' },
+  { label: 'خطة عمل', text: 'ابنِ خطة عمل عملية من ٧ خطوات واضحة لـ: ' },
+  { label: 'كود كامل', text: 'اكتب كودًا كاملًا قابلًا للتشغيل مع شرح مختصر لـ: ' },
+  { label: 'صياغة احترافية', text: 'أعد صياغة التالي بأسلوب احترافي واضح ومختصر: ' },
+  { label: 'أسئلة متابعة', text: 'اقترح ٥ أسئلة متابعة ذكية حول: ' },
+  { label: 'ترجمة أدبية', text: 'ترجم التالي ترجمة أدبية تحافظ على الأسلوب والتنسيق: ' },
+  { label: 'تحليل نقدي', text: 'حلّل التالي تحليلًا نقديًا: نقاط قوة وضعف ومخاطر وتوصية: ' },
+  { label: 'سيناريو منشور', text: 'اكتب سكربت منشور قصير (هوك قوي ثم محتوى ثم دعوة لفعل) عن: ' },
+]
+
+export function ChatBoosters({ onQuickSend, onInsertDraft }) {
+  const { pushToast, activeId, conversations, updateConversation, createConversation, setActiveId, settings, setSettings } = useApp()
+  const { conv, messages } = useActiveMessages()
+  const [open, setOpen] = useState(false)
   const [active, setActive] = useState('search')
-  const [pinned, setPinned] = useState([])
+  const [compact, setCompact] = useState(() => { try { return localStorage.getItem('aios_chat_compact') === '1' } catch { return false } })
+  const importRef = useRef(null)
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(`aios_chat_pinned_${activeId || 'none'}`)
-      setPinned(raw ? JSON.parse(raw) : [])
-    } catch { setPinned([]) }
-  }, [activeId])
+    document.body.classList.toggle('chat-density-compact', compact)
+    try { localStorage.setItem('aios_chat_compact', compact ? '1' : '0') } catch { /* ignore */ }
+  }, [compact])
+  const pinned = messages.filter((m) => m.pinned).map((m) => m.id)
   const togglePin = (id) => {
-    setPinned((prev) => {
-      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-      try { localStorage.setItem(`aios_chat_pinned_${activeId || 'none'}`, JSON.stringify(next)) } catch { /* ignore */ }
-      return next
-    })
-    pushToast(pinned.includes(id) ? 'أُلغي تثبيت الرسالة' : 'ثُبّتت الرسالة', 'ok')
+    if (!activeId) return
+    const target = messages.find((m) => m.id === id)
+    const next = messages.map((m) => (m.id === id ? { ...m, pinned: !m.pinned } : m))
+    updateConversation(activeId, { messages: next })
+    pushToast(target?.pinned ? 'أُلغي تثبيت الرسالة' : 'ثُبّتت الرسالة', 'ok')
   }
+  const lastAssistant = [...messages].reverse().find((m) => m.role !== 'user' && m.content)
+  const followUps = useMemo(() => {
+    if (!lastAssistant?.content) return []
+    const text = String(lastAssistant.content)
+    const out = []
+    for (const t of extractTasks(text).slice(0, 2)) out.push(`نفّذ هذه المهمة: ${t.text}`)
+    const questions = text.split('\n').map((s) => s.trim()).filter((s) => s.includes('؟') || s.includes('?')).slice(0, 2)
+    for (const q of questions) out.push(`أجب عن هذا: ${q.slice(0, 140)}`)
+    for (const f of frequentWords(text, 3)) out.push(`اشرح لي أكثر عن «${f.word}»`)
+    return [...new Set(out)].slice(0, 4)
+  }, [lastAssistant])
+  const needLast = () => {
+    if (!lastAssistant?.content) { pushToast('لا يوجد رد بعد لتطبيق هذا الإجراء عليه', 'warn'); return false }
+    return true
+  }
+  const quick = (text) => { setOpen(false); onQuickSend?.(text) }
+  const duplicateConv = () => {
+    if (!conv) { pushToast('لا محادثة حالية', 'warn'); return }
+    const nid = createConversation({ title: `${conv.title || 'محادثة'} (نسخة)`, messages: conv.messages || [], capabilityId: conv.capabilityId || null })
+    if (nid) setActiveId(nid)
+    setOpen(false)
+    pushToast('كُرّرت المحادثة في نسخة جديدة', 'ok')
+  }
+  const onImportFile = async (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    try {
+      const data = JSON.parse(await file.text())
+      const rawConv = Array.isArray(data) ? data[0] : data
+      const rawMessages = Array.isArray(rawConv?.messages) ? rawConv.messages : (Array.isArray(data?.messages) ? data.messages : [])
+      const clean = rawMessages.map((m, idx) => ({
+        id: `imp_${Date.now()}_${idx}`,
+        role: m.role === 'user' ? 'user' : 'assistant',
+        content: String(m.content || ''),
+        ...(Array.isArray(m.attachments) ? { attachments: m.attachments.filter((a) => a && typeof a.url === 'string').map((a) => ({ kind: a.kind || 'image', name: a.name || 'مرفق', url: a.url, size: a.size })) } : {}),
+        ...(m.pinned ? { pinned: true } : {}),
+        ...(m.error ? { error: true } : {}),
+      })).filter((m) => m.content || m.attachments?.length)
+      if (!clean.length) throw new Error('empty')
+      const nid = createConversation({ title: String(rawConv?.title || 'محادثة مستوردة').slice(0, 80), messages: clean })
+      if (nid) setActiveId(nid)
+      setOpen(false)
+      pushToast(`استُوردت المحادثة (${clean.length} رسالة)`, 'ok')
+    } catch {
+      pushToast('تعذّر استيراد الملف — تأكد أنه JSON محادثة مُصدّر من المنصة', 'warn')
+    }
+  }
+  const sectionTitle = 'mb-1.5 text-[11px] font-extrabold text-slate-400'
   return (
-    <BoosterShell id="chat" title="ميزات المحادثة الإضافية" icon="MessageSquare">
-      <ToolTabs tools={CHAT_TOOLS} active={active} onChange={setActive} />
-      <ChatToolPanel active={active} pinned={pinned} onTogglePin={togglePin} pushToast={pushToast} />
-    </BoosterShell>
+    <>
+      <style>{`body.chat-density-compact [data-msg] p { font-size: 12px !important; line-height: 1.55 !important; }`}</style>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="p-2 rounded-xl text-slate-400 hover:text-slate-200 hover:bg-white/[0.06] transition-colors shrink-0"
+        title="أدوات المحادثة"
+        aria-label="فتح أدوات المحادثة"
+      >
+        <Icon name="Sparkles" size={17} />
+      </button>
+      {open && createPortal((
+        <div className="fixed inset-0 z-[85]" role="dialog" aria-modal="true" aria-label="أدوات المحادثة">
+          <button type="button" aria-label="إغلاق الأدوات" className="absolute inset-0 bg-black/60" onClick={() => setOpen(false)} />
+          <aside className="absolute inset-y-0 end-0 w-[min(400px,94vw)] overflow-y-auto scroll-thin border-s border-white/10 bg-[#0B0F16] p-4 shadow-2xl">
+            <div className="mb-3 flex items-center gap-2">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-400 text-[#052e22]"><Icon name="Sparkles" size={16} /></span>
+              <div className="min-w-0 flex-1">
+                <h2 className="text-[13px] font-extrabold text-white">أدوات المحادثة</h2>
+                <p className="text-[10px] text-slate-500">بحث وتصدير وإجراءات سريعة — القدرات تعمل صامتًا في الخلفية</p>
+              </div>
+              <button type="button" onClick={() => setOpen(false)} aria-label="إغلاق" className="rounded-lg border border-white/10 p-1.5 text-slate-400 hover:bg-white/[0.06] hover:text-white"><Icon name="X" size={15} /></button>
+            </div>
+
+            <p className={sectionTitle}>إجراءات سريعة على الرد الأخير</p>
+            <div className="mb-4 flex flex-wrap gap-1.5">
+              <button type="button" className={boostBtn} onClick={() => { if (!messages.length) { pushToast('المحادثة فارغة بعد', 'warn'); return } quick(`لخّص هذه المحادثة في نقاط مرقمة قصيرة مع أهم القرارات والمهام:\n\n${messages.map((m) => `${m.role === 'user' ? 'أنا' : 'المساعد'}: ${String(m.content || '').slice(0, 300)}`).join('\n').slice(0, 6000)}`) }}>لخّص المحادثة</button>
+              <button type="button" className={boostBtn} onClick={() => { if (needLast()) quick(`ترجم الرد التالي إلى الإنجليزية مع الحفاظ على التنسيق:\n\n${String(lastAssistant.content).slice(0, 6000)}`) }}>ترجم آخر رد</button>
+              <button type="button" className={boostBtn} onClick={() => { if (needLast()) quick(`حوّل المعلومات في الرد التالي إلى جدول Markdown واضح:\n\n${String(lastAssistant.content).slice(0, 6000)}`) }}>حوّله لجدول</button>
+              <button type="button" className={boostBtn} onClick={() => { if (needLast()) quick(`اشرح الرد التالي بأسلوب أبسط خطوة بخطوة مع مثال عملي:\n\n${String(lastAssistant.content).slice(0, 6000)}`) }}>بسّطه أكثر</button>
+              <button type="button" className={boostBtn} onClick={() => { if (needLast()) quick(`استخرج قائمة مهام عملية من الرد التالي مرتبة بالأولوية مع أول خطوة لكل مهمة:\n\n${String(lastAssistant.content).slice(0, 6000)}`) }}>مهام من الرد</button>
+            </div>
+
+            {followUps.length ? (
+              <>
+                <p className={sectionTitle}>متابعة مقترحة</p>
+                <div className="mb-4 flex flex-wrap gap-1.5">
+                  {followUps.map((f) => (
+                    <button key={f} type="button" className={boostBtn} onClick={() => { setOpen(false); onInsertDraft?.(`${f} `) }}>{f}</button>
+                  ))}
+                </div>
+              </>
+            ) : null}
+
+            <p className={sectionTitle}>قوالب جاهزة</p>
+            <div className="mb-4 flex flex-wrap gap-1.5">
+              {PROMPT_TEMPLATES.map((t) => (
+                <button key={t.label} type="button" className={boostBtn} onClick={() => { setOpen(false); onInsertDraft?.(t.text) }}>{t.label}</button>
+              ))}
+            </div>
+
+            <p className={sectionTitle}>إعدادات العرض</p>
+            <div className="mb-4 space-y-1.5">
+              <label className="flex items-center gap-2 rounded-lg bg-white/[0.03] px-2.5 py-2 text-[12px] text-slate-200">
+                <input type="checkbox" checked={settings.showThinking !== true} onChange={(e) => setSettings({ showThinking: e.target.checked ? false : true })} className="h-4 w-4 accent-emerald-400" />
+                إخفاء خطوات التفكير الداخلية
+              </label>
+              <label className="flex items-center gap-2 rounded-lg bg-white/[0.03] px-2.5 py-2 text-[12px] text-slate-200">
+                <input type="checkbox" checked={compact} onChange={(e) => setCompact(e.target.checked)} className="h-4 w-4 accent-emerald-400" />
+                كثافة عرض مضغوطة للرسائل
+              </label>
+            </div>
+
+            <p className={sectionTitle}>المحادثة الحالية</p>
+            <div className="mb-4 flex flex-wrap gap-1.5">
+              <button type="button" className={boostBtn} disabled={!conv} onClick={() => { updateConversation(activeId, { pinned: !conv.pinned }); pushToast(conv.pinned ? 'أُلغي تثبيت المحادثة من القائمة' : 'ثُبّتت المحادثة في أعلى القائمة', 'ok') }}>
+                <Icon name="Pin" size={12} /> {conv?.pinned ? 'إلغاء التثبيت' : 'تثبيت المحادثة'}
+              </button>
+              <button type="button" className={boostBtn} disabled={!conv} onClick={() => { updateConversation(activeId, { archived: !conv.archived }); setOpen(false); pushToast(conv.archived ? 'استُعيدت المحادثة من الأرشيف' : 'أُرشفت المحادثة — تجدها في «المحادثات المؤرشفة» بالشريط الجانبي', 'ok') }}>
+                <Icon name="FileArchive" size={12} /> {conv?.archived ? 'استعادة من الأرشيف' : 'أرشفة المحادثة'}
+              </button>
+              <button type="button" className={boostBtn} disabled={!conv} onClick={duplicateConv}><Icon name="Copy" size={12} /> تكرار المحادثة</button>
+              <button type="button" className={boostBtn} onClick={() => importRef.current?.click()}><Icon name="Download" size={12} /> استيراد JSON</button>
+              <button type="button" className={boostBtn} onClick={() => downloadTextFile('aios-all-conversations.json', JSON.stringify(conversations || [], null, 2), 'application/json;charset=utf-8')}><Icon name="Download" size={12} /> تصدير الكل JSON</button>
+              <input ref={importRef} type="file" accept=".json,application/json" className="hidden" onChange={onImportFile} aria-label="استيراد محادثة JSON" />
+            </div>
+
+            <p className={sectionTitle}>أدوات المحادثة</p>
+            <ToolTabs tools={CHAT_TOOLS} active={active} onChange={setActive} />
+            <ChatToolPanel active={active} pinned={pinned} onTogglePin={togglePin} pushToast={pushToast} />
+          </aside>
+        </div>
+      ), document.body)}
+    </>
   )
 }
