@@ -705,6 +705,17 @@ const FREE_COMPUTE_OFFERS = [
   { name: 'E2B Hobby', cat: 'onetime', duration: 'ائتمان $100 مرة واحدة', specs: 'CPU حتى 8 vCPU/8GB · جلسة حتى ساعة · صناديق معزولة فورية', desc: 'ممتاز لاختبارات كود ووكلاء قصيرة معزولة بلا إدارة خادم.', caveat: 'CPU فقط وائتمان ينفد؛ ليس خادمًا دائمًا' },
 ]
 
+const CHEAP_READY_OFFERS = [
+  { id: 'hetzner-cx43', name: 'Hetzner Cloud CX43', kind: 'flat', monthly: 17, specs: '8 vCPU مشتركة · 16GB رام · 160GB NVMe · Linux root', role: 'خادم دائم رخيص للمنصة والاختبارات الخفيفة ونماذج CPU صغيرة', url: 'https://console.hetzner.com/', note: 'فاتورة شهرية ثابتة تقريبًا؛ التسجيل قد يتطلب بطاقة/تحقق هوية' },
+  { id: 'hetzner-cx53', name: 'Hetzner Cloud CX53', kind: 'flat', monthly: 32, specs: '16 vCPU مشتركة · 32GB رام · 320GB NVMe', role: 'خادم دائم أكبر للاختبارات وبناء المشاريع', url: 'https://console.hetzner.com/', note: 'حوالي $1.07/يوم عند التشغيل الدائم — أعلى بقليل من سقف الدولار' },
+  { id: 'digitalocean-basic', name: 'DigitalOcean Basic 4GB', kind: 'flat', monthly: 24, specs: '2 vCPU · 4GB رام · 80GB SSD', role: 'بديل بسيط وموثوق للمنصة والخدمات الخفيفة', url: 'https://cloud.digitalocean.com/', note: 'افتراض $24/شهر تقريبًا؛ بلا GPU' },
+  { id: 'vast-3090', name: 'Vast.ai RTX 3090', kind: 'hourly', hourly: 0.09, specs: 'GPU ‏24GB من مزودي مجتمع (السعر يتغير) · دفع بالثانية', role: 'أرخص GPU عند الطلب للاختبارات القصيرة والدفعات', url: 'https://console.vast.ai/', note: 'السعر الأدنى من قوائم متغيرة؛ رسوم نقل بيانات قد تضاف؛ الموثوقية متفاوتة' },
+  { id: 'salad-a5000', name: 'Salad Cloud RTX A5000', kind: 'hourly', hourly: 0.09, specs: 'GPU ‏24GB · أسعار منخفضة تبدأ حول $0.09/ساعة حسب التوفر', role: 'بديل GPU رخيص جدًا عند توفر السعة', url: 'https://salad.com/', note: 'السعر الأدنى متتبع من السوق وقد لا يتوفر دائمًا بنفس السعر' },
+  { id: 'runpod-a5000', name: 'RunPod Community RTX A5000', kind: 'hourly', hourly: 0.16, specs: 'GPU ‏24GB · بلا رسوم نقل · فوترة بالثانية', role: 'GPU جاهز خلال دقائق للنماذج والاختبارات عند الطلب', url: 'https://console.runpod.io/', note: 'أغلى قليلًا من Vast لكن أبسط وأكثر استقرارًا؛ أوقف الجهاز عند عدم الاستخدام' },
+  { id: 'modal-t4', name: 'Modal (مجانًا بالائتمان أولًا)', kind: 'hourly', hourly: 0.54, specs: 'GPU خادمي T4/L4/H100 عند الطلب · $30/شهر ائتمان حوسبة مجاني', role: 'نقاط نماذج GPU بلا إدارة خادم؛ الائتمان المجاني يغطي ~55 ساعة T4/شهر', url: 'https://modal.com/', note: 'بعد نفاد الائتمان الشهري يُحاسب بالثانية؛ راقب السقف' },
+  { id: 'kaggle-gpu', name: 'Kaggle GPU/TPU', kind: 'hourly', hourly: 0, specs: 'T4×2 ‏29GB أو TPU · حصص أسبوعية مجانية · جلسات حتى 12 ساعة', role: 'اختبارات نماذج مجانية متكررة دون أي تكلفة', url: 'https://www.kaggle.com/code', note: 'ليس خادمًا دائمًا؛ تحقق هاتفي؛ التخزين المحفوظ 20GB' },
+]
+
 function CloudTab() {
   const { settings, setSettings, pushToast } = useApp()
   const active = findCloudProfile(settings.cloudProfile)
@@ -712,6 +723,8 @@ function CloudTab() {
   const [cloudChecking, setCloudChecking] = useState(false)
   const [cloudCheckedAt, setCloudCheckedAt] = useState('')
   const [offerFilter, setOfferFilter] = useState('all')
+  const [budgetHours, setBudgetHours] = useState(6)
+  const [dailyCap, setDailyCap] = useState(1)
   const [computeTargets, setComputeTargets] = useState(() => { try { return JSON.parse(localStorage.getItem('aios_compute_targets_v1') || '{}') } catch { return {} } })
   const setComputeTarget = (id, status) => {
     setComputeTargets((prev) => {
@@ -956,6 +969,57 @@ function CloudTab() {
         </div>
         <p className="text-[9.5px] text-slate-500 mt-2 leading-relaxed">
           تنبيه صدق: زر التقديم يفتح الصفحة الرسمية فقط — لا يُنشأ أي خادم قبل قبول المزود وتسليم بياناته. لا تعلّم «يعمل» إلا بعد استلام الخادم وتشغيله فعليًا.
+        </p>
+      </div>
+
+      <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3">
+        <div className="flex items-center gap-2 mb-1">
+          <Icon name="Zap" size={13} className="text-amber-300" />
+          <h3 className="text-[12px] font-bold text-slate-100">حواسيب جاهزة رخيصة — بسقف دولار واحد/يوم</h3>
+          <span className="chip ms-auto border-amber-300/25 bg-amber-400/[0.08] text-amber-100">جاهز فورًا بعد التسجيل</span>
+        </div>
+        <p className="text-[10px] text-slate-500 leading-relaxed mb-2">
+          خيارات تعمل خلال دقائق بلا انتظار قبول منح، مرتبة من الأرخص. عدّل ساعات الاستخدام والسقف اليومي لترى ما يناسب ميزانيتك:
+          الخوادم الثابتة الشهرية تُحسب على 30 يومًا، وخدمات GPU تُحسب بالساعات المستخدمة فعلًا (أوقفها عند انتهاء العمل).
+        </p>
+        <div className="flex flex-wrap items-end gap-2 mb-2">
+          <label className="block">
+            <span className="text-[9.5px] font-bold text-slate-400">ساعات GPU/اليوم: {budgetHours}</span>
+            <input type="range" min="1" max="24" step="1" value={budgetHours} onChange={(e) => setBudgetHours(Number(e.target.value))} className="block w-44 accent-amber-400" aria-label="ساعات الاستخدام اليومية" />
+          </label>
+          <label className="block">
+            <span className="text-[9.5px] font-bold text-slate-400">السقف اليومي ($)</span>
+            <input type="number" min="0.1" max="10" step="0.1" value={dailyCap} onChange={(e) => setDailyCap(Math.max(0.1, Number(e.target.value) || 0.1))} className="field w-24 rounded-lg px-2 py-1.5 text-[11px] bg-[#080c16]" aria-label="السقف اليومي بالدولار" />
+          </label>
+          <span className="text-[10px] text-slate-500">≈ ${(dailyCap * 30).toFixed(0)}/شهر كحد أقصى بالسقف الحالي</span>
+        </div>
+        <div className="grid md:grid-cols-2 gap-1.5">
+          {CHEAP_READY_OFFERS.map((o) => {
+            const dailyCost = o.kind === 'flat' ? o.monthly / 30 : o.hourly * budgetHours
+            const within = dailyCost <= dailyCap + 1e-9
+            const monthlyCost = o.kind === 'flat' ? o.monthly : dailyCost * 30
+            return (
+              <article key={o.id} className="rounded-xl border border-white/[0.06] bg-black/20 px-2.5 py-2">
+                <div className="flex items-center gap-1.5">
+                  <h4 className="text-[11px] font-bold text-slate-100" dir="ltr">{o.name}</h4>
+                  <span className={`chip ms-auto shrink-0 ${within ? 'border-emerald-300/30 bg-emerald-400/[0.10] text-emerald-100' : 'border-rose-300/30 bg-rose-400/[0.10] text-rose-100'}`}>
+                    {within ? 'ضمن السقف' : 'فوق السقف'} · ${dailyCost.toFixed(2)}/يوم
+                  </span>
+                </div>
+                <p className="text-[10px] text-slate-300 leading-relaxed mt-1" dir="auto">{o.specs}</p>
+                <p className="text-[10px] text-slate-400 leading-relaxed mt-1">{o.role}</p>
+                <p className="text-[9.5px] text-slate-500 leading-relaxed mt-1">
+                  {o.kind === 'flat' ? `ثابت ≈ $${o.monthly}/شهر` : `عند الطلب $${o.hourly}/ساعة ⇒ ≈ $${monthlyCost.toFixed(0)}/شهر عند ${budgetHours} س/يوم`} · {o.note}
+                </p>
+                <a href={o.url} target="_blank" rel="noopener noreferrer" onClick={() => pushToast(`فُتحت بوابة ${o.name} — أكمل التسجيل والدفع هناك`, 'ok')} className="inline-flex items-center gap-1 mt-2 rounded-lg border border-amber-300/25 bg-amber-400/[0.08] px-2.5 py-1.5 text-[10.5px] font-bold text-amber-100 hover:bg-amber-400/[0.16]">
+                  <Icon name="Rocket" size={11} /> افتح بوابة التسجيل
+                </a>
+              </article>
+            )
+          })}
+        </div>
+        <p className="text-[9.5px] text-slate-500 mt-2 leading-relaxed">
+          توصية التشغيل بسقف $1/يوم: Hetzner CX43 ثابتًا للمنصة والاختبارات الخفيفة (≈$0.57/يوم) + Vast/RunPod GPU عند الطلب لساعات محدودة، أو Modal بائتمانه المجاني الشهري أولًا. التسجيل والدفع يتم في بوابات المزودين ببطاقتك — لا تُحفظ بيانات الدفع في المنصة أبدًا.
         </p>
       </div>
 
