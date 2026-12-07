@@ -682,12 +682,36 @@ function ModelsTab({ pushToast }) {
   )
 }
 
+const FREE_COMPUTE_OFFERS = [
+  { name: 'BlueServers', cat: 'grant', duration: 'سنة قابلة للتجديد', specs: 'VPS يبدأ 1vCPU/1GB · خادم مخصص عند إثبات الحاجة · نموذج طلب حتى قرص 250GB+', desc: 'منح استضافة لجامعات ومنظمات ومشاريع مفتوحة المصدر نشطة مع جمهور وتبرير بالأرقام. أقوى مسار مباشر لطلب خادم كبير مجاني.', caveat: 'يتطلب منظمة/فريقًا وبريد منظمة ومشروعًا حيًا وإقرارًا علنيًا بالراعي' },
+  { name: 'OSU Open Source Lab', cat: 'grant', duration: 'استضافة مستمرة للمؤهلين', specs: 'VM أو خادم كامل بمواصفات تُبنى حسب الحاجة · خوادم CI مخصصة برام حتى 768GB', desc: 'أعرق مختبر استضافة مفتوح المصدر (Debian/Fedora/Drupal…). الأعلى سقفًا نظريًا لخادم مجاني كبير طويل الأمد.', caveat: 'أصعب قبولًا: ترخيص OSI + نموذج تطوير مفتوح + أثر ومجتمع تجاوز خدمات الاستضافة المجانية' },
+  { name: 'ishosting Hosting for Good', cat: 'grant', duration: '12 شهرًا قابل للتجديد سنويًا', specs: 'VPS أو خادم مخصص بمواصفات تُحدد بالمراجعة', desc: 'منحة بنية تحتية لمشاريع OSI أو منظمات غير ربحية نشطة باحتياج واضح ومجتمع ظاهر.', caveat: 'المواصفات غير معلنة مسبقًا وتخضع لقرار المراجعة' },
+  { name: 'AWS Open Source Credits', cat: 'grant', duration: 'ائتمان سنة واحدة قابل لإعادة التقديم', specs: 'مبلغ تطلبه وتقدّره بحاسبة AWS ثم يُمنح لتغطية EC2/S3/قواعد بيانات', desc: 'يمكنه تمويل خادم كبير أو GPU لمدة سنة كاملة ضمن الائتمان. أكثر من 200 مشروع مُوّل منذ 2019.', caveat: 'القرار والمبلغ بيد AWS؛ الانتهاء بعد سنة ما لم يُجدَّد' },
+  { name: 'Oracle Cloud Always Free', cat: 'lifetime', duration: 'مدى الحياة', specs: 'حتى 2 OCPU ARM · 12GB رام · 200GB تخزين · 10TB نقل/شهر', desc: 'الخادم الدائم المجاني الأقوى للاستضافة العامة اليوم؛ يبقى لاستضافة المنصة والاختبارات الخفيفة.', caveat: 'قد يُسترد عند الخمول 7 أيام؛ بطاقة تحقق؛ منطقة رئيسية ثابتة' },
+  { name: 'Modal', cat: 'recurring', duration: '$30/شهر ائتمان حوسبة مجاني', specs: 'GPU خادمي عند الطلب حتى B200/H100 · رام/قرص حسب الطلب · تخزين دائم', desc: 'الأقوى عمليًا لنقل النماذج كنقاط خدمة GPU: يبدأ بالثانية ويتوسع فورًا. الائتمان الشهري المتكرر لا ينتهي ما دامت الخطة.', caveat: 'الائتمان للحوسبة فقط؛ Model APIs تُحاسب منفصلة بالتوكن' },
+  { name: 'Kaggle Notebooks', cat: 'recurring', duration: 'حصص أسبوعية مجانية متكررة', specs: 'T4×2 مع 29GB رام أو TPU بمضيف 330GB موثق · جلسات 12/9 ساعات · 20GB مخرجات محفوظة', desc: 'أقوى مختبر مجاني متكرر لاختبارات وتقييم النماذج دفعات في أسبوع. حوالي 30 ساعة GPU أسبوعيًا حسب حسابك.', caveat: 'ليس خادمًا دائمًا؛ تحقق هاتفي؛ قد توجد قوائم انتظار' },
+  { name: 'Saturn Cloud Free', cat: 'recurring', duration: 'حتى ~30 ساعة/شهر (تحقق بالحساب)', specs: 'CPU حتى 8 أنوية/64GB أو GPU ‏T4 حسب الصفحات الرسمية التاريخية', desc: 'ساعات مجانية شهرية على أجهزة كبيرة نسبيًا للاختبارات والتدريب الخفيف.', caveat: 'صفحات الأسعار الحالية غامضة حول الحصص؛ تأكد داخل حسابك قبل الاعتماد' },
+  { name: 'ModelScope Notebook', cat: 'onetime', duration: 'CPU طويل الأمد + GPU مرة واحدة', specs: 'CPU ‏8 أنوية/32GB · تخزين دائم 100GB · GPU ‏24GB لمرة واحدة 36 ساعة', desc: 'أقوى عرض تخزين دائم في بيئة Notebook مجانية، مع CPU مجاني طويل الأمد بعد نفاد GPU.', caveat: 'يتطلب حساب Alibaba الصين وتحققًا حقيقيًا؛ GPU ليس شهريًا' },
+  { name: 'Lightning AI', cat: 'onetime', duration: 'ائتمانات بدء حتى ~50 ساعة GPU', specs: 'GPU حتى A100/H100 بالائتمان · تخزين دائم 50GB · Studio مجاني يُعاد كل 4 ساعات', desc: 'ممتاز لدفعات تدريب/اختبار قصيرة وقوية خلال عمر الائتمان (12 شهرًا).', caveat: 'الائتمان مرة واحدة (5 تُمنح فورًا و25 بعد إضافة بطاقة) ثم مدفوع' },
+  { name: 'Azure Free Account', cat: 'year', duration: '$200/30 يومًا + مزايا 12 شهرًا', specs: 'ائتمان لتشغيل أي خدمة · VM صغيرة B1s/B2pts/B2ats ‏750 ساعة/شهر لكل نوع لسنة', desc: 'الائتمان يتيح تشغيل خادم كبير مؤقتًا، ثم تبقى المزايا الصغيرة مجانية 12 شهرًا.', caveat: 'يلزم الترقية لـ Pay-as-you-go خلال 30 يومًا والبطاقة قد تُخصم بعد نفاد المجاني' },
+  { name: 'AWS Free Tier', cat: 'year', duration: 'حتى $200 خلال 6 أشهر', specs: 'ائتمانات خدمات AWS (EC2/S3/قواعد) بمستوى Free Plan', desc: 'قوة الائتمان تسمح بخادم أكبر مؤقتًا لأسابيع/شهور حسب السعر.', caveat: 'يُغلق الحساب بعد 6 أشهر أو نفاد الائتمان ما لم يتحول لمدفوع' },
+  { name: 'GCP Free Trial + e2-micro', cat: 'year', duration: '$300/90 يومًا + e2-micro دائم', specs: 'تجربة بلا GPU أثناء الفترة المجانية · e2-micro ‏1GB/30GB دائم بمناطق أمريكية محددة', desc: 'الدائم الصغير مثل Oracle لكن بمواصفات أضعف بكثير؛ الائتمان مفيد للخدمات لا GPU.', caveat: 'لا GPU في التجربة؛ الخروج المجاني محدود جغرافيًا' },
+  { name: 'Google Colab', cat: 'recurring', duration: 'جلسات مجانية حتى ~12 ساعة', specs: 'GPU/TPU غير مضمون النوع · حدود غير معلنة ومتغيرة', desc: 'أسرع اختبار تفاعلي لنموذج في المتصفح دون إعداد.', caveat: 'ممنوع الاستضافة/SSH في المجاني؛ قد ينقطع دون تحذير' },
+  { name: 'GratisVPS', cat: 'year', duration: 'سنة واحدة مجانًا', specs: '2 vCPU · 2GB رام · 40GB NVMe · 5TB نقل · بلا بطاقة', desc: 'VPS حقيقي بـroot لمدة سنة كاملة عبر إعلانات وسعة فائضة منذ 2013.', caveat: 'يُحذف تلقائيًا بانتهاء السنة؛ IP مشترك؛ بلا نسخ احتياطي مجاني' },
+  { name: 'Simafri VPS for Open Source', cat: 'lifetime', duration: 'طالما المشروع حي', specs: 'مدار بالكامل: 2 vCPU · 4GB رام · 50GB NVMe + مراقبة ونسخ ليلية', desc: 'خادم مُدار مجاني لمشاريع مفتوحة المصدر نشطة بترخيص معترف به وصيانة معلنة.', caveat: 'تقديم ومراجعة؛ يُوقف بعد 12 شهرًا بلا commits (مع إشعار 3 أشهر)' },
+  { name: 'Hugging Face Spaces', cat: 'recurring', duration: 'حصص Demo/ZeroGPU متكررة', specs: 'CPU ‏2vCPU/16GB/50GB (قيود خطة) · GPU بمنح مجتمعية · ينام بعد 48 ساعة', desc: 'مناسب لعروض نماذج عامة قابلة للمشاركة واختبارات صغيرة متكررة، لا لخادم خاص دائم.', caveat: 'إنشاء Spaces حوسبية يتطلب خطة مدفوعة حاليًا عدا ZeroGPU للمؤهلين' },
+  { name: 'Vyce Vps-Mini', cat: 'lifetime', duration: 'مجاني مدى الحياة مع تجديد يدوي', specs: '1 vCPU · 2GB رام · 6GB قرص · IPv6 عام وroot SSH', desc: 'أسهل VPS دائم بلا بطاقة عبر GitHub عمره 30+ يومًا، للسكربتات والتعلم.', caveat: 'الموقع لم يستجب أثناء التحقق؛ يجب التجديد وإلا حُذف بعد 3 أيام توقف' },
+  { name: 'Google Cloud e2-micro', cat: 'lifetime', duration: 'مدى الحياة', specs: '1 e2-micro · 1GB رام · 30GB قرص · مناطق أمريكية فقط', desc: 'خادم دائم صغير للبوتات والسكربتات الخفيفة فقط.', caveat: 'أضعف بكثير من Oracle؛ نقل مجاني 1GB/شهر فقط' },
+  { name: 'E2B Hobby', cat: 'onetime', duration: 'ائتمان $100 مرة واحدة', specs: 'CPU حتى 8 vCPU/8GB · جلسة حتى ساعة · صناديق معزولة فورية', desc: 'ممتاز لاختبارات كود ووكلاء قصيرة معزولة بلا إدارة خادم.', caveat: 'CPU فقط وائتمان ينفد؛ ليس خادمًا دائمًا' },
+]
+
 function CloudTab() {
   const { settings, setSettings, pushToast } = useApp()
   const active = findCloudProfile(settings.cloudProfile)
   const [cloudStatus, setCloudStatus] = useState('')
   const [cloudChecking, setCloudChecking] = useState(false)
   const [cloudCheckedAt, setCloudCheckedAt] = useState('')
+  const [offerFilter, setOfferFilter] = useState('all')
   const cloudHealth = async () => {
     setCloudChecking(true)
     const started = performance.now()
@@ -824,6 +848,55 @@ function CloudTab() {
           <li>بحث مواصفات 100GB تخزين + 50GB رام مدى الحياة: لا يوجد عرض مجاني دائم يحقق الشرطين معًا؛ أقرب دائم هو Oracle (200GB تخزين / 12GB رام)، بينما تصل خيارات الجلسات إلى رام أعلى لفترات محدودة فقط (مثل Kaggle TPU) دون تخزين دائم 100GB.</li>
           <li>المسار الأعمق لخادم كبير مجاني: منح استضافة قابلة للتجديد سنويًا (BlueServers بطلب صريح 100GB+ ورام كبير، ishosting، OSUOSL) — تتطلب مستودعًا عامًا بترخيص OSI وجمهورًا؛ AIOS محلي حاليًا بلا ترخيص/مستودع عام، فالتأهيل يتطلب النشر أولًا.</li>
         </ul>
+      </div>
+
+      <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3">
+        <div className="flex items-center gap-2 mb-1">
+          <Icon name="Rocket" size={13} className="text-rose-300" />
+          <h3 className="text-[12px] font-bold text-slate-100">كتالوج كل الخيارات المجانية القوية حسب المدة</h3>
+          <span className="chip ms-auto">{FREE_COMPUTE_OFFERS.length} خيارًا موثقًا</span>
+        </div>
+        <p className="text-[10px] text-slate-500 leading-relaxed mb-2">
+          مرتّبة من الأقوى عمليًا. صفِّ حسب المدة: مدى الحياة، منح قابلة للتجديد لسنوات، سنة/تجريبي، ائتمان متكرر، أو مرة واحدة.
+          المواصفات والحدود من الصفحات الرسمية كما تحققت في ديسمبر 2026 — تحقق دائمًا داخل حسابك قبل الاعتماد.
+        </p>
+        <div className="flex flex-wrap gap-1.5 mb-2" role="group" aria-label="تصفية الخيارات المجانية حسب المدة">
+          {[
+            ['all', 'الكل الأقوى'],
+            ['grant', 'منح سنوية قابلة للتجديد'],
+            ['lifetime', 'مدى الحياة'],
+            ['recurring', 'ائتمان متكرر شهري/أسبوعي'],
+            ['year', 'سنة وتجريبي'],
+            ['onetime', 'مرة واحدة'],
+          ].map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={offerFilter === id}
+              onClick={() => setOfferFilter(id)}
+              className={`rounded-lg border px-2.5 py-1 text-[10px] font-bold transition ${offerFilter === id ? 'border-rose-400/45 bg-rose-500/[0.14] text-rose-100' : 'border-white/[0.08] bg-white/[0.03] text-slate-400 hover:text-slate-100'}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="grid md:grid-cols-2 gap-1.5">
+          {FREE_COMPUTE_OFFERS.filter((o) => offerFilter === 'all' || o.cat === offerFilter).map((o) => (
+            <article key={o.name} className="rounded-xl border border-white/[0.06] bg-black/20 px-2.5 py-2">
+              <div className="flex items-center gap-1.5">
+                <h4 className="text-[11px] font-bold text-slate-100" dir="ltr">{o.name}</h4>
+                <span className="chip ms-auto shrink-0 border-rose-300/25 bg-rose-400/[0.08] text-rose-100">{o.duration}</span>
+              </div>
+              <p className="text-[10px] font-bold text-emerald-200/90 mt-1" dir="auto">{o.specs}</p>
+              <p className="text-[10px] text-slate-400 leading-relaxed mt-1">{o.desc}</p>
+              <p className="text-[9.5px] text-amber-200/80 leading-relaxed mt-1">تنبيه: {o.caveat}</p>
+            </article>
+          ))}
+        </div>
+        {!FREE_COMPUTE_OFFERS.some((o) => offerFilter === 'all' || o.cat === offerFilter) && <p className="text-center text-[11px] text-slate-500 py-4">لا خيارات في هذه الفئة.</p>}
+        <p className="text-[9.5px] text-slate-500 mt-2 leading-relaxed">
+          أقوى خطة مجانية مركّبة: BlueServers/ishosting/OSUOSL لخادم كبير قابل للتجديد بعد نشر المشروع مفتوح المصدر ← Modal شهريًا لنقاط GPU ← Kaggle أسبوعيًا للاختبارات ← Oracle الدائم كاحتياط وتخزين.
+        </p>
       </div>
 
       <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3">
