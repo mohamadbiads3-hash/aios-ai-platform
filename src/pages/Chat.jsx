@@ -83,6 +83,7 @@ export default function Chat({ capabilityId, setCapabilityId }) {
   const [findQuery, setFindQuery] = useState('')
   const [findIdx, setFindIdx] = useState(0)
   const [showTemplates, setShowTemplates] = useState(false)
+  const [plusOpen, setPlusOpen] = useState(false)
   const [msgFilter, setMsgFilter] = useState('all')
   const [selectMode, setSelectMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState(() => new Set())
@@ -1054,6 +1055,19 @@ export default function Chat({ capabilityId, setCapabilityId }) {
         if (e.dataTransfer?.files?.length) handleFiles(e.dataTransfer.files)
       }}
     >
+      <ChatBoosters
+        onQuickSend={(t) => {
+          if (busyRef.current) { pushToast('انتظر اكتمال الرد الحالي أولًا', 'warn'); return }
+          send(t)
+        }}
+        onInsertDraft={(t) => {
+          setDraft(t)
+          requestAnimationFrame(() => {
+            const ta = [...document.querySelectorAll('textarea')].filter((x) => x.offsetParent !== null).pop()
+            ta?.focus()
+          })
+        }}
+      />
       {dragging && (
         <div className="absolute inset-0 z-20 bg-indigo-500/10 border-2 border-dashed border-indigo-400/50 rounded-2xl m-2 flex items-center justify-center pointer-events-none backdrop-blur-sm">
           <div className="text-center">
@@ -1579,29 +1593,34 @@ export default function Chat({ capabilityId, setCapabilityId }) {
             </div>
           )}
 
-          <div className="field rounded-2xl px-2 py-1.5 flex items-end gap-1">
-            <ChatBoosters
-              onQuickSend={(t) => {
-                if (busyRef.current) { pushToast('انتظر اكتمال الرد الحالي أولًا', 'warn'); return }
-                send(t)
-              }}
-              onInsertDraft={(t) => {
-                setDraft(t)
-                requestAnimationFrame(() => {
-                  const ta = [...document.querySelectorAll('textarea')].filter((x) => x.offsetParent !== null).pop()
-                  ta?.focus()
-                })
-              }}
-            />
-            <button
-              onClick={() => fileRef.current?.click()}
-              disabled={uploading}
-              className="p-2 rounded-xl text-slate-400 hover:text-slate-200 hover:bg-white/[0.06] transition-colors shrink-0"
-              title="إرفاق صورة أو فيديو أو ملف نصي"
-              aria-label="إرفاق صورة أو فيديو أو ملف نصي (حتى 3 مرفقات؛ الفيديو حتى 25 ميغابايت)"
-            >
-              <Icon name={uploading ? 'Loader2' : 'Paperclip'} size={17} className={uploading ? 'animate-spin' : ''} />
-            </button>
+          <div className="relative field rounded-[26px] px-2.5 pt-2.5 pb-2">
+            {plusOpen && (
+              <div className="absolute bottom-full start-2 mb-2 z-30 w-60 rounded-2xl border border-white/10 bg-[#0D1220] p-1.5 shadow-2xl" role="menu" aria-label="خيارات إضافية">
+                {[
+                  { icon: 'Paperclip', label: 'إرفاق صورة أو فيديو أو ملف', onClick: () => fileRef.current?.click(), disabled: uploading },
+                  { icon: 'Sparkles', label: 'أدوات المحادثة', onClick: () => window.dispatchEvent(new Event('aios-open-chat-tools')) },
+                  { icon: 'Search', label: 'بحث في المحادثة', onClick: () => setFindOpen((v) => !v), pressed: findOpen },
+                  { icon: 'FileText', label: 'قوالب جاهزة', onClick: () => setShowTemplates((v) => !v), pressed: showTemplates },
+                  { icon: 'Clock', label: 'جدولة إرسال المسودة', onClick: scheduleCurrentDraft },
+                  { icon: 'Wand2', label: 'تحسين الصياغة', onClick: improveDraft, disabled: improving || !draft.trim() },
+                  { icon: 'ListChecks', label: 'لخّص المحادثة الآن', onClick: () => send('لخّص محادثتنا حتى الآن: ما تم إنجازه، القرارات المهمة، وما هو قادم'), disabled: busy || !messages.length },
+                  { icon: 'Download', label: 'تنزيل المحادثة Markdown', onClick: exportConversationMD, disabled: !messages.length },
+                  { icon: 'Headphones', label: 'الوضع الصوتي المستمر', pressed: voiceMode, onClick: () => { const next = !voiceMode; setVoiceMode(next); if (next) pushToast('الوضع الصوتي مفعّل — تحدث وسأرد صوتيًا وأتابع الاستماع', 'ok'); else { recognition.stop(); stopSpeak() } } },
+                ].map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    role="menuitem"
+                    disabled={item.disabled}
+                    aria-pressed={item.pressed}
+                    onClick={() => { setPlusOpen(false); item.onClick() }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-right text-[12.5px] font-semibold text-slate-200 transition hover:bg-white/[0.06] disabled:opacity-40"
+                  >
+                    <Icon name={item.icon} size={16} className="shrink-0 text-slate-400" /> {item.label}
+                  </button>
+                ))}
+              </div>
+            )}
             <input
               ref={fileRef}
               type="file"
@@ -1611,78 +1630,6 @@ export default function Chat({ capabilityId, setCapabilityId }) {
               onChange={(e) => handleFiles(e.target.files)}
               aria-label="اختيار صور أو فيديو أو ملفات نصية، الحد الأقصى ثلاثة مرفقات"
             />
-            <button
-              onClick={() => setFindOpen((v) => !v)}
-              aria-pressed={findOpen}
-              className={`p-2 rounded-xl transition-colors shrink-0 ${findOpen ? 'text-amber-300 bg-amber-400/15' : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.06]'}`}
-              title="بحث داخل المحادثة"
-              aria-label="بحث داخل المحادثة الحالية"
-            >
-              <Icon name="Search" size={17} />
-            </button>
-            <button
-              onClick={exportConversationMD}
-              disabled={!messages.length}
-              className="p-2 rounded-xl text-slate-400 hover:text-slate-200 hover:bg-white/[0.06] transition-colors shrink-0 disabled:opacity-40"
-              title="تصدير المحادثة كملف Markdown"
-              aria-label="تصدير المحادثة كاملة"
-            >
-              <Icon name="Download" size={17} />
-            </button>
-            <button
-              onClick={() => setShowTemplates((v) => !v)}
-              aria-pressed={showTemplates}
-              className={`p-2 rounded-xl transition-colors shrink-0 ${showTemplates ? 'text-indigo-300 bg-indigo-400/15' : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.06]'}`}
-              title="قوالب أوامر جاهزة"
-              aria-label="قوالب الأوامر الجاهزة"
-            >
-              <Icon name="FileText" size={17} />
-            </button>
-            <button
-              onClick={scheduleCurrentDraft}
-              className="p-2 rounded-xl text-slate-400 hover:text-slate-200 hover:bg-white/[0.06] transition-colors shrink-0"
-              title="جدولة إرسال المسودة بعد دقائق (تبقى المحادثة مفتوحة)"
-              aria-label="جدولة إرسال الرسالة"
-            >
-              <Icon name="Clock" size={17} />
-            </button>
-            <button
-              onClick={improveDraft}
-              disabled={improving || !draft.trim()}
-              className="p-2 rounded-xl text-slate-400 hover:text-slate-200 hover:bg-white/[0.06] transition-colors shrink-0 disabled:opacity-40"
-              title="حسّن صياغة المسودة بالنموذج الحالي"
-              aria-label="تحسين صياغة المسودة"
-            >
-              <Icon name={improving ? 'Loader2' : 'Wand2'} size={17} className={improving ? 'animate-spin' : ''} />
-            </button>
-            <button
-              onClick={() => send('لخّص محادثتنا حتى الآن: ما تم إنجازه، القرارات المهمة، وما هو قادم')}
-              disabled={busy || !messages.length}
-              className="p-2 rounded-xl text-slate-400 hover:text-slate-200 hover:bg-white/[0.06] transition-colors shrink-0 disabled:opacity-40"
-              title="لخّص المحادثة حتى الآن"
-              aria-label="تلخيص المحادثة حتى الآن"
-            >
-              <Icon name="Sparkles" size={17} />
-            </button>
-            <button
-              onClick={() => { const next = !voiceMode; setVoiceMode(next); if (next) pushToast('الوضع الصوتي مفعّل — تحدث وسأرد صوتيًا وأتابع الاستماع', 'ok'); else { recognition.stop(); stopSpeak() } }}
-              className={`p-2 rounded-xl transition-colors shrink-0 ${voiceMode ? 'text-emerald-300 bg-emerald-400/15' : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.06]'}`}
-              title={voiceMode ? 'إيقاف الوضع الصوتي المستمر' : 'وضع صوتي مستمر (تحدث وأستمع وأرد صوتيًا)'}
-              aria-label="الوضع الصوتي المستمر"
-              aria-pressed={voiceMode}
-            >
-              <Icon name="Headphones" size={17} />
-            </button>
-            <button
-              onClick={startMic}
-              className={`p-2 rounded-xl transition-colors shrink-0 ${recognition.listening ? 'text-rose-300 bg-rose-500/15' : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.06]'}`}
-              title={recognition.listening ? 'إيقاف التسجيل' : 'إدخال صوتي'}
-              aria-label={recognition.listening ? 'إيقاف الإدخال الصوتي' : 'بدء الإدخال الصوتي بالعربية'}
-              aria-pressed={recognition.listening}
-            >
-              <Icon name={recognition.listening ? 'MicOff' : 'Mic'} size={17} className={recognition.listening ? 'animate-pulse' : ''} />
-            </button>
-
             <textarea
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
@@ -1692,62 +1639,60 @@ export default function Chat({ capabilityId, setCapabilityId }) {
               }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() }
-                if (e.key === 'Escape') { setDraft(''); e.currentTarget.blur() }
+                if (e.key === 'Escape') { if (plusOpen) setPlusOpen(false); else { setDraft(''); e.currentTarget.blur() } }
               }}
               rows={1}
               placeholder={explicitCap ? `وضع «${explicitCap.title}» مفعّل…` : 'اكتب سؤالك — سأختار الأداة المناسبة بنفسي…'}
               aria-label="اكتب رسالتك"
-              className="flex-1 bg-transparent outline-none resize-none text-[16px] sm:text-[13.5px] text-slate-100 placeholder:text-slate-500 py-1.5 max-h-[136px] scroll-thin"
+              className="w-full bg-transparent outline-none resize-none text-[16px] sm:text-[13.5px] text-slate-100 placeholder:text-slate-500 px-1.5 max-h-[136px] scroll-thin"
               style={{ minHeight: 36 }}
               onInput={(e) => {
                 e.target.style.height = 'auto'
                 e.target.style.height = `${Math.min(e.target.scrollHeight, 136)}px`
               }}
             />
-
-            {busy ? (
-              <button onClick={stop} className="p-2.5 rounded-xl bg-rose-500/20 border border-rose-400/30 text-rose-300 shrink-0" title="إيقاف" aria-label="إيقاف التوليد والبحث والاحتياط">
-                <Icon name="Square" size={15} />
-              </button>
-            ) : (
+            <div className="mt-1 flex items-center gap-1">
               <button
-                onClick={() => send()}
-                disabled={!draft.trim()}
-                className="btn-primary p-2.5 rounded-xl text-white shrink-0"
-                title="إرسال"
-                aria-label="إرسال الرسالة"
+                type="button"
+                onClick={() => setPlusOpen((v) => !v)}
+                aria-expanded={plusOpen}
+                aria-haspopup="menu"
+                className={`p-2 rounded-full transition-colors shrink-0 ${plusOpen ? 'text-emerald-300 bg-emerald-400/15' : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.06]'}`}
+                title="المزيد من الخيارات"
+                aria-label="المزيد من الخيارات"
               >
-                <Icon name="Send" size={16} />
+                <Icon name={plusOpen ? 'X' : 'Plus'} size={18} />
               </button>
-            )}
-          </div>
-
-          {(quickPrompts.length > 0 || historySuggestions.length > 0) && (
-            <div className="flex flex-wrap items-center gap-1.5 mt-1.5 px-1">
-              {quickPrompts.map((p, i) => (
-                <span key={i} className="inline-flex items-center gap-0.5 rounded-full border border-violet-300/25 bg-violet-400/[0.08] ps-2.5 pe-1 py-0.5">
-                  <button type="button" onClick={() => setDraft(p.text)} className="text-[10px] font-bold text-violet-100" title={p.text}>{p.label}</button>
-                  <button type="button" onClick={() => { const next = quickPrompts.filter((_, j) => j !== i); setQuickPrompts(next); try { localStorage.setItem('aios_chat_quick_prompts', JSON.stringify(next)) } catch { /* ignore */ } }} aria-label={`حذف الاختصار ${p.label}`} className="p-0.5 text-slate-500 hover:text-rose-300"><Icon name="X" size={9} /></button>
-                </span>
-              ))}
-              {historySuggestions.slice(0, quickPrompts.length ? 2 : 5).map((t) => (
-                <button key={t} type="button" onClick={() => setDraft(t)} title={t} className="max-w-[220px] truncate rounded-full border border-white/[0.09] bg-white/[0.03] px-2.5 py-0.5 text-[10px] font-semibold text-slate-300 hover:border-indigo-300/30">{t}</button>
-              ))}
-              <button type="button" onClick={addQuickPrompt} className="inline-flex items-center gap-0.5 rounded-full border border-dashed border-white/20 px-2 py-0.5 text-[10px] font-bold text-slate-400 hover:text-slate-100" title="أضف زر اختصار خاص بك">
-                <Icon name="Plus" size={10} /> اختصاري
+              <button
+                type="button"
+                onClick={startMic}
+                className={`p-2 rounded-full transition-colors shrink-0 ${recognition.listening ? 'text-rose-300 bg-rose-500/15' : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.06]'}`}
+                title={recognition.listening ? 'إيقاف التسجيل' : 'إدخال صوتي'}
+                aria-label={recognition.listening ? 'إيقاف الإدخال الصوتي' : 'بدء الإدخال الصوتي بالعربية'}
+                aria-pressed={recognition.listening}
+              >
+                <Icon name={recognition.listening ? 'MicOff' : 'Mic'} size={17} className={recognition.listening ? 'animate-pulse' : ''} />
               </button>
+              <span className="flex-1" />
+              {busy ? (
+                <button type="button" onClick={stop} className="p-2.5 rounded-full bg-rose-500/20 border border-rose-400/30 text-rose-300 shrink-0" title="إيقاف" aria-label="إيقاف التوليد والبحث والاحتياط">
+                  <Icon name="Square" size={15} />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => send()}
+                  disabled={!draft.trim()}
+                  className="btn-primary p-2.5 rounded-full text-white shrink-0 disabled:opacity-30"
+                  title="إرسال"
+                  aria-label="إرسال الرسالة"
+                >
+                  <Icon name="Send" size={16} />
+                </button>
+              )}
             </div>
-          )}
-
-          <div className="flex items-center justify-between mt-1.5 px-1 gap-2">
-            <span className="text-[9.5px] text-slate-600 truncate">
-              {settings.provider === 'local' ? `محلي · ${settings.localModel || 'لا نموذج'}` : 'سحابي'}
-              {settings.webSearch ? ' · بحث ويب' : ''}
-            </span>
-            <span className="text-[9.5px] text-slate-600 shrink-0" aria-live="polite">
-              {attachments.length ? `${attachments.length}/${MAX_ATTACHMENTS} مرفق · رفع الصور إلى تخزين خاص · قراءة النص حتى 20,000 حرف بسبب سياق النموذج` : `حتى ${MAX_ATTACHMENTS} مرفقات · تخزين خاص للصور · قراءة النص حتى 20,000 حرف · / لأوامر سريعة`}
-            </span>
           </div>
+
         </div>
       </div>
     </div>

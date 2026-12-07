@@ -836,6 +836,11 @@ export function ChatBoosters({ onQuickSend, onInsertDraft }) {
     document.body.classList.toggle('chat-density-compact', compact)
     try { localStorage.setItem('aios_chat_compact', compact ? '1' : '0') } catch { /* ignore */ }
   }, [compact])
+  useEffect(() => {
+    const openDrawer = () => setOpen(true)
+    window.addEventListener('aios-open-chat-tools', openDrawer)
+    return () => window.removeEventListener('aios-open-chat-tools', openDrawer)
+  }, [])
   const pinned = messages.filter((m) => m.pinned).map((m) => m.id)
   const togglePin = (id) => {
     if (!activeId) return
@@ -896,15 +901,7 @@ export function ChatBoosters({ onQuickSend, onInsertDraft }) {
   return (
     <>
       <style>{`body.chat-density-compact [data-msg] p { font-size: 12px !important; line-height: 1.55 !important; }`}</style>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="p-2 rounded-xl text-slate-400 hover:text-slate-200 hover:bg-white/[0.06] transition-colors shrink-0"
-        title="أدوات المحادثة"
-        aria-label="فتح أدوات المحادثة"
-      >
-        <Icon name="Sparkles" size={17} />
-      </button>
+
       {open && createPortal((
         <div className="fixed inset-0 z-[85]" role="dialog" aria-modal="true" aria-label="أدوات المحادثة">
           <button type="button" aria-label="إغلاق الأدوات" className="absolute inset-0 bg-black/60" onClick={() => setOpen(false)} />
