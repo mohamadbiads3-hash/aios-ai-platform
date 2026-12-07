@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   buildWanWorkflow, findVideoOutput, wanViewUrl, composeWanPrompt,
   WAN_STYLES, WAN_TEMPLATES, WAN_RESOLUTIONS, WAN_NEGATIVE,
+  planLongVideo, buildLongScenes,
 } from '../src/lib/videoStudio.js'
 
 test('t2v workflow wiring', () => {
@@ -41,6 +42,20 @@ test('find output and view url', () => {
   assert.equal(found.filename, 'aios/wan_00001_.webm')
   assert.equal(wanViewUrl('http://127.0.0.1:8188', found), 'http://127.0.0.1:8188/view?filename=aios%2Fwan_00001_.webm&type=output&subfolder=aios')
   assert.equal(findVideoOutput({ outputs: {} }), null)
+})
+
+test('long video plan reaches one minute', () => {
+  const plan = planLongVideo({ durationSec: 60, frames: 81, fps: 16 })
+  assert.equal(plan.segSec, 5.1)
+  assert.ok(plan.segCount >= 12)
+  assert.ok(plan.totalSec >= 60)
+  const p30 = planLongVideo({ durationSec: 30, frames: 81, fps: 16 })
+  assert.ok(p30.totalSec >= 30 && p30.segCount < plan.segCount)
+  const scenes = buildLongScenes('ocean waves evaporate and rain falls', plan.segCount, 'docu')
+  assert.equal(scenes.length, plan.segCount)
+  assert.ok(scenes[0].prompt.includes('part 1 of'))
+  assert.ok(scenes[1].beat !== scenes[0].beat)
+  assert.ok(scenes[0].prompt.includes('documentary'))
   const viaImages = findVideoOutput({ outputs: { '9': { images: [{ filename: 'wan-video_00001_.webm', subfolder: 'aios', type: 'output' }] } } })
   assert.equal(viaImages.filename, 'wan-video_00001_.webm')
 })

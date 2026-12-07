@@ -3,7 +3,7 @@ import Icon from '../components/Icon'
 import Markdown from '../components/Markdown'
 import { EducationBoosters } from '../components/boosters/BuilderEduBoost'
 import { detectVideoEffect } from '../lib/sectionBoosters'
-import { buildWanWorkflow, composeWanPrompt, findVideoOutput, wanViewUrl, WAN_MODEL, WAN_NEGATIVE, WAN_STYLES, WAN_TEMPLATES, WAN_RESOLUTIONS } from '../lib/videoStudio'
+import { buildWanWorkflow, composeWanPrompt, findVideoOutput, wanViewUrl, WAN_MODEL, WAN_NEGATIVE, WAN_STYLES, WAN_TEMPLATES, WAN_RESOLUTIONS, planLongVideo, buildLongScenes } from '../lib/videoStudio'
 import { useApp } from '../hooks/useAppState'
 import { ollamaChat, cloudChat, keyedCloudChat, comfyGenerate, comfyPing, fileToBase64 } from '../engine'
 import { webResearch } from '../weblive'
@@ -1709,6 +1709,9 @@ export default function Education() {
   const [wanClips, setWanClips] = useState([])
   const [wanPreview, setWanPreview] = useState(null)
   const [wanStartImage, setWanStartImage] = useState(null)
+  const [longDuration, setLongDuration] = useState(60)
+  const [longChain, setLongChain] = useState(true)
+  const [longTitle, setLongTitle] = useState('')
   const wanAbortRef = useRef(false)
   const comfyBase = String(settings.comfyHost || 'http://127.0.0.1:8188').replace(/\/+$/, '')
   const checkWanModel = async () => {
@@ -1726,6 +1729,23 @@ export default function Education() {
     }
   }
   useEffect(() => { if (tab === 'videostudio') checkWanModel() }, [tab]) // eslint-disable-line react-hooks/exhaustive-deps
+  const pollWanPrompt = async (promptId) => {
+    while (!wanAbortRef.current) {
+      await new Promise((r) => window.setTimeout(r, 3000))
+      const hr = await fetch(`${comfyBase}/history/${promptId}`).catch(() => null)
+      if (!hr?.ok) continue
+      const hj = await hr.json()
+      const entry = hj[promptId]
+      if (!entry) continue
+      if (entry.status?.status_str === 'error') {
+        throw new Error(`فشل التوليد داخل ComfyUI: ${JSON.stringify(entry.status?.messages || '').slice(0, 240)}`)
+      }
+      const found = findVideoOutput(entry)
+      if (found) return found
+      if (entry.status?.status_str === 'success') return null
+    }
+    return null
+  }
   const generateWanVideo = async () => {
     if (!wanPrompt.trim()) { pushToast('اكتب وصف المقطع أولًا (بالإنجليزية أفضل نتائج)', 'warn'); return }
     const promptText = composeWanPrompt(wanPrompt, wanStyle)
@@ -1763,28 +1783,15 @@ export default function Education() {
       const pj = await pr.json()
       const promptId = pj.prompt_id
       if (!promptId) throw new Error('لم يُرجع ComfyUI معرّف مهمة')
-      while (!wanAbortRef.current) {
-        await new Promise((r) => window.setTimeout(r, 3000))
-        const hr = await fetch(`${comfyBase}/history/${promptId}`).catch(() => null)
-        if (!hr?.ok) continue
-        const hj = await hr.json()
-        const entry = hj[promptId]
-        if (!entry) continue
-        if (entry.status?.status_str === 'error') {
-          throw new Error(`فشل التوليد داخل ComfyUI: ${JSON.stringify(entry.status?.messages || '').slice(0, 240)}`)
+      const found = await pollWanPrompt(promptId)
+      if (found) {
+        const clip = {
+          id: promptId, url: wanViewUrl(comfyBase, found), prompt: wanPrompt.trim(), fullPrompt: promptText,
+          style: wanStyle, seed, at: new Date().toLocaleString('ar'), frames: wanFrames, fps: wanFps, res: wanRes, startImage: Boolean(startImageName),
         }
-        const found = findVideoOutput(entry)
-        if (found) {
-          const clip = {
-            id: promptId, url: wanViewUrl(comfyBase, found), prompt: wanPrompt.trim(), fullPrompt: promptText,
-            style: wanStyle, seed, at: new Date().toLocaleString('ar'), frames: wanFrames, fps: wanFps, res: wanRes, startImage: Boolean(startImageName),
-          }
-          setWanClips((prev) => [clip, ...prev].slice(0, 12))
-          setWanPreview(clip)
-          pushToast('اكتمل توليد المقطع الحقيقي بنموذج Wan', 'ok')
-          break
-        }
-        if (entry.status?.status_str === 'success') break
+        setWanClips((prev) => [clip, ...prev].slice(0, 24))
+        setWanPreview(clip)
+        pushToast('اكتمل توليد المقطع الحقيقي بنموذج Wan', 'ok')
       }
       if (wanAbortRef.current) pushToast('توقف الانتظار — قد يكمل ComfyUI التوليد في الخلفية', 'warn')
     } catch (e) {
@@ -1811,13 +1818,8 @@ export default function Education() {
       pushToast(`تعذّر نقل المقطع للمحادثة: ${e?.message || 'خطأ'}`, 'warn')
     }
   }
-  const mergeWanClips = async () => {
-    if (wanBusy || wanClips.length < 2) return
-    setWanBusy(true)
-    wanAbortRef.current = false
-    try {
-      setWanProgress('يدمج المقاطع في فيلم واحد مع تعليقات لكل مشهد…')
-      const clips = [...wanClips].reverse()
+  const mergeClipList = async (clips, labelText) => {
+    setWanProgress('يدمج المقاطع في فيلم واحد مع تعليقات لكل مشهد…')
       const loadVideo = (src) => new Promise((resolve, reject) => {
         const v = document.createElement('video')
         v.crossOrigin = 'anonymous'; v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = src
@@ -1874,17 +1876,121 @@ export default function Education() {
       const blob = new Blob(chunks, { type: 'video/webm' })
       if (!blob.size) throw new Error('أنتج الدمج ملفًا فارغًا')
       const clip = {
-        id: `merged_${Date.now()}`, url: URL.createObjectURL(blob), prompt: `فيلم مدمج من ${clips.length} مقاطع`, fullPrompt: '',
+        id: `merged_${Date.now()}`, url: URL.createObjectURL(blob), prompt: labelText || `فيلم مدمج من ${clips.length} مقاطع`, fullPrompt: '',
         style: 'merged', seed: 0, at: new Date().toLocaleString('ar'), frames: 0, fps: 30, res: `${W}×${H}`, startImage: false, merged: true,
       }
-      setWanClips((prev) => [clip, ...prev].slice(0, 12))
-      setWanPreview(clip)
-      pushToast('اكتمل دمج المقطع في فيلم واحد', 'ok')
+    return clip
+  }
+  const mergeWanClips = async () => {
+    if (wanBusy || wanClips.length < 2) return
+    setWanBusy(true)
+    wanAbortRef.current = false
+    try {
+      const clip = await mergeClipList([...wanClips].reverse())
+      if (clip) {
+        setWanClips((prev) => [clip, ...prev].slice(0, 24))
+        setWanPreview(clip)
+        pushToast('اكتمل دمج المقاطع في فيلم واحد', 'ok')
+      }
     } catch (e) {
       pushToast(`تعذّر الدمج: ${e?.message || 'خطأ'}`, 'warn')
     } finally {
       setWanBusy(false)
       setWanProgress('')
+    }
+  }
+  const extractLastFrameFile = async (url) => {
+    const v = document.createElement('video')
+    v.crossOrigin = 'anonymous'; v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url
+    await new Promise((resolve, reject) => {
+      v.onloadedmetadata = () => resolve()
+      v.onerror = () => reject(new Error('تعذّر تحميل المقطع السابق لاستخراج آخر إطار'))
+      window.setTimeout(() => reject(new Error('انتهت مهلة استخراج آخر إطار')), 45000)
+    })
+    const target = Math.max(0, (v.duration || 0) - 0.15)
+    await new Promise((resolve) => { v.onseeked = resolve; v.currentTime = target })
+    const cv = document.createElement('canvas')
+    cv.width = v.videoWidth || 832; cv.height = v.videoHeight || 480
+    cv.getContext('2d').drawImage(v, 0, 0)
+    const blob = await new Promise((resolve) => cv.toBlob(resolve, 'image/png'))
+    if (!blob) throw new Error('تعذّر التقاط آخر إطار')
+    return new File([blob], 'aios-prev-last-frame.png', { type: 'image/png' })
+  }
+  const generateLongVideo = async () => {
+    const basePrompt = wanPrompt.trim()
+    if (!basePrompt) { pushToast('اكتب وصف الفيديو الطويل أولًا', 'warn'); return }
+    if (wanBusy) return
+    const plan = planLongVideo({ durationSec: longDuration, frames: 81, fps: 16 })
+    const scenes = buildLongScenes(basePrompt, plan.segCount, wanStyle)
+    const res = WAN_RESOLUTIONS[wanRes] || WAN_RESOLUTIONS['832x480']
+    setWanBusy(true)
+    wanAbortRef.current = false
+    const t0 = Date.now()
+    const tick = window.setInterval(() => {
+      if (!wanAbortRef.current) setWanProgress(`يولّد الفيديو الطويل… ${Math.round((Date.now() - t0) / 1000)} ثانية`)
+    }, 1000)
+    const made = []
+    let prevClip = null
+    let chainWarned = false
+    try {
+      const ready = await checkWanModel()
+      if (!ready) throw new Error('نموذج Wan غير متاح على ComfyUI — شغّله على 8188 أولًا')
+      for (let i = 0; i < scenes.length; i += 1) {
+        if (wanAbortRef.current) break
+        const scene = scenes[i]
+        setWanProgress(`المشهد ${i + 1}/${scenes.length} من الفيديو الطويل (~${plan.totalSec} ثانية) — يُولّد على كرت الشاشة…`)
+        let startImageName = null
+        if (longChain && prevClip) {
+          try {
+            const frameFile = await extractLastFrameFile(prevClip.url)
+            const form = new FormData()
+            form.append('image', frameFile, frameFile.name)
+            form.append('overwrite', 'true')
+            const up = await fetch(`${comfyBase}/upload/image`, { method: 'POST', body: form })
+            if (!up.ok) throw new Error(`upload ${up.status}`)
+            startImageName = (await up.json()).name
+          } catch {
+            if (!chainWarned) { chainWarned = true; pushToast('تعذّرت سلسلة آخر إطار — ستُولّد المشاهد التالية مستقلة', 'warn') }
+          }
+        }
+        const seed = Math.floor(Math.random() * 1000000000)
+        const workflow = buildWanWorkflow({
+          prompt: scene.prompt, negative: wanNegative, width: res.width, height: res.height,
+          frames: 81, fps: 16, steps: wanSteps, cfg: wanCfg, seed, startImageName,
+          filenamePrefix: 'aios/wan-long',
+        })
+        const pr = await fetch(`${comfyBase}/prompt`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: workflow, client_id: 'aios-video-studio' }) })
+        if (!pr.ok) throw new Error(`رفض ComfyUI المشهد ${i + 1} (${pr.status})`)
+        const promptId = (await pr.json()).prompt_id
+        if (!promptId) throw new Error('لم يُرجع ComfyUI معرّف مهمة')
+        const found = await pollWanPrompt(promptId)
+        if (!found) break
+        const clip = {
+          id: promptId, url: wanViewUrl(comfyBase, found), prompt: longTitle.trim() || basePrompt, fullPrompt: scene.prompt,
+          style: wanStyle, seed, at: new Date().toLocaleString('ar'), frames: 81, fps: 16, res: wanRes, startImage: Boolean(startImageName), longSeg: i + 1,
+        }
+        made.push(clip)
+        prevClip = clip
+        setWanClips((prev) => [clip, ...prev].slice(0, 24))
+      }
+      if (made.length >= 2 && !wanAbortRef.current) {
+        setWanProgress(`اكتملت ${made.length} مقاطع — يدمجها في فيديو طويل واحد (~${plan.totalSec} ثانية)…`)
+        const merged = await mergeClipList(made, longTitle.trim() || `فيديو طويل: ${basePrompt.slice(0, 60)}`)
+        if (merged) {
+          setWanClips((prev) => [merged, ...prev].slice(0, 24))
+          setWanPreview(merged)
+          pushToast(`اكتمل الفيديو الطويل: ${made.length} مقاطع مدمجة (~${plan.totalSec} ثانية)`, 'ok')
+        }
+      } else if (made.length === 1) {
+        setWanPreview(made[0])
+      }
+      if (wanAbortRef.current) pushToast(`توقف عند ${made.length} مقاطع — يمكنك دمجها يدويًا من زر «دمج الكل»`, 'warn')
+    } catch (e) {
+      pushToast(`توقف الفيديو الطويل: ${e?.message || 'خطأ'} — المقاطع المنجزة محفوظة في السجل`, 'warn')
+    } finally {
+      window.clearInterval(tick)
+      setWanBusy(false)
+      if (!wanAbortRef.current) setWanProgress('')
     }
   }
   const onVideoUploads = async (fileList) => {
@@ -3618,6 +3724,34 @@ export default function Education() {
                   <button type="button" onClick={() => { wanAbortRef.current = true }} className={`${ghostBtn} mt-1.5 w-full justify-center`}><Icon name="StopCircle" size={12} /> إيقاف الانتظار (قد يكمل الخادم في الخلفية)</button>
                 ) : null}
                 {wanProgress ? <p className="mt-2 text-center text-[11px] font-bold text-emerald-200" role="status">{wanProgress}</p> : null}
+                <div className="mt-3 rounded-xl border border-emerald-300/20 bg-emerald-400/[0.05] p-3">
+                  <p className="flex items-center gap-1.5 text-[12px] font-extrabold text-emerald-100"><Icon name="Film" size={14} /> فيديو طويل حتى دقيقة وأكثر</p>
+                  <p className="mt-1 text-[10.5px] leading-relaxed text-slate-400">يولّد مقاطع متسلسلة بنموذج Wan ثم يدمجها تلقائيًا في فيلم واحد. مع «سلسلة آخر إطار» يبدأ كل مشهد من آخر إطار للسابق فتبقى الحركة والشخصية مستمرة.</p>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    <div>
+                      <label htmlFor="edu-wan-longdur" className={labelCls}>المدة المستهدفة</label>
+                      <select id="edu-wan-longdur" value={longDuration} onChange={(e) => setLongDuration(Number(e.target.value))} className={fieldCls}>
+                        <option value={30}>30 ثانية</option>
+                        <option value={60}>دقيقة كاملة (60 ثانية)</option>
+                        <option value={90}>90 ثانية</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="edu-wan-longtitle" className={labelCls}>عنوان الفيديو (للتعليقات)</label>
+                      <input id="edu-wan-longtitle" value={longTitle} onChange={(e) => setLongTitle(e.target.value)} className={fieldCls} placeholder="اختياري — يظهر في الدمج" />
+                    </div>
+                  </div>
+                  <label className="mt-2 flex items-center gap-2 text-[11.5px] font-bold text-slate-300">
+                    <input type="checkbox" checked={longChain} onChange={(e) => setLongChain(e.target.checked)} className="h-4 w-4 accent-emerald-400" />
+                    سلسلة مستمرة: كل مشهد يبدأ من آخر إطار للسابق
+                  </label>
+                  <p className="mt-1.5 text-[10px] leading-relaxed text-slate-500" role="status">
+                    الخطة: {planLongVideo({ durationSec: longDuration, frames: 81, fps: 16 }).segCount} مقاطع × ~{planLongVideo({ durationSec: longDuration, frames: 81, fps: 16 }).segSec} ثانية = ~{planLongVideo({ durationSec: longDuration, frames: 81, fps: 16 }).totalSec} ثانية مدمجة. قياس فعلي على RTX 4060: نحو ٣–٦ دقائق لكل مقطع حسب الدقة والخطوات، أي أن الدقيقة الكاملة قد تأخذ ٤٠–٧٥ دقيقة — يمكنك الإيقاف في أي وقت والمقاطع المنجزة تبقى في السجل للدمج اليدوي أو المتابعة لاحقًا.
+                  </p>
+                  <button type="button" onClick={generateLongVideo} disabled={wanBusy} className={`${primaryBtn} mt-2 w-full justify-center`}>
+                    <Icon name="Film" size={14} /> {wanBusy ? 'جارٍ التوليد الطويل…' : `ولّد فيديو طويلًا (${longDuration} ثانية)`}
+                  </button>
+                </div>
                 <p className="mt-2 text-[10px] leading-relaxed text-slate-500">التوليد على جهازك (RTX 4060): المقطع القصير يأخذ عادة ١–٥ دقائق حسب الدقة والخطوات. النتيجة WebM حقيقية بلا حدود استخدام.</p>
               </section>
 

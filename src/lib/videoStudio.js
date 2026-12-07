@@ -109,6 +109,42 @@ export function findVideoOutput(historyEntry) {
   return null
 }
 
+export const LONG_BEATS = [
+  'wide establishing opening shot, slow push-in',
+  'camera tracks alongside the subject',
+  'close-up detail shot with gentle orbiting movement',
+  'low angle shot looking up, dramatic flowing motion',
+  'side tracking shot following the action smoothly',
+  'high angle revealing shot showing the whole scene',
+  'slow push-in toward the main subject',
+  'dynamic sweeping camera movement through the scene',
+  'intimate close-up with soft continuous motion',
+  'pull-back shot revealing the wider world',
+  'energetic tracking shot, fast flowing motion',
+  'final hero shot, satisfying conclusion',
+]
+
+export function planLongVideo({ durationSec = 60, frames = 81, fps = 16 } = {}) {
+  const segFrames = Math.max(17, Math.trunc(Number(frames) || 81))
+  const segFps = Math.max(8, Number(fps) || 16)
+  const segSec = Math.round((segFrames / segFps) * 10) / 10
+  const wanted = Math.max(1, Math.min(240, Number(durationSec) || 60))
+  const segCount = Math.max(1, Math.ceil(wanted / segSec))
+  return { segFrames, segFps, segSec, segCount, totalSec: Math.round(segCount * segSec * 10) / 10 }
+}
+
+export function buildLongScenes(basePrompt, count, styleId) {
+  const base = String(basePrompt || '').trim()
+  const n = Math.max(1, Math.min(40, Math.trunc(Number(count) || 1)))
+  const style = WAN_STYLES.find((s) => s.id === styleId)
+  return Array.from({ length: n }, (_, i) => {
+    const beat = LONG_BEATS[i % LONG_BEATS.length]
+    const core = base || 'a continuously flowing cinematic scene'
+    const text = `${core}, ${beat}, continuous seamless motion, part ${i + 1} of ${n}${style ? `, ${style.suffix}` : ''}`
+    return { index: i, prompt: text, beat }
+  })
+}
+
 export function wanViewUrl(base, file) {
   if (!file) return ''
   const root = String(base || '').replace(/\/+$/, '')
