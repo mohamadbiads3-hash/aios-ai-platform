@@ -389,12 +389,23 @@ export default function Chat({ capabilityId, setCapabilityId }) {
           if (!uploadApproved) continue
           const uploaded = await storage.upload(file, file.name || 'image.png')
           setAttachments((a) => [...a, { id: uid(), kind: 'image', url: uploaded.url, bucket: uploaded.bucket, path: uploaded.path, name: file.name, size: file.size }])
+        } else if (file.type.startsWith('video/') || /\.(webm|mp4|mov|m4v)$/i.test(file.name)) {
+          if (file.size > 25 * 1024 * 1024) { pushToast('الفيديو أكبر من 25 ميغابايت — قصّره أو اضغطه أولًا', 'warn'); continue }
+          const uploadApproved = window.confirm(`لإرفاق الفيديو «${file.name || 'الفيديو'}» سيُرفع إلى مساحة تخزين خاصة بحسابك في Supabase، وسيكون الوصول إليه محصورًا بحسابك. لن يُرسل الفيديو إلى نموذج الذكاء الاصطناعي — يظهر في المحادثة للعرض فقط. هل توافق على رفعه؟`)
+          if (!uploadApproved) continue
+          try {
+            const uploaded = await storage.upload(file, file.name || 'video.webm')
+            setAttachments((a) => [...a, { id: uid(), kind: 'video', url: uploaded.url, bucket: uploaded.bucket, path: uploaded.path, name: file.name, size: file.size }])
+          } catch {
+            setAttachments((a) => [...a, { id: uid(), kind: 'video', url: URL.createObjectURL(file), name: file.name, size: file.size }])
+            pushToast('تعذّر رفع الفيديو للتخزين — سيُعرض في هذه الجلسة فقط ولن يُحفظ بعد التحديث', 'warn')
+          }
         } else if (/\.(txt|md|json|csv|js|jsx|ts|tsx|py|html|css|sql|yaml|yml|xml|log)$/i.test(file.name) || file.type.startsWith('text/')) {
           const text = await file.text()
           setAttachments((a) => [...a, { id: uid(), kind: 'text', name: file.name, size: file.size, text: text.slice(0, MAX_TEXT_CHARS) }])
           if (text.length > MAX_TEXT_CHARS) pushToast(`${file.name}: اقتُصر النص المقروء على ${MAX_TEXT_CHARS.toLocaleString('ar')} حرف`, 'info')
         } else {
-          pushToast(`نوع الملف ${file.name} غير مدعوم — الصور والملفات النصية فقط`, 'warn')
+          pushToast(`نوع الملف ${file.name} غير مدعوم — الصور والفيديو والملفات النصية فقط`, 'warn')
         }
       }
     } catch (err) {
@@ -407,7 +418,7 @@ export default function Chat({ capabilityId, setCapabilityId }) {
 
   const confirmCloudTransfer = (atts, fallback = false, imageMode = false) => {
     const detail = atts.length
-      ? `\nالمرفقات: ${atts.map((a) => `${a.name || 'مرفق'} (${a.kind === 'image' ? 'صورة' : 'نص'}${a.size ? `، ${(a.size / (1024 * 1024)).toFixed(1)} MB` : ''})`).join('، ')}.`
+      ? `\nالمرفقات: ${atts.map((a) => `${a.name || 'مرفق'} (${a.kind === 'image' ? 'صورة' : a.kind === 'video' ? 'فيديو' : 'نص'}${a.size ? `، ${(a.size / (1024 * 1024)).toFixed(1)} MB` : ''})`).join('، ')}.`
       : ''
     const scope = fallback
       ? 'سيُرسل طلبك وسياق المحادثة والنصوص المرفقة إلى المحرّك السحابي للاحتياط. لن تُرسل الصور في هذا الاحتياط.'
@@ -1103,11 +1114,19 @@ export default function Chat({ capabilityId, setCapabilityId }) {
                         <p className="text-[13.5px] text-slate-100 leading-relaxed whitespace-pre-wrap">{m.content}</p>
                       )}
                       {!!m.attachments?.length && (
-                        <div className="flex flex-wrap gap-1.5 mt-2">
-                          {m.attachments.map((a, i) => (
-                            <span key={i} className="flex items-center gap-1 text-[10px] text-indigo-200 bg-indigo-500/15 border border-indigo-400/20 px-1.5 py-0.5 rounded-md">
-                              <Icon name={a.kind === 'image' ? 'Image' : 'FileText'} size={10} /> {a.name || 'مرفق'}
-                            </span>
+                        <div className="mt-2 space-y-2">
+                          <div className="flex flex-wrap gap-1.5">
+                            {m.attachments.map((a, i) => (
+                              <span key={i} className="flex items-center gap-1 text-[10px] text-indigo-200 bg-indigo-500/15 border border-indigo-400/20 px-1.5 py-0.5 rounded-md">
+                                <Icon name={a.kind === 'image' ? 'Image' : a.kind === 'video' ? 'Film' : 'FileText'} size={10} /> {a.name || 'مرفق'}{a.size ? ` · ${(a.size / (1024 * 1024)).toFixed(1)} MB` : ''}
+                              </span>
+                            ))}
+                          </div>
+                          {m.attachments.filter((a) => a.kind === 'video' && a.url).map((a, i) => (
+                            <video key={`v-${i}`} src={a.url} controls playsInline preload="metadata" className="w-full max-w-sm rounded-xl bg-black" aria-label={`فيديو مرفق: ${a.name || ''}`} />
+                          ))}
+                          {m.attachments.filter((a) => a.kind === 'image' && a.url).map((a, i) => (
+                            <img key={`i-${i}`} src={a.url} alt={a.name || 'صورة مرفقة'} className="max-w-sm rounded-xl" />
                           ))}
                         </div>
                       )}
@@ -1473,6 +1492,8 @@ export default function Chat({ capabilityId, setCapabilityId }) {
                 <span key={a.id} className="flex items-center gap-1.5 text-[10.5px] text-slate-200 bg-white/[0.06] border border-white/10 px-2 py-1 rounded-lg">
                   {a.kind === 'image' ? (
                     <img src={a.url} alt="" className="w-5 h-5 rounded object-cover" />
+                  ) : a.kind === 'video' ? (
+                    <Icon name="Film" size={11} className="text-emerald-300" />
                   ) : (
                     <Icon name="FileText" size={11} className="text-indigo-300" />
                   )}
@@ -1492,8 +1513,8 @@ export default function Chat({ capabilityId, setCapabilityId }) {
               onClick={() => fileRef.current?.click()}
               disabled={uploading}
               className="p-2 rounded-xl text-slate-400 hover:text-slate-200 hover:bg-white/[0.06] transition-colors shrink-0"
-              title="إرفاق ملف أو صورة"
-              aria-label="إرفاق ملف أو صورة (حتى 3 مرفقات؛ الصورة 10 ميغابايت والملف النصي 1 ميغابايت كحد أقصى)"
+              title="إرفاق صورة أو فيديو أو ملف نصي"
+              aria-label="إرفاق صورة أو فيديو أو ملف نصي (حتى 3 مرفقات؛ الفيديو حتى 25 ميغابايت)"
             >
               <Icon name={uploading ? 'Loader2' : 'Paperclip'} size={17} className={uploading ? 'animate-spin' : ''} />
             </button>
@@ -1501,10 +1522,10 @@ export default function Chat({ capabilityId, setCapabilityId }) {
               ref={fileRef}
               type="file"
               multiple
-              accept="image/*,.txt,.md,.json,.csv,.js,.jsx,.ts,.tsx,.py,.html,.css,.sql,.yaml,.yml,.xml,.log"
+              accept="image/*,video/webm,video/mp4,video/quicktime,.webm,.mp4,.mov,.txt,.md,.json,.csv,.js,.jsx,.ts,.tsx,.py,.html,.css,.sql,.yaml,.yml,.xml,.log"
               className="hidden"
               onChange={(e) => handleFiles(e.target.files)}
-              aria-label="اختيار صور أو ملفات نصية، الحد الأقصى ثلاثة مرفقات"
+              aria-label="اختيار صور أو فيديو أو ملفات نصية، الحد الأقصى ثلاثة مرفقات"
             />
             <button
               onClick={() => setFindOpen((v) => !v)}
