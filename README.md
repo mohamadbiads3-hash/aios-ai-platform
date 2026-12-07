@@ -6,6 +6,7 @@ control through a local bridge, a 20-tool local toolkit, and support for local
 (Ollama/ComfyUI) and cloud models.
 
 Live demo: https://mohamad-aios-platform-gamma.vercel.app/
+Repository: https://github.com/mohamadbiads3-hash/aios-ai-platform
 
 Maintainer: Mohamadbiadsy
 
