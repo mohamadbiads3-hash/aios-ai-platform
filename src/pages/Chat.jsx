@@ -722,7 +722,8 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
               appendSearchThought(convId, assistantMsg.id, `بحثت في ${s.host} — ${s.title}`, s.host)
             }
             if (look.data?.coverageText) appendSearchThought(convId, assistantMsg.id, look.data.coverageText)
-            if (['time', 'weather', 'currency'].includes(look.via)) directResult = look
+            // النتيجة المباشرة الأولى (طقس/وقت/عملات) لا تُستبدل أبدًا بجولة لاحقة
+            if (['time', 'weather', 'currency'].includes(look.via) && !directResult) directResult = look
             for (const s of look.sources) {
               if (!mergedSources.some((x) => x.host === s.host)) mergedSources.push(s)
             }
@@ -757,7 +758,21 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
       }
 
       throwIfStopped()
-      if (localToolText) {
+      // النتائج المباشرة (طقس/وقت/عملات) تُعرض أولًا دائمًا — قبل فرع غياب النموذج
+      if (['time', 'weather', 'currency'].includes(directResult?.via)) {
+        setStage(convId, assistantMsg.id, STAGE_LABEL.search, 'done')
+        if (directResult.via === 'weather') {
+          finalText = `### 🌦️ الطقس\n\n${directResult.notes || ''}`
+        } else if (directResult.via === 'time') {
+          const d = directResult.data || {}
+          finalText = `### 🕐 الوقت الآن\n\n- **المكان:** ${d.place || 'موقعك الحالي'}\n- **الوقت:** ${d.timeText || ''}\n- **التاريخ:** ${d.dateText || ''}\n- **المنطقة الزمنية:** ${d.timezone || ''}${d.offset ? ` (${d.offset})` : ''}`
+        } else {
+          const d = directResult.data || {}
+          const rows = (d.rates || []).map((r) => `| ${r.code} | ${r.rate} |`).join('\n')
+          finalText = `### 💱 أسعار الصرف\n\n**التاريخ:** ${d.date || ''} — **الأساس:** 1 ${d.base || ''}\n\n| العملة | مقابل 1 ${d.base || ''} |\n|---|---|\n${rows}\n\n_بيانات Frankfurter المرجعية اليومية (لا تشمل رسوم التحويل لدى البنوك/الصرافين)._`
+        }
+        patchAssistant(convId, assistantMsg.id, { content: finalText, streaming: false })
+      } else if (localToolText) {
         patchAssistant(convId, assistantMsg.id, { content: localToolText, streaming: false })
         finalText = localToolText
       } else if (missingModel) {
