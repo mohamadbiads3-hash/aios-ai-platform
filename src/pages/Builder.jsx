@@ -14,6 +14,7 @@ import { parseFiles, composeHtml, mergeProjectFiles, validateImportedProject, ge
 import { fetchUrlText } from '../weblive'
 import { needsFreshInfo } from '../capabilities'
 import PlanPanel from './builder/PlanPanel'
+import LoginRequiredModal from '../components/LoginRequiredModal'
 import BuildLogPanel from './builder/BuildLogPanel'
 import HomeView from './builder/HomeView'
 
@@ -157,7 +158,8 @@ function kb(n) {
 }
 
 export default function Builder() {
-  const { settings, setSettings, pushToast, recordActivity } = useApp()
+  const { settings, setSettings, pushToast, recordActivity, user } = useApp()
+  const [loginOpen, setLoginOpen] = useState(false)
   const navigate = useNavigate()
 
   const [messages, setMessages] = useState([])
@@ -785,6 +787,7 @@ ${research.notes}`
     // auto-continue callbacks captured an older render's `busy=true`
     // closure, which silently no-opped every scheduled follow-up build.
     if (!typed || busyRef.current) return
+    if (!user) { setLoginOpen(true); pushToast('تسجيل الدخول بواسطة Google مطلوب لتوليد التطبيقات بالذكاء الاصطناعي', 'warn'); return }
     const newProjectIntent = /(?:مشروع جديد|تطبيق جديد|موقع جديد|ابدأ من الصفر|أنشئ.*جديد|انشئ.*جديد|create a new|new app|new project|from scratch)/i.test(typed)
     const latestFiles = filesRef.current
     const keepExisting = typeof preserveExisting === 'boolean'
@@ -1041,6 +1044,7 @@ ${research.notes}`
      في التطبيقات الكبيرة، ويُدمج كل ملف فور اكتماله (معاينة حية). */
   const runBuildBatched = async (typed, plan, research) => {
     if (!typed || busyRef.current) return
+    if (!user) { setLoginOpen(true); pushToast('تسجيل الدخول بواسطة Google مطلوب لتوليد التطبيقات بالذكاء الاصطناعي', 'warn'); return }
     const fileNames = [...new Set((plan?.files || []).map((n) => sanitizeFileName(n)).filter(Boolean))]
     if (!fileNames.length) { runBuild(typed, { plan, research }); return }
     if (settings.provider === 'local' && !settings.localModel) { pushToast('اختر نموذجاً محلياً أولاً', 'warn'); return }
@@ -1883,6 +1887,7 @@ ${research.notes}`
 
   return (
     <div className="h-full flex flex-col min-h-0 gap-2 p-2 sm:p-3">
+      <LoginRequiredModal open={loginOpen} onClose={() => setLoginOpen(false)} pushToast={pushToast} />
       <div ref={splitRef} className="flex flex-1 min-h-0 flex-col gap-2 lg:flex-row overflow-hidden rounded-[20px] border border-white/[0.07] bg-[#05070d]/80 shadow-2xl shadow-black/50">
         {/* المحادثة */}
         <div

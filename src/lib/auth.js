@@ -88,6 +88,18 @@ export const auth = {
     if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('aios:open-cloud-account'))
     return null
   },
+  async signInWithGoogle() {
+    await readyPromise
+    if (!supabase) throw new Error('مصادقة Supabase غير مُعدّة بعد. أضف عنوان مشروع Supabase والمفتاح العام.')
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: typeof window !== 'undefined' ? `${window.location.origin}/` : undefined,
+        queryParams: { access_type: 'offline', prompt: 'consent' },
+      },
+    })
+    if (error) throw error
+  },
   async signUp({ email, password, displayName = '' } = {}) {
     await readyPromise
     if (!supabase) throw new Error('مصادقة Supabase غير مُعدّة بعد. أضف عنوان مشروع Supabase والمفتاح العام.')

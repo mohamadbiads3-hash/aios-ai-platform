@@ -89,7 +89,7 @@ export default function CloudAccount() {
             </span>
           </div>
           <p className="mt-1 text-[11px] leading-5 text-slate-400">
-            {user ? `تُحفظ المحادثات والإعدادات والمشاريع لهذا الحساب فقط. ${user.email || ''}` : supabaseConfigured ? 'يمكنك المتابعة كضيف محلي أو تسجيل الدخول لمزامنة بياناتك بين الأجهزة.' : 'بعد إعداد مشروع Supabase الحقيقي ستُفعّل حسابات البريد والتخزين السحابي؛ لا تستخدم مفتاح service_role هنا.'}
+            {user ? `تُحفظ المحادثات والإعدادات والمشاريع لهذا الحساب فقط. ${user.email || ''}` : supabaseConfigured ? 'يمكنك التصفح كضيف بحرية، لكن إرسال رسائل الذكاء الاصطناعي يتطلب تسجيل الدخول بواسطة Google — وتُزامَن بياناتك سحابيًا بعد الدخول.' : 'بعد إعداد مشروع Supabase الحقيقي ستُفعّل حسابات البريد والتخزين السحابي؛ لا تستخدم مفتاح service_role هنا.'}
           </p>
         </div>
       </div>
@@ -125,6 +125,25 @@ export default function CloudAccount() {
           </div>
         </div>
       ) : (
+        <>
+        {supabaseConfigured && (
+          <div className="mt-4">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => { setError(''); setBusy(true); try { await auth.signInWithGoogle() } catch (e) { setBusy(false); setError(e?.message || 'تعذّر الدخول بواسطة Google') } }}
+              className="flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-xl bg-white px-4 text-[12.5px] font-extrabold text-slate-800 shadow transition hover:bg-slate-100 disabled:opacity-60"
+            >
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white text-[15px] font-black shadow-inner" style={{ color: '#4285F4' }}>G</span>
+              الدخول بواسطة Google — الأسرع
+            </button>
+            <div className="flex items-center gap-2.5 mt-3.5" aria-hidden="true">
+              <span className="h-px flex-1 bg-white/[0.08]" />
+              <span className="text-[10px] font-bold text-slate-500">أو بالبريد الإلكتروني</span>
+              <span className="h-px flex-1 bg-white/[0.08]" />
+            </div>
+          </div>
+        )}
         <form onSubmit={submit} className="mt-4 grid gap-2 sm:grid-cols-2">
           {mode === 'signup' && <label className="sm:col-span-2 text-[10.5px] text-slate-400">الاسم المعروض<input value={displayName} onChange={(event) => setDisplayName(event.target.value)} autoComplete="name" maxLength={80} className="mt-1.5 min-h-[40px] w-full rounded-lg border border-white/[0.1] bg-black/20 px-3 text-[12px] text-white outline-none focus:border-cyan-300/40" /></label>}
           <label className="text-[10.5px] text-slate-400">البريد الإلكتروني<input type="email" required value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" className="mt-1.5 min-h-[40px] w-full rounded-lg border border-white/[0.1] bg-black/20 px-3 text-[12px] text-white outline-none focus:border-cyan-300/40" /></label>
@@ -136,6 +155,7 @@ export default function CloudAccount() {
             {mode !== 'signin' && <button type="button" onClick={() => { setMode('signin'); setError(''); setMessage('') }} className="min-h-[38px] px-2 text-[10.5px] text-slate-400 hover:text-white">العودة لتسجيل الدخول</button>}
           </div>
         </form>
+        </>
       )}
 
       {message && <p role="status" className="mt-3 rounded-lg border border-emerald-300/15 bg-emerald-300/[0.05] px-3 py-2 text-[10.5px] leading-5 text-emerald-100">{message}</p>}

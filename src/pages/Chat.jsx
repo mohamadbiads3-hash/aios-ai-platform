@@ -15,6 +15,7 @@ import { storage } from '../lib/storage'
 import { wantsTimeInfo, fetchUrlText } from '../weblive'
 import { runLocalTool } from '../lib/chatTools'
 import { runEducationTool } from '../lib/chatEducation'
+import LoginRequiredModal from '../components/LoginRequiredModal'
 import { useRecognition, useSpeaking } from '../hooks/useSpeech'
 import { saveGeneratedImage, saveTextFile, saveBlobFile } from '../fileExport'
 
@@ -65,7 +66,7 @@ const SLASH_COMMANDS = [
 export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDroppedHandled }) {
   const {
     settings, ollama, conversations, activeId, setActiveId, createConversation, updateConversation,
-    pushToast, localReady, lessons, addLesson, recordActivity,
+    pushToast, localReady, lessons, addLesson, recordActivity, user,
   } = useApp()
 
   const conv = conversations.find((c) => c.id === activeId) || null
@@ -156,8 +157,14 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
     pushToast('نُزّلت المحادثة كاملة كملف Markdown', 'ok')
   }
 
+  const [loginOpen, setLoginOpen] = useState(false)
+
   /* مزود النموذج الحالي لمهام جانبية خفيفة (تحسين صياغة/عناوين/إعادة صياغة) */
   const callCurrentModel = async (system, userText) => {
+    if (!user) {
+      setLoginOpen(true)
+      throw new Error('تسجيل الدخول بواسطة Google مطلوب لاستخدام الذكاء الاصطناعي')
+    }
     if (settings.provider === 'local') {
       if (!settings.localModel) throw new Error('اختر نموذجًا محليًا أولًا')
       return await ollamaChat({ model: settings.localModel, messages: [{ role: 'system', content: system }, { role: 'user', content: userText }], temperature: 0.4, numCtx: Math.max(settings.numCtx || 8192, 8192) })
@@ -172,6 +179,10 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
 
   /* رؤية محلية لأدوات التعليم المدمجة في المحادثة (أسئلة من صورة/تصحيح إجابة مكتوبة) */
   const askVisionChat = async (prompt, b64) => {
+    if (!user) {
+      setLoginOpen(true)
+      throw new Error('تسجيل الدخول مطلوب لتحليل الصور بالذكاء الاصطناعي')
+    }
     if (settings.provider === 'local' && settings.localModel) {
       return await ollamaChat({ model: settings.localModel, messages: [{ role: 'user', content: prompt, images: [b64] }], temperature: 0.3, numCtx: Math.max(settings.numCtx || 8192, 16384) })
     }
@@ -535,6 +546,12 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
     const missingModel = (settings.provider === 'local' && !settings.localModel)
       || (settings.provider === 'cloudkey' && !settings.cloudModel)
     const wantsWebAlone = !!settings.webSearch && (activeCaps.some((c) => c.id === 'web-search' || c.mode === 'web') || needsFreshInfo(typed) || wantsTimeInfo(typed) || /https?:\/\//.test(typed) || /^\s*\/(بحث|search)\b/.test(typed))
+    /* بوابة الدخول: التصفح حر، لكن رسائل الذكاء الاصطناعي تحتاج Google — الأدوات المحلية الحتمية تبقى للضيوف */
+    if (!user && !localToolText && !wantsWebAlone) {
+      setLoginOpen(true)
+      pushToast('تسجيل الدخول بواسطة Google مطلوب لإرسال الرسائل للذكاء الاصطناعي — يمكنك متابعة التصفح كضيف', 'warn')
+      return
+    }
     if (missingModel && !wantsWebAlone && !localToolText) {
       pushToast(settings.provider === 'local' ? 'اختر نموذجاً محلياً أولاً' : 'اختر مزوّداً ونموذجاً سحابياً من الإعدادات أولاً', 'warn')
       return
@@ -1107,7 +1124,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
   }, [])
   useEffect(() => {
     const id = window.setInterval(() => {
-      if (!navigator.onLine || busyRef.current || !sendRef.current) return
+      if (!navigator.onLine || busyRef.current || !sendRef.current || !user) return
       const next = loadOfflineQueue()[0]
       if (!next) { setQueueCount(0); return }
       dequeueOffline()
@@ -1123,8 +1140,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
       }, 2500)
     }, 4000)
     return () => window.clearInterval(id)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [user])
   useEffect(() => {
     let cancelled = false
     ;(async () => {
@@ -1173,6 +1189,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
         if (e.dataTransfer?.files?.length) handleFiles(e.dataTransfer.files)
       }}
     >
+      <LoginRequiredModal open={loginOpen} onClose={() => setLoginOpen(false)} pushToast={pushToast} />
       <ChatBoosters
         onQuickSend={(t) => {
           if (busyRef.current) { pushToast('انتظر اكتمال الرد الحالي أولًا', 'warn'); return }
