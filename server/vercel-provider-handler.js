@@ -104,12 +104,17 @@ const SSE_HEADERS = {
 async function writeProviderStream(res, params) {
   let started = false
   try {
-    for await (const text of streamWithUserKey(params)) {
+    for await (const chunk of streamWithUserKey(params)) {
       if (!started) {
         res.writeHead(200, SSE_HEADERS)
         started = true
       }
-      res.write(`data: ${JSON.stringify({ text })}\n\n`)
+      // حدث Grounding الخاص بالمصادر: { __grounding: { sources, queries } }
+      if (chunk && typeof chunk === 'object' && chunk.__grounding) {
+        res.write(`data: ${JSON.stringify({ grounding: chunk.__grounding })}\n\n`)
+      } else {
+        res.write(`data: ${JSON.stringify({ text: String(chunk ?? '') })}\n\n`)
+      }
     }
     if (!started) res.writeHead(200, SSE_HEADERS)
     res.write('data: [DONE]\n\n')
@@ -165,6 +170,7 @@ export async function handleProviderApi(req, res, action) {
         system: body.system,
         messages: body.messages,
         origin,
+        grounding: body.grounding === true,
       })
     }
     if (action === 'models') {
@@ -179,6 +185,7 @@ export async function handleProviderApi(req, res, action) {
         system: body.system,
         messages: body.messages,
         origin,
+        grounding: body.grounding === true,
       })
       return sendJson(res, 200, result)
     }

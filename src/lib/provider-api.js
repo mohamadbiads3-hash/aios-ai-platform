@@ -56,12 +56,16 @@ export async function fetchProviderModels(provider, apiKey) {
   return Array.isArray(data?.models) ? data.models : []
 }
 
-export async function completeWithProvider({ providerId, apiKey, model, system, messages, signal }) {
-  const data = await providerRequest('chat', { provider: providerId, apiKey, model, system, messages }, signal)
+export async function completeWithProvider({ providerId, apiKey, model, system, messages, signal, grounding }) {
+  const data = await providerRequest('chat', { provider: providerId, apiKey, model, system, messages, grounding: grounding === true }, signal)
   if (typeof data?.text !== 'string' || !data.text.trim()) {
     const error = new Error('لم يُرجع خادم النماذج إجابة نصية.')
     error.code = 'EMPTY_REPLY'
     throw error
+  }
+  // Grounding: أرفق المصادر والاستعلامات بغلاف نصي قابل للقراءة من المستدعي
+  if (Array.isArray(data.sources) && data.sources.length) {
+    data.text += `\n\nالمصادر (بحث جوجل):\n${data.sources.map((s) => `- ${s.title}: ${s.url}`).join('\n')}`
   }
   return data.text
 }
@@ -71,7 +75,7 @@ export async function completeWithProvider({ providerId, apiKey, model, system, 
  * streams it (SSE from /api/llm/provider/chat/stream) and resolves with
  * the complete accumulated text.
  */
-export async function completeWithProviderStream({ providerId, apiKey, model, system, messages, signal, onToken }) {
+export async function completeWithProviderStream({ providerId, apiKey, model, system, messages, signal, onToken, grounding }) {
   const accessToken = await sessionToken()
   let response
   try {
@@ -79,7 +83,7 @@ export async function completeWithProviderStream({ providerId, apiKey, model, sy
       method: 'POST',
       signal,
       headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
-      body: JSON.stringify({ provider: providerId, apiKey, model, system, messages }),
+      body: JSON.stringify({ provider: providerId, apiKey, model, system, messages, grounding: grounding === true }),
     })
   } catch {
     const error = new Error('تعذّر الوصول إلى خادم النماذج؛ تحقق من نشر وظائف API وإعداد النطاق.')
@@ -113,6 +117,14 @@ export async function completeWithProviderStream({ providerId, apiKey, model, sy
       const payload = sseDataPayload(line)
       if (!payload) continue
       if (payload.done) return full
+      // حدث Grounding: المصادر والاستعلامات التي كتبها النموذج في بحث جوجل
+      if (payload.value?.grounding) {
+        const g = payload.value.grounding
+        if (Array.isArray(g.sources) && g.sources.length) {
+          full += `\n\nالمصادر (بحث جوجل):\n${g.sources.map((s) => `- ${s.title}: ${s.url}`).join('\n')}`
+        }
+        continue
+      }
       if (payload.value?.error) {
         const detail = payload.value.error
         const error = new Error(detail.message || 'فشل بث المزوّد.')

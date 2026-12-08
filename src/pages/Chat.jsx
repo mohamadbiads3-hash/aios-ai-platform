@@ -173,8 +173,9 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
       return await ollamaChat({ model: settings.localModel, messages: [{ role: 'system', content: styledSystem }, { role: 'user', content: userText }], temperature: 0.4, numCtx: Math.max(settings.numCtx || 8192, 8192) })
     }
     if (settings.provider === 'cloudkey') {
+      /* Grounding: عند تفعيله مع Gemini يبحث النموذج بنفسه في Google وتعود المصادر مع الرد */
       if (!settings.cloudModel) throw new Error('اختر نموذج المزود أولًا من الإعدادات')
-      return await keyedCloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: styledSystem, messages: [{ role: 'user', content: userText }] })
+      return await keyedCloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: styledSystem, messages: [{ role: 'user', content: userText }], grounding: !!settings.googleGrounding })
     }
     if (!settings.cloudModel) throw new Error('اختر نموذجًا سحابيًا أولًا من الإعدادات')
     return await cloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: styledSystem, messages: [{ role: 'user', content: userText }], profile: settings.cloudProfile })
@@ -684,7 +685,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
               if (!mergedSources.some((x) => x.host === s.host)) mergedSources.push(s)
             }
             notes = collected.join('\n\n')
-            sources = mergedSources.slice(0, 8)
+            sources = mergedSources.slice(0, 12)
             patchAssistant(convId, assistantMsg.id, { sources })
           } catch (err) {
             if (cancelRef.current || abortRef.current?.signal?.aborted) throw err
@@ -862,8 +863,9 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
               system: buildSystem(activeCaps),
               messages: history,
               signal: abortRef.current.signal,
+              grounding: !!settings.googleGrounding,
             })
-            : await cloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: buildSystem(activeCaps), messages: history, profile: settings.cloudProfile, onToken: () => {}, signal: abortRef.current.signal })
+            : await cloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: buildSystem(activeCaps), messages: history, profile: settings.cloudProfile, onToken: () => {}, signal: abortRef.current.signal, grounding: !!settings.googleGrounding })
           setStage(convId, assistantMsg.id, STAGE_LABEL.think, 'done')
           if (cancelRef.current) {
             const partial = messagesRef.current.find((m) => m.id === assistantMsg.id)?.content || ''

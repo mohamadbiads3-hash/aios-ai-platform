@@ -13,6 +13,7 @@ const DEFAULT_SETTINGS = {
   temperature: 0.7,
   numCtx: 16384,
   webSearch: true,
+  googleGrounding: false, // بحث جوجل الأصلي داخل Gemini (Grounding) — يبحث النموذج بنفسه
   autoSpeak: false,
   showThinking: false,
   autoRoute: true,

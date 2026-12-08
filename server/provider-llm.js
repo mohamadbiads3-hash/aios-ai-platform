@@ -187,7 +187,34 @@ async function* readSseTexts(body, extract) {
  * Streaming variant of completeWithUserKey: yields text deltas as the
  * provider emits them (OpenAI-compatible SSE or Gemini alt=sse).
  */
-export async function* streamWithUserKey({ provider: providerId, apiKey, model, system, messages, origin = '' }) {
+/**
+ * استخراج مصادر Grounding من رد Gemini: chunks مع روابطها، واستعلامات البحث
+ * التي كتبها النموذج بنفسه (webSearchQueries). تُرجع [] عند غياب التأريض.
+ */
+export function extractGroundingSources(data) {
+  const meta = data?.candidates?.[0]?.groundingMetadata
+  if (!meta) return { sources: [], queries: [] }
+  const chunks = Array.isArray(meta.groundingChunks) ? meta.groundingChunks : []
+  const sources = chunks
+    .map((c) => {
+      const web = c?.web
+      if (!web?.uri) return null
+      let host = ''
+      try { host = new URL(web.uri).hostname } catch { host = '' }
+      return { title: String(web.title || web.uri), url: String(web.uri), host }
+    })
+    .filter(Boolean)
+  const queries = Array.isArray(meta.webSearchQueries) ? meta.webSearchQueries.map(String) : []
+  return { sources, queries }
+}
+
+/** نموذج يدعم Grounding؟ Gemini 1.5+/2.x+ تدعم google_search؛ الأسماء القديمة قد ترفضه. */
+export function geminiSupportsGrounding(model) {
+  const m = String(model || '').toLowerCase()
+  return /gemini-(1\.5|2\.|2\.5|3\.)/.test(m) || /gemini.*flash|gemini.*pro/.test(m)
+}
+
+export async function* streamWithUserKey({ provider: providerId, apiKey, model, system, messages, origin = '', grounding = false }) {
   const { provider, key } = credentials(providerId, apiKey)
   if (typeof model !== 'string' || !model.trim() || model.length > 250) throw new ProviderError('اختر نموذجاً صالحاً.', 'MODEL_REQUIRED', 400)
   const clean = cleanMessages(system, messages)
@@ -207,6 +234,7 @@ export async function* streamWithUserKey({ provider: providerId, apiKey, model, 
           body: JSON.stringify({
             ...(systemText ? { systemInstruction: { parts: [{ text: systemText }] } } : {}),
             contents,
+            ...(grounding && geminiSupportsGrounding(model) ? { tools: [{ google_search: {} }] } : {}),
             generationConfig: { maxOutputTokens: maxOutputTokens() },
           }),
           signal: controller.signal,
@@ -214,7 +242,18 @@ export async function* streamWithUserKey({ provider: providerId, apiKey, model, 
         },
       )
       if (!response.ok || !response.body) throw await providerErrorFromResponse(response)
-      yield* readSseTexts(response.body, (data) => (data?.candidates?.[0]?.content?.parts || []).map((part) => part?.text || '').join(''))
+      // البث: النص فقط عبر SSE؛ المصادر تصل مع آخر قطعة (groundingMetadata) وتُمرَّر كحدث خاص
+      let lastMeta = null
+      for await (const text of readSseTexts(response.body, (data) => {
+        if (data?.candidates?.[0]?.groundingMetadata) lastMeta = data.candidates[0].groundingMetadata
+        return (data?.candidates?.[0]?.content?.parts || []).map((part) => part?.text || '').join('')
+      })) {
+        yield text
+      }
+      if (lastMeta) {
+        const { sources, queries } = extractGroundingSources({ candidates: [{ groundingMetadata: lastMeta }] })
+        if (sources.length || queries.length) yield { __grounding: { sources, queries } }
+      }
       return
     }
 
@@ -253,7 +292,7 @@ function extractOpenAIText(data) {
   return ''
 }
 
-export async function completeWithUserKey({ provider: providerId, apiKey, model, system, messages, origin = '' }) {
+export async function completeWithUserKey({ provider: providerId, apiKey, model, system, messages, origin = '', grounding = false }) {
   const { provider, key } = credentials(providerId, apiKey)
   if (typeof model !== 'string' || !model.trim() || model.length > 250) throw new ProviderError('اختر نموذجاً صالحاً.', 'MODEL_REQUIRED', 400)
   const clean = cleanMessages(system, messages)
@@ -271,6 +310,7 @@ export async function completeWithUserKey({ provider: providerId, apiKey, model,
         body: JSON.stringify({
           ...(systemText ? { systemInstruction: { parts: [{ text: systemText }] } } : {}),
           contents,
+          ...(grounding && geminiSupportsGrounding(model) ? { tools: [{ google_search: {} }] } : {}),
           generationConfig: { maxOutputTokens: maxOutputTokens() },
         }),
       },
@@ -279,7 +319,8 @@ export async function completeWithUserKey({ provider: providerId, apiKey, model,
     )
     const text = (data?.candidates?.[0]?.content?.parts || []).map((part) => part?.text || '').join('')
     if (!text.trim()) throw new ProviderError('لم يُرجع المزوّد إجابة نصية.', 'EMPTY_REPLY', 502)
-    return { text }
+    const { sources, queries } = extractGroundingSources(data)
+    return { text, sources, queries }
   }
 
   const headers = { ...(provider.keyless ? {} : { Authorization: `Bearer ${key}` }), 'Content-Type': 'application/json', Accept: 'application/json' }

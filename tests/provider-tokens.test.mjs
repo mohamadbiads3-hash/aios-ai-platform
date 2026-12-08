@@ -41,7 +41,7 @@ test('server GEMINI_API_KEY env is used when no user key is supplied', async () 
       model: 'gemini-test',
       messages: [{ role: 'user', content: 'hi' }],
     })
-    assert.deepEqual(result, { text: 'ok' })
+    assert.deepEqual(result, { text: 'ok', sources: [], queries: [] })
     assert.equal(capturedKey, 'env-gemini-key')
   } finally {
     delete process.env.GEMINI_API_KEY

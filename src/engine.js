@@ -995,7 +995,7 @@ function toAiMessages(system, messages) {
   return out
 }
 
-export async function cloudChat({ provider, system, messages, onToken, profile, model, signal }) {
+export async function cloudChat({ provider, system, messages, onToken, profile, model, signal, grounding }) {
   const history = toAiMessages(system, messages).slice(-24)
   const sys = profile ? `${system || ''}${cloudProfileSystem(profile)}` : system
   const res = await keyedCloudChat({
@@ -1005,6 +1005,7 @@ export async function cloudChat({ provider, system, messages, onToken, profile, 
     messages: history,
     signal,
     onToken: onToken || undefined,
+    grounding: grounding === true,
   })
   if (!onToken) onToken?.(res)
   return res
@@ -1060,7 +1061,7 @@ export function findCloudProvider(id) {
 }
 
 /** محادثة عبر مفتاح المستخدم الشخصي؛ لا يمر المفتاح في إعدادات التطبيق أو خادمه. */
-export async function keyedCloudChat({ provider, model, system, messages, signal, onToken }) {
+export async function keyedCloudChat({ provider, model, system, messages, signal, onToken, grounding }) {
   const p = findCloudProvider(provider)
   const apiKey = readProviderKey(p.id)
   // Gemini may be configured server-side via GEMINI_API_KEY env (never in
@@ -1070,8 +1071,8 @@ export async function keyedCloudChat({ provider, model, system, messages, signal
   if (!apiKey && p.id !== 'gemini' && p.id !== 'pollinations') throw new LocalError('أضف مفتاحك الشخصي في إعدادات النماذج أولاً.', 'KEY_REQUIRED')
   if (signal?.aborted) throw new LocalError('أُلغي الطلب', 'ABORTED')
   const effectiveModel = p.id === 'pollinations' && !String(model || '').trim() ? 'openai-fast' : model
-  if (onToken) return completeWithProviderStream({ providerId: p.id, apiKey, model: effectiveModel, system, messages, signal, onToken })
-  return completeWithProvider({ providerId: p.id, apiKey, model: effectiveModel, system, messages, signal })
+  if (onToken) return completeWithProviderStream({ providerId: p.id, apiKey, model: effectiveModel, system, messages, signal, onToken, grounding: grounding === true && p.id === 'gemini' })
+  return completeWithProvider({ providerId: p.id, apiKey, model: effectiveModel, system, messages, signal, grounding: grounding === true && p.id === 'gemini' })
 }
 
 /** يجلب الكتالوج الحي باستخدام مفتاح محفوظ في جلسة هذا المتصفح فقط. */
@@ -1120,7 +1121,8 @@ export async function webLookup(query, { signal, deep = false } = {}) {
   try {
     const deepRes = await deepWebSearch(query, { signal, deep })
     if (deepRes?.notes) {
-      return { notes: deepRes.notes, sources: deepRes.sources || [], raw: deepRes.notes, via: deepRes.kind || 'web-deep', data: deepRes, warning: '' }
+      // تمرير kind لتصنيف النتائج المباشرة (طقس/عملات/وقت) كإجابات فورية في المحادثة
+      return { notes: deepRes.notes, sources: deepRes.sources || [], raw: deepRes.notes, via: deepRes.kind || 'web-deep', data: deepRes, warning: '', kind: deepRes.kind }
     }
   } catch { /* fall through to single-source research below */ }
   if (signal?.aborted) throw new LocalError('أُلغي البحث', 'ABORTED')
