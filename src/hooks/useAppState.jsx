@@ -6,9 +6,9 @@ import { ollamaTags, comfyPing, pcPing, configure } from '../engine'
 const AppContext = createContext(null)
 
 const DEFAULT_SETTINGS = {
-  provider: 'cloudkey', // 'local' | 'cloudkey' (حُذف Manus نهائيًا)
-  cloudProvider: 'pollinations',
-  cloudModel: 'openai-fast',
+  provider: 'cloudkey', // 'local' | 'cloudkey' (حُذف Manus وPollinations نهائيًا)
+  cloudProvider: 'cerebras',
+  cloudModel: '',
   localModel: '',
   temperature: 0.7,
   numCtx: 16384,
@@ -120,18 +120,13 @@ export function AppProvider({ children }) {
           const { id, createdAt, updatedAt, _createdBy, ...rest } = row
           setSettingsState((s) => {
             const merged = { ...s, ...rest }
-            // ترحيل إعدادات Manus القديمة إلى السحابي المجاني
-            if (merged.provider === 'cloud') {
+            // ترحيل Manus/Pollinations القديمة إلى Cerebras (المزودان محذوفان نهائيًا)
+            if (merged.provider === 'cloud' || merged.cloudProvider === 'pollinations') {
               merged.provider = 'cloudkey'
-              merged.cloudProvider = merged.cloudProvider || 'pollinations'
-              if (merged.cloudProvider === 'pollinations') merged.cloudModel = 'openai-fast'
+              merged.cloudProvider = 'cerebras'
+              if (merged.cloudModel === 'openai-fast') merged.cloudModel = ''
             }
-            // إصلاح الجلسة العالقة: مزوّد محفوظ بلا نموذج (مثل Puter بلا توكن بعد تحديث الصفحة)
-            // يرجع تلقائيًا إلى Pollinations الجاهز بلا مفتاح حتى لا يفشل كل شيء صامتًا
-            if (merged.provider === 'cloudkey' && merged.cloudProvider && merged.cloudProvider !== 'pollinations' && !merged.cloudModel) {
-              merged.cloudProvider = 'pollinations'
-              merged.cloudModel = 'openai-fast'
-            }
+            if (!merged.cloudProvider) merged.cloudProvider = 'cerebras'
             return merged
           })
         }
@@ -143,10 +138,10 @@ export function AppProvider({ children }) {
   const setSettings = useCallback((patch) => {
     setSettingsState((prev) => {
       const next = typeof patch === 'function' ? patch(prev) : { ...prev, ...patch }
-      if (next.provider === 'cloud') {
+      if (next.provider === 'cloud' || next.cloudProvider === 'pollinations') {
         next.provider = 'cloudkey'
-        next.cloudProvider = next.cloudProvider || 'pollinations'
-        if (next.cloudProvider === 'pollinations') next.cloudModel = 'openai-fast'
+        next.cloudProvider = 'cerebras'
+        if (next.cloudModel === 'openai-fast') next.cloudModel = ''
       }
       clearTimeout(settingsTimer.current)
       settingsTimer.current = setTimeout(() => {

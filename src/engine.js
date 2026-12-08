@@ -998,9 +998,11 @@ function toAiMessages(system, messages) {
 export async function cloudChat({ provider, system, messages, onToken, profile, model, signal, grounding }) {
   const history = toAiMessages(system, messages).slice(-24)
   const sys = profile ? `${system || ''}${cloudProfileSystem(profile)}` : system
+  // Pollinations حُذف نهائيًا — أي قيمة قديمة له تتحول إلى Cerebras
+  const safeProvider = provider === 'pollinations' ? 'cerebras' : provider
   const res = await keyedCloudChat({
-    provider: provider || 'pollinations',
-    model: model || 'openai-fast',
+    provider: safeProvider || 'cerebras',
+    model: model || '',
     system: sys,
     messages: history,
     signal,
@@ -1026,15 +1028,6 @@ export async function cloudImage(prompt) {
 
 /** مفاتيح هؤلاء المزودين تبقى في ذاكرة الصفحة وتُرسل للخادم لاستخدامها مؤقتاً. */
 export const CLOUD_PROVIDERS = [
-  {
-    id: 'pollinations',
-    name: 'Pollinations — مجاني بلا مفتاح',
-    keyHint: 'text.pollinations.ai',
-    loginUrl: 'https://text.pollinations.ai/',
-    ready: true,
-    desc: 'نموذج سحابي مجاني بلا حساب ولا مفتاح (الطبقة المجهولة في Pollinations: قد يبطئ تحت الضغط وتُحد الطلبات المتزامنة، ولا ضمان استمرارية).',
-    models: ['openai-fast'],
-  },
   {
     id: 'openrouter',
     name: 'OpenRouter',
@@ -1110,11 +1103,10 @@ export async function keyedCloudChat({ provider, model, system, messages, signal
   const apiKey = readProviderKey(p.id)
   // Gemini may be configured server-side via GEMINI_API_KEY env (never in
   // the browser) — in that case an empty user key is allowed through and
-  // the server decides; Pollinations is keyless by design; other providers
-  // always require the user's key.
-  if (!apiKey && p.id !== 'gemini' && p.id !== 'pollinations') throw new LocalError('أضف مفتاحك الشخصي في إعدادات النماذج أولاً.', 'KEY_REQUIRED')
+  // the server decides; all other providers always require the user's key.
+  if (!apiKey && p.id !== 'gemini') throw new LocalError('أضف مفتاحك الشخصي في إعدادات النماذج أولاً.', 'KEY_REQUIRED')
   if (signal?.aborted) throw new LocalError('أُلغي الطلب', 'ABORTED')
-  const effectiveModel = p.id === 'pollinations' && !String(model || '').trim() ? 'openai-fast' : model
+  const effectiveModel = model
   if (onToken) return completeWithProviderStream({ providerId: p.id, apiKey, model: effectiveModel, system, messages, signal, onToken, grounding: grounding === true && p.id === 'gemini' })
   return completeWithProvider({ providerId: p.id, apiKey, model: effectiveModel, system, messages, signal, grounding: grounding === true && p.id === 'gemini' })
 }
@@ -1124,7 +1116,7 @@ export async function keyedCloudCheck(provider) {
   const p = findCloudProvider(provider)
   try {
     const apiKey = readProviderKey(p.id)
-    if (!apiKey && p.id !== 'pollinations') return { ok: false, models: [], code: 'KEY_REQUIRED', error: 'أدخل مفتاحك الشخصي في هذا المتصفح أولاً.' }
+    if (!apiKey && p.id !== 'gemini') return { ok: false, models: [], code: 'KEY_REQUIRED', error: 'أدخل مفتاحك الشخصي في هذا المتصفح أولاً.' }
     const models = await fetchProviderModels(p.id, apiKey)
     if (!models.length) return { ok: false, models: [], code: 'NO_CHAT_MODELS', error: 'لم يُرجع المزوّد نماذج متاحة للمحادثة النصية.' }
     return { ok: true, models: models.map((model) => model.id) }

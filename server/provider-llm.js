@@ -16,13 +16,6 @@ const PROVIDERS = {
     modelsUrl: 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000',
     family: 'gemini',
   },
-  pollinations: {
-    name: 'Pollinations',
-    modelsUrl: 'https://text.pollinations.ai/openai/models',
-    chatUrl: 'https://text.pollinations.ai/openai',
-    family: 'openai',
-    keyless: true,
-  },
   cerebras: {
     name: 'Cerebras',
     modelsUrl: 'https://api.cerebras.ai/v1/models',

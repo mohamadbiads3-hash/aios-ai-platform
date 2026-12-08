@@ -111,12 +111,7 @@ export default function TopBar({ onOpenMenu, onOpenCapabilities, onOpenSettings,
   const pickCloudProvider = async (providerId) => {
     const p = CLOUD_PROVIDERS.find((x) => x.id === providerId) || CLOUD_PROVIDERS[0]
     setModelOpen(false)
-    setSettings({ provider: 'cloudkey', cloudProvider: p.id, cloudModel: p.id === 'pollinations' ? 'openai-fast' : '' })
-    // جاهز فورًا: Pollinations بلا مفتاح
-    if (p.ready || p.id === 'pollinations') {
-      pushToast(`تم اختيار ${p.name} — جاهز فورًا بلا مفتاح`, 'ok')
-      return
-    }
+    setSettings({ provider: 'cloudkey', cloudProvider: p.id, cloudModel: '' })
     // مفتاح موجود في الجلسة؟ فعّل النموذج الأول حيًّا
     if (readProviderKey(p.id)) {
       try {
@@ -182,8 +177,7 @@ export default function TopBar({ onOpenMenu, onOpenCapabilities, onOpenSettings,
                     <span className="flex-1 text-right min-w-0">
                       <span className="block text-[12px] font-semibold text-slate-100 truncate">{p.name}</span>
                       <span className="block text-[10px] text-slate-400 truncate">
-                        {p.id === 'pollinations' ? 'بلا مفتاح وبلا تنزيل — جاهز فورًا'
-                          : p.id === 'puter' ? 'مجاني بتوكن Puter — أكثر من 500 نموذج'
+                        {p.id === 'puter' ? 'مجاني بتوكن Puter — أكثر من 500 نموذج'
                           : p.id === 'cerebras' ? 'سريع جدًا — بمفتاح مجاني'
                           : p.id === 'sambanova' ? 'مجاني بمفتاح'
                           : p.id === 'openai' ? 'بمفتاحك الشخصي'
@@ -202,7 +196,7 @@ export default function TopBar({ onOpenMenu, onOpenCapabilities, onOpenSettings,
                   {CLOUD_PROFILES.map((p) => (
                     <button
                       key={p.id}
-                      onClick={() => { setSettings({ cloudProfile: p.id, provider: 'cloudkey', cloudProvider: settings.cloudProvider || 'pollinations', cloudModel: settings.cloudModel || 'openai-fast' }); setModelOpen(false) }}
+                      onClick={() => { setSettings({ cloudProfile: p.id, provider: 'cloudkey', cloudProvider: settings.cloudProvider || 'cerebras', cloudModel: settings.cloudModel || '' }); setModelOpen(false) }}
                       className={`text-[9.5px] px-1.5 py-1 rounded-md border flex items-center gap-1 transition-colors ${settings.cloudProfile === p.id && settings.provider !== 'local' ? 'border-sky-400/40 bg-sky-500/15 text-sky-200' : 'border-white/[0.07] text-slate-400 hover:bg-white/[0.05]'}`}
                     >
                       <Icon name={p.icon} size={9} /> {p.name}

@@ -219,14 +219,14 @@ export default function SettingsModal({ open, onClose }) {
                 <p className="text-[10px] text-slate-400 leading-relaxed">محلي ولا يتطلب رسوماً لمزوّد — يتطلب Ollama؛ الترخيص يختلف حسب النموذج</p>
               </button>
               <button
-                onClick={() => setSettings({ provider: 'cloudkey', cloudProvider: settings.cloudProvider || 'pollinations', cloudModel: settings.cloudModel || 'openai-fast' })}
+                onClick={() => setSettings({ provider: 'cloudkey', cloudProvider: settings.cloudProvider || 'cerebras', cloudModel: settings.cloudModel || '' })}
                 className={`p-2.5 rounded-xl border text-right transition-all ${settings.provider === 'cloudkey' ? 'border-sky-400/45 bg-sky-500/[0.14]' : 'border-white/[0.08] hover:bg-white/[0.05]'}`}
               >
                 <div className="flex items-center gap-1.5 mb-1">
                   <Icon name="Cloud" size={13} className={settings.provider === 'cloudkey' ? 'text-sky-300' : 'text-slate-400'} />
                   <span className="text-[11.5px] font-semibold text-slate-100">سحابي · بمفتاحي أو مجاني</span>
                 </div>
-                <p className="text-[10px] text-slate-400 leading-relaxed">Pollinations مجاني بلا مفتاح — أو مزوّدك الخاص بمفتاحك من الأسفل</p>
+                <p className="text-[10px] text-slate-400 leading-relaxed">مزوّدك السحابي بمفتاحك — اختره من الأسفل والصق مفتاحه once واحدة ويبقى محفوظًا</p>
               </button>
             </div>
 
@@ -401,7 +401,7 @@ export default function SettingsModal({ open, onClose }) {
                     onChange={(e) => {
                       const p = findCloudProvider(e.target.value)
                       setKeyCheck(null)
-                      setSettings({ cloudProvider: p.id, cloudModel: p.id === 'pollinations' ? 'openai-fast' : '' })
+                      setSettings({ cloudProvider: p.id, cloudModel: '' })
                     }}
                     className="field rounded-lg px-2.5 py-2 w-full text-[11.5px] text-slate-100 bg-[#060A13] outline-none"
                   >
@@ -410,24 +410,20 @@ export default function SettingsModal({ open, onClose }) {
                     ))}
                   </select>
                 </div>
-                {cloudProvider.id === 'pollinations' ? (
-                  <p className="rounded-lg border border-emerald-400/25 bg-emerald-400/[0.06] px-2.5 py-2 text-[10.5px] leading-relaxed text-emerald-100">
-                    لا يحتاج هذا المزود أي مفتاح أو حساب — اتصال مجاني مباشر بالنموذج الافتراضي <span dir="ltr" className="font-mono">openai-fast</span>. قد يبطئ تحت الضغط وتُحد الطلبات المتزامنة لأن الخدمة مجانية.
-                  </p>
-                ) : (
+                {(
                 <div>
                   <label className="block text-[10px] text-slate-400 mb-1">مفتاح API الشخصي</label>
                   <input
                     type="password"
                     value={keyDraft}
                     onChange={(e) => setKeyDraft(e.target.value.slice(0, 4096))}
-                    placeholder={providerKeyPresent ? 'مفتاح موجود في ذاكرة الصفحة — أدخل قيمة جديدة للاستبدال' : `أدخل مفتاح ${cloudProvider.name}`}
+                    placeholder={providerKeyPresent ? 'مفتاح محفوظ على جهازك — أدخل قيمة جديدة للاستبدال' : `أدخل مفتاح ${cloudProvider.name}`}
                     autoComplete="new-password"
                     spellCheck={false}
                     className="field rounded-lg px-2.5 py-2 w-full text-[11px] text-slate-100 outline-none ltr"
                     dir="ltr"
                   />
-                  <p className="text-[9px] text-slate-500 mt-1">{providerKeyPresent ? 'المفتاح موجود مؤقتاً في ذاكرة الصفحة فقط.' : 'المفتاح لا يُكتب في إعدادات التطبيق أو قاعدة البيانات.'}</p>
+                  <p className="text-[9px] text-slate-500 mt-1">{providerKeyPresent ? 'المفتاح محفوظ على جهازك ويبقى بعد تحديث الصفحة (يمكنك حذفه من هنا في أي وقت).' : 'يُحفظ المفتاح على جهازك فقط ولا يصل لأي خادم إلا عند طلب المزوّد نفسه.'}</p>
                   <div className="grid grid-cols-2 gap-1.5 mt-1.5">
                     <button
                       onClick={async () => {
@@ -437,12 +433,12 @@ export default function SettingsModal({ open, onClose }) {
                           setProviderKeyPresent(true)
                           setKeyDraft('')
                           setKeyCheck(null)
-                          pushToast('حُفظ المفتاح مؤقتاً في ذاكرة الصفحة', 'ok')
+                          pushToast('حُفظ المفتاح على جهازك بشكل دائم', 'ok')
                         } catch (error) { pushToast(error?.message || 'تعذّر حفظ المفتاح', 'warn') }
                       }}
                       disabled={!keyDraft.trim()}
                       className="px-2.5 py-2 rounded-lg border border-indigo-400/25 bg-indigo-500/10 text-indigo-200 text-[10px] font-semibold disabled:opacity-40"
-                    >حفظ في الذاكرة</button>
+                    >حفظ دائمًا</button>
                     <button
                       onClick={() => {
                         clearProviderKey(cloudProvider.id)
@@ -450,7 +446,7 @@ export default function SettingsModal({ open, onClose }) {
                         setKeyDraft('')
                         setKeyCheck(null)
                         setSettings({ cloudModel: '' })
-                        pushToast('حُذف المفتاح من ذاكرة الصفحة', 'ok')
+                        pushToast('حُذف المفتاح المحفوظ', 'ok')
                       }}
                       disabled={!providerKeyPresent}
                       className="px-2.5 py-2 rounded-lg border border-rose-400/20 text-rose-200 text-[10px] font-semibold disabled:opacity-40"
@@ -483,28 +479,24 @@ export default function SettingsModal({ open, onClose }) {
                       if (res.ok && res.models?.length && !res.models.includes(settings.cloudModel)) setSettings({ cloudModel: res.models[0] })
                     } finally { setKeyBusy(false) }
                   }}
-                  disabled={keyBusy || (!providerKeyPresent && cloudProvider.id !== 'pollinations')}
+                  disabled={keyBusy || !providerKeyPresent}
                   className="w-full flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border border-indigo-400/25 bg-indigo-500/10 text-indigo-200 text-[10.5px] font-semibold disabled:opacity-50"
                 >
                   {keyBusy ? <Icon name="Loader2" size={11} className="animate-spin" /> : <Icon name="Key" size={11} />}
-                  {cloudProvider.id === 'pollinations' ? 'فحص الاتصال وجلب النموذج' : 'فحص المفتاح وجلب النماذج الحية'}
+                  فحص المفتاح وجلب النماذج الحية
                 </button>
                 {keyCheck && (
                   <p className={`text-[10px] leading-relaxed rounded-lg px-2 py-1.5 border ${keyCheck.ok ? 'text-emerald-300 border-emerald-400/25 bg-emerald-400/[0.06]' : 'text-amber-300 border-amber-400/25 bg-amber-400/[0.06]'}`}>
                     {keyCheck.ok
-                      ? cloudProvider.id === 'pollinations' ? `الاتصال يعمل — ${keyCheck.models.length} نموذج متاح` : `المفتاح يعمل — ${keyCheck.models.length} نموذجاً متاحاً`
+                      ? `المفتاح يعمل — ${keyCheck.models.length} نموذجاً متاحاً`
                       : keyCheck.error}
                   </p>
                 )}
                 <p className="text-[9.5px] text-slate-500 leading-relaxed">
                   {cloudProvider.desc}{' '}
-                  {cloudProvider.id === 'pollinations' ? (
-                    <>تُرسل الطلبات عبر خادم هذا التطبيق إلى Pollinations مباشرة بلا أي مفتاح. الخدمة مجانية عامة وقد تفرض حدودًا مؤقتة على الطلبات تحت الضغط.</>
-                  ) : (
-                    <>أنشئ المفتاح من{' '}
-                    <a href={`https://${cloudProvider.keyHint}`} target="_blank" rel="noreferrer" className="text-indigo-300 underline" dir="ltr">{cloudProvider.keyHint}</a>.
-                    {' '}يُحفظ المفتاح في ذاكرة الصفحة فقط، ويُرسل عبر خادم هذا التطبيق إلى المزوّد عند الطلب. لا يحفظه الخادم ولا يسجله، لكنه يظل متاحاً لشفرة الصفحة أثناء فتحها؛ استخدم اتصال HTTPS وخادماً تثق به، وسيُمحى المفتاح عند تحديث الصفحة.</>
-                  )}
+                  <>أنشئ المفتاح من{' '}
+                  <a href={`https://${cloudProvider.keyHint}`} target="_blank" rel="noreferrer" className="text-indigo-300 underline" dir="ltr">{cloudProvider.keyHint}</a>.
+                  {' '}يُحفظ المفتاح على جهازك فقط (localStorage)، ويُرسل عبر خادم هذا التطبيق إلى المزوّد عند الطلب. لا يحفظه الخادم ولا يسجله.</>
                 </p>
               </div>
             )}
