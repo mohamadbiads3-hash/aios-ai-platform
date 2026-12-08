@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Icon from './Icon'
 import { useApp } from '../hooks/useAppState'
-import { formatBytes, CLOUD_PROFILES, findCloudProfile, ollamaUnload } from '../engine'
+import { formatBytes, CLOUD_PROFILES, CLOUD_PROVIDERS, findCloudProfile, ollamaUnload, keyedCloudCheck } from '../engine'
+import { readProviderKey } from '../lib/provider-key-store'
 import { saveTextFile } from '../fileExport'
 import { assessModel, loadCachedDeviceProfile, FIT_TIERS, deviceKnown } from '../lib/deviceProfile'
 
@@ -100,7 +101,26 @@ export default function TopBar({ onOpenMenu, onOpenCapabilities, onOpenSettings,
 
   const activeName = isLocal
     ? (settings.localModel || 'اختر نموذجاً محلياً')
-    : 'المحرّك السحابي'
+    : (settings.cloudModel || 'المحرّك السحابي')
+
+  const pickCloudProvider = async (providerId) => {
+    const p = CLOUD_PROVIDERS.find((x) => x.id === providerId) || CLOUD_PROVIDERS[0]
+    setSettings({ provider: 'cloudkey', cloudProvider: p.id, cloudModel: p.id === 'pollinations' ? 'openai-fast' : '' })
+    setModelOpen(false)
+    if (p.id === 'pollinations' || p.id === 'puter') {
+      pushToast(`تم اختيار ${p.name} — بلا مفتاح`, 'ok')
+      return
+    }
+    if (readProviderKey(p.id)) {
+      try {
+        const res = await keyedCloudCheck(p.id)
+        if (res.ok && res.models?.length) setSettings({ cloudProvider: p.id, cloudModel: res.models[0] })
+      } catch { /* يبقى الاختيار دون نموذج حتى يُفحص */ }
+      return
+    }
+    pushToast(`اخترت ${p.name} — ضع مفتاحه من الإعدادات ← النماذج والمزوّدات`, 'warn')
+    navigate('/settings')
+  }
 
   return (
     <div className="shrink-0 z-30 glass border-b border-white/[0.07] pt-[env(safe-area-inset-top,0px)]">
@@ -134,19 +154,29 @@ export default function TopBar({ onOpenMenu, onOpenCapabilities, onOpenSettings,
               </div>
 
               <div className="max-h-[300px] overflow-y-auto scroll-thin p-1.5">
-                <button
-                  onClick={() => { setSettings({ provider: 'cloudkey', cloudProvider: 'pollinations', cloudModel: 'openai-fast' }); setModelOpen(false) }}
-                  className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg transition-colors ${settings.provider === 'cloudkey' && settings.cloudProvider === 'pollinations' ? 'bg-sky-500/12 border border-sky-400/25' : 'hover:bg-white/[0.05] border border-transparent'}`}
-                >
-                  <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-sky-500/30 to-indigo-500/20 border border-white/10 flex items-center justify-center shrink-0">
-                    <Icon name="Cloud" size={13} className="text-sky-300" />
-                  </span>
-                  <span className="flex-1 text-right min-w-0">
-                    <span className="block text-[12px] font-semibold text-slate-100">السحابي المجاني · Pollinations</span>
-                    <span className="block text-[10px] text-slate-400">بلا مفتاح وبلا تنزيل — جاهز فورًا</span>
-                  </span>
-                  {settings.provider === 'cloudkey' && settings.cloudProvider === 'pollinations' && <Icon name="Check" size={13} className="text-sky-300" />}
-                </button>
+                {CLOUD_PROVIDERS.map((p) => (
+                  <button
+                    key={p.id}
+                    onClick={() => pickCloudProvider(p.id)}
+                    className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg transition-colors ${settings.provider === 'cloudkey' && settings.cloudProvider === p.id ? 'bg-sky-500/12 border border-sky-400/25' : 'hover:bg-white/[0.05] border border-transparent'}`}
+                  >
+                    <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-sky-500/30 to-indigo-500/20 border border-white/10 flex items-center justify-center shrink-0">
+                      <Icon name="Cloud" size={13} className="text-sky-300" />
+                    </span>
+                    <span className="flex-1 text-right min-w-0">
+                      <span className="block text-[12px] font-semibold text-slate-100 truncate">{p.name}</span>
+                      <span className="block text-[10px] text-slate-400 truncate">
+                        {p.id === 'pollinations' ? 'بلا مفتاح وبلا تنزيل — جاهز فورًا'
+                          : p.id === 'puter' ? 'بلا مفتاح — أكثر من 500 نموذج مجانًا'
+                          : p.id === 'cerebras' ? 'سريع جدًا — بمفتاح مجاني'
+                          : p.id === 'sambanova' ? 'مجاني بمفتاح'
+                          : p.id === 'openai' ? 'بمفتاحك الشخصي'
+                          : 'بمفتاحك — اختره ثم ضع المفتاح من الإعدادات'}
+                      </span>
+                    </span>
+                    {settings.provider === 'cloudkey' && settings.cloudProvider === p.id && <Icon name="Check" size={13} className="text-sky-300" />}
+                  </button>
+                ))}
 
                 <div className="px-2 pt-2 pb-1 flex items-center justify-between">
                   <span className="text-[10px] font-semibold text-slate-500">مسارات سحابية — بلا مفاتيح</span>
