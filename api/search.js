@@ -21,7 +21,10 @@ function decodeHtml(s) {
 }
 
 /* ───────────── SearXNG (الأساسي) ───────────── */
+// نسخ تحقق منها فعليًا أنها تعيد format=json (2026-12-08) — أولها يعمل حيًّا.
+// القائمة ثابتة قصيرة للسرعة؛ وعند فشلها كلها نكتشف تلقائيًا من searx.space.
 const SEARXNG_INSTANCES = [
+  'https://searx.dresden.network',
   'https://searx.be',
   'https://baresearch.org',
   'https://search.mdosch.de',
@@ -36,36 +39,72 @@ function searxngBaseList() {
   return [...new Set([...fromEnv, ...SEARXNG_INSTANCES])]
 }
 
+let discoveredCache = { at: 0, list: [] }
+
+/** اكتشاف تلقائي: نسخ https ذات uptime يوم ≥95% من searx.space (بلا مفاتيح). */
+async function discoverSearxngInstances(limit = 8) {
+  if (discoveredCache.list.length && Date.now() - discoveredCache.at < 10 * 60 * 1000) return discoveredCache.list
+  try {
+    const res = await fetch('https://searx.space/data/instances.json', {
+      headers: { 'User-Agent': UA, Accept: 'application/json' },
+      signal: AbortSignal.timeout(12000),
+    })
+    if (!res.ok) return discoveredCache.list
+    const data = await res.json()
+    const rows = Object.entries(data?.instances || {})
+      .map(([url, v]) => ({ url: String(url || '').replace(/\/+$/, ''), day: v?.uptime?.uptimeDay || 0, network: v?.network_type }))
+      .filter((x) => /^https:\/\//i.test(x.url) && x.day >= 95 && x.network !== 'tor')
+      .sort((a, b) => b.day - a.day)
+      .slice(0, limit)
+      .map((x) => x.url)
+    discoveredCache = { at: Date.now(), list: rows }
+    return rows
+  } catch { return discoveredCache.list }
+}
+
 async function searxngSearch(q, lang = 'ar') {
   const bases = searxngBaseList()
   let lastError = null
-  for (const base of bases) {
+  const tryBase = async (base) => {
     const url = `${base}/search?q=${encodeURIComponent(q)}&format=json&language=${lang === 'en' ? 'en' : 'ar'}&categories=general,news`
-    try {
-      const res = await fetch(url, {
-        headers: { 'User-Agent': UA, Accept: 'application/json' },
-        signal: AbortSignal.timeout(12000),
-        redirect: 'follow',
+    const res = await fetch(url, {
+      headers: { 'User-Agent': UA, Accept: 'application/json' },
+      signal: AbortSignal.timeout(12000),
+      redirect: 'follow',
+    })
+    const ct = String(res.headers.get('content-type') || '')
+    if (!res.ok || !/json/i.test(ct)) throw new Error(`SearXNG ${base} ${res.status} ${ct}`)
+    const data = await res.json().catch(() => null)
+    const results = Array.isArray(data?.results) ? data.results : []
+    const items = []
+    for (const r of results) {
+      const urlStr = String(r.url || '').trim()
+      if (!/^https?:\/\//i.test(urlStr)) continue
+      items.push({
+        title: decodeHtml(r.title || urlStr).slice(0, 200),
+        url: urlStr,
+        snippet: decodeHtml(r.content || r.snippet || '').slice(0, 420),
+        engine: String(r.engine || ''),
+        publishedDate: r.publishedDate ? String(r.publishedDate) : '',
       })
-      const ct = String(res.headers.get('content-type') || '')
-      if (!res.ok || !/json/i.test(ct)) { lastError = new Error(`SearXNG ${base} ${res.status} ${ct}`); continue }
-      const data = await res.json().catch(() => null)
-      const results = Array.isArray(data?.results) ? data.results : []
-      const items = []
-      for (const r of results) {
-        const urlStr = String(r.url || '').trim()
-        if (!/^https?:\/\//i.test(urlStr)) continue
-        items.push({
-          title: decodeHtml(r.title || urlStr).slice(0, 200),
-          url: urlStr,
-          snippet: decodeHtml(r.content || r.snippet || '').slice(0, 420),
-          engine: String(r.engine || ''),
-          publishedDate: r.publishedDate ? String(r.publishedDate) : '',
-        })
-        if (items.length >= 10) break
-      }
-      if (items.length) return { items, instance: base }
-      lastError = new Error(`SearXNG ${base} فارغ`)
+      if (items.length >= 10) break
+    }
+    if (!items.length) throw new Error(`SearXNG ${base} فارغ`)
+    return { items, instance: base }
+  }
+  for (const base of bases) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      return await tryBase(base)
+    } catch (e) { lastError = e }
+  }
+  // فشلت القائمة الثابتة: اكتشاف تلقائي من searx.space ثم المحاولة
+  const discovered = await discoverSearxngInstances(8)
+  for (const base of discovered) {
+    if (bases.includes(base)) continue
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      return await tryBase(base)
     } catch (e) { lastError = e }
   }
   throw lastError || new Error('SearXNG unavailable')
