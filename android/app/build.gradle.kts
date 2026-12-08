@@ -53,5 +53,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     // LiteRT-LM: تشغيل نماذج .litertlm على الجهاز (GPU ثم CPU) — واجهة Kotlin تدفقية رسمية
-    implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1")
+    // ملاحظة: 0.20.x مُترجمة بملفات Java 25 (class major 69) لا يقرأها R8 في AGP 8.7،
+    // لذلك نستخدم 0.19.1 (Java 21 / major 65) — الواجهة Kotlin نفسها لاستخداماتنا.
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1")
 }

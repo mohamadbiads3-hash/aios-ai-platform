@@ -69,7 +69,8 @@ class LiteEngine(private val context: Context) {
         val conv = conversation ?: throw IllegalStateException("النموذج غير محمّل بعد")
         val sb = StringBuilder()
         conv.sendMessageAsync(text).collect { message ->
-            val piece = message.text ?: ""
+            // LiteRT-LM Message لا تملك خاصية text؛ نص الرسالة هو toString() (= contents)
+            val piece = message.toString()
             val current = sb.toString()
             if (piece.startsWith(current)) {
                 sb.setLength(0)
