@@ -126,6 +126,12 @@ export function AppProvider({ children }) {
               merged.cloudProvider = merged.cloudProvider || 'pollinations'
               if (merged.cloudProvider === 'pollinations') merged.cloudModel = 'openai-fast'
             }
+            // إصلاح الجلسة العالقة: مزوّد محفوظ بلا نموذج (مثل Puter بلا توكن بعد تحديث الصفحة)
+            // يرجع تلقائيًا إلى Pollinations الجاهز بلا مفتاح حتى لا يفشل كل شيء صامتًا
+            if (merged.provider === 'cloudkey' && merged.cloudProvider && merged.cloudProvider !== 'pollinations' && !merged.cloudModel) {
+              merged.cloudProvider = 'pollinations'
+              merged.cloudModel = 'openai-fast'
+            }
             return merged
           })
         }

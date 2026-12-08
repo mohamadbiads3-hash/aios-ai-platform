@@ -30,6 +30,9 @@ export default function TopBar({ onOpenMenu, onOpenCapabilities, onOpenSettings,
   const [modelOpen, setModelOpen] = useState(false)
   const [puterLoginOpen, setPuterLoginOpen] = useState(false)
   const [puterTokenDraft, setPuterTokenDraft] = useState('')
+  const [pendingProvider, setPendingProvider] = useState(null)
+  const [providerLoginOpen, setProviderLoginOpen] = useState(false)
+  const [providerKeyDraft, setProviderKeyDraft] = useState('')
   const [bellOpen, setBellOpen] = useState(false)
   const [notifLastRead, setNotifLastRead] = useState(() => { try { return Number(localStorage.getItem('aios_notif_read_at') || 0) } catch { return 0 } })
   const bellRef = useRef(null)
@@ -107,28 +110,32 @@ export default function TopBar({ onOpenMenu, onOpenCapabilities, onOpenSettings,
 
   const pickCloudProvider = async (providerId) => {
     const p = CLOUD_PROVIDERS.find((x) => x.id === providerId) || CLOUD_PROVIDERS[0]
-    setSettings({ provider: 'cloudkey', cloudProvider: p.id, cloudModel: p.id === 'pollinations' ? 'openai-fast' : '' })
     setModelOpen(false)
-    if (p.id === 'pollinations') {
-      pushToast(`تم اختيار ${p.name} — بلا مفتاح`, 'ok')
+    setSettings({ provider: 'cloudkey', cloudProvider: p.id, cloudModel: p.id === 'pollinations' ? 'openai-fast' : '' })
+    // جاهز فورًا: Pollinations بلا مفتاح
+    if (p.ready || p.id === 'pollinations') {
+      pushToast(`تم اختيار ${p.name} — جاهز فورًا بلا مفتاح`, 'ok')
       return
     }
+    // مفتاح موجود في الجلسة؟ فعّل النموذج الأول حيًّا
     if (readProviderKey(p.id)) {
       try {
         const res = await keyedCloudCheck(p.id)
-        if (res.ok && res.models?.length) setSettings({ cloudProvider: p.id, cloudModel: res.models[0] })
-      } catch { /* يبقى الاختيار دون نموذج حتى يُفحص */ }
+        if (res.ok && res.models?.length) {
+          setSettings({ cloudProvider: p.id, cloudModel: res.models[0] })
+          pushToast(`${p.name} جاهز — ${res.models.length} نموذج متاح`, 'ok')
+          return
+        }
+        pushToast(res.error || 'المفتاح لا يعمل — أعد لصقه من الإعدادات', 'warn')
+      } catch { /* تظهر رسالة أسفل */ }
+      navigate('/settings')
       return
     }
-    if (p.id === 'puter') {
-      // اختيار Puter يفتح صفحة دخول Puter الرسمية فورًا (الصفحة الوحيدة: puter.com)
-      pushToast('افتح تسجيل دخول Puter ثم الصق التوكن هنا لتفعيله', 'info')
-      window.open('https://puter.com/', '_blank', 'noopener,noreferrer')
-      setPuterLoginOpen(true)
-      return
-    }
-    pushToast(`اخترت ${p.name} — ضع مفتاحه من الإعدادات ← النماذج والمزوّدات`, 'warn')
-    navigate('/settings')
+    // لا مفتاح بعد: افتح صفحة دخول المزوّد الرسمية فورًا ثم لصق المفتاح
+    const loginUrl = p.loginUrl || `https://${p.keyHint}`
+    window.open(loginUrl, '_blank', 'noopener,noreferrer')
+    setPendingProvider(p)
+    setProviderLoginOpen(true)
   }
 
   return (
@@ -316,27 +323,27 @@ export default function TopBar({ onOpenMenu, onOpenCapabilities, onOpenSettings,
         </button>
       </div>
 
-      {puterLoginOpen && (
-        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4" role="dialog" aria-modal="true" aria-label="تسجيل دخول Puter">
+      {(puterLoginOpen || providerLoginOpen) && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4" role="dialog" aria-modal="true" aria-label={`تسجيل دخول ${providerLoginOpen ? pendingProvider?.name : 'Puter'}`}>
           <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#0B1220] p-4 shadow-2xl anim-pop">
             <div className="flex items-center justify-between mb-2">
               <span className="text-[13px] font-bold text-slate-100 flex items-center gap-1.5">
-                <Icon name="Key" size={14} className="text-sky-300" /> تفعيل Puter
+                <Icon name="Key" size={14} className="text-sky-300" /> تفعيل {providerLoginOpen ? pendingProvider?.name : 'Puter'}
               </span>
-              <button onClick={() => setPuterLoginOpen(false)} className="p-1.5 rounded-lg text-slate-400 hover:bg-white/[0.06]" aria-label="إغلاق">
+              <button onClick={() => { setPuterLoginOpen(false); setProviderLoginOpen(false); setPendingProvider(null) }} className="p-1.5 rounded-lg text-slate-400 hover:bg-white/[0.06]" aria-label="إغلاق">
                 <Icon name="X" size={15} />
               </button>
             </div>
             <p className="text-[11px] leading-relaxed text-slate-400 mb-3">
-              فتحنا لك صفحة <span dir="ltr">puter.com</span> في تبويب جديد — سجّل دخولك فيها،
-              ثم الصق توكن جلستك هنا. التوكن يُحفظ في ذاكرة الصفحة فقط ويُرسل للخادم عند الطلب.
+              فتحنا لك صفحة <span dir="ltr">{providerLoginOpen ? (pendingProvider?.loginUrl || pendingProvider?.keyHint || '') : 'puter.com'}</span> في تبويب جديد — سجّل دخولك فيها،
+              ثم الصق مفتاحك هنا. المفتاح يُحفظ في ذاكرة الصفحة فقط ويُرسل للخادم عند الطلب.
             </p>
-            <label className="block text-[10.5px] text-slate-400 mb-1">توكن Puter</label>
+            <label className="block text-[10.5px] text-slate-400 mb-1">مفتاح API</label>
             <input
               type="password"
-              value={puterTokenDraft}
-              onChange={(e) => setPuterTokenDraft(e.target.value.slice(0, 4096))}
-              placeholder="الصق التوكن هنا بعد تسجيل الدخول في puter.com"
+              value={providerLoginOpen ? providerKeyDraft : puterTokenDraft}
+              onChange={(e) => providerLoginOpen ? setProviderKeyDraft(e.target.value.slice(0, 4096)) : setPuterTokenDraft(e.target.value.slice(0, 4096))}
+              placeholder={providerLoginOpen ? `الصق مفتاح ${pendingProvider?.name || ''} هنا` : 'الصق التوكن هنا بعد تسجيل الدخول في puter.com'}
               autoComplete="new-password"
               spellCheck={false}
               dir="ltr"
@@ -345,32 +352,33 @@ export default function TopBar({ onOpenMenu, onOpenCapabilities, onOpenSettings,
             <div className="grid grid-cols-2 gap-1.5 mt-3">
               <button
                 onClick={async () => {
-                  const token = puterTokenDraft.trim()
-                  if (!token) { pushToast('الصق التوكن أولاً', 'warn'); return }
+                  const pid = providerLoginOpen ? pendingProvider?.id : 'puter'
+                  const token = (providerLoginOpen ? providerKeyDraft : puterTokenDraft).trim()
+                  if (!pid || !token) { pushToast('الصق المفتاح أولاً', 'warn'); return }
                   try {
-                    writeProviderKey('puter', token)
-                    setPuterTokenDraft('')
-                    setSettings({ provider: 'cloudkey', cloudProvider: 'puter', cloudModel: '' })
-                    setPuterLoginOpen(false)
-                    pushToast('تم حفظ توكن Puter — جارٍ جلب النماذج…', 'ok')
-                    const res = await keyedCloudCheck('puter')
+                    writeProviderKey(pid, token)
+                    if (providerLoginOpen) setProviderKeyDraft(''); else setPuterTokenDraft('')
+                    setSettings({ provider: 'cloudkey', cloudProvider: pid, cloudModel: '' })
+                    setProviderLoginOpen(false); setPuterLoginOpen(false); setPendingProvider(null)
+                    pushToast('تم حفظ المفتاح — جارٍ جلب النماذج…', 'ok')
+                    const res = await keyedCloudCheck(pid)
                     if (res.ok && res.models?.length) {
-                      setSettings({ cloudProvider: 'puter', cloudModel: res.models[0] })
-                      pushToast(`Puter يعمل — ${res.models.length} نموذج متاح`, 'ok')
+                      setSettings({ cloudProvider: pid, cloudModel: res.models[0] })
+                      pushToast(`المزوّد يعمل — ${res.models.length} نموذج متاح`, 'ok')
                     } else {
-                      pushToast(res.error || 'لم يُقبل التوكن — تأكد أنك سجلت دخولك في puter.com', 'warn')
+                      pushToast(res.error || 'لم يُقبل المفتاح — تأكد من تسجيل الدخول ونسخ المفتاح الصحيح', 'warn')
                     }
                   } catch (error) {
-                    pushToast(error?.message || 'تعذّر حفظ التوكن', 'warn')
+                    pushToast(error?.message || 'تعذّر حفظ المفتاح', 'warn')
                   }
                 }}
-                disabled={!puterTokenDraft.trim()}
+                disabled={!(providerLoginOpen ? providerKeyDraft : puterTokenDraft).trim()}
                 className="px-2.5 py-2 rounded-lg border border-indigo-400/25 bg-indigo-500/10 text-indigo-200 text-[11px] font-semibold disabled:opacity-40"
               >
-                تفعيل Puter
+                تفعيل المزوّد
               </button>
               <button
-                onClick={() => setPuterLoginOpen(false)}
+                onClick={() => { setPuterLoginOpen(false); setProviderLoginOpen(false); setPendingProvider(null) }}
                 className="px-2.5 py-2 rounded-lg border border-white/[0.08] text-slate-300 text-[11px] font-semibold hover:bg-white/[0.05]"
               >
                 لاحقًا
