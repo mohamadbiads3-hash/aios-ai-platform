@@ -214,6 +214,47 @@ async function wikiSearch(q, lang) {
   }))
 }
 
+/**
+ * بحث موحّد لكل النطاقات: يجمع SearXNG + Bing News RSS + Wikipedia + DDG
+ * بالتوازي في الخادم، يزيل التكرار بالرابط، ويرتّب مع جزاء سيطرة النطاق الواحد
+ * (لا تهيمن ويكيبيديا وحدها). هذا هو المسار الأساسي الجديد للعميل.
+ */
+async function unifiedSearch(q, lang = 'ar') {
+  const jobs = [
+    searxngSearch(q, lang).then((r) => ({ items: r.items, via: 'searxng' })).catch(() => ({ items: [], via: 'searxng' })),
+    bingNewsSearch(q, lang).then((items) => ({ items, via: 'bingnews' })).catch(() => ({ items: [], via: 'bingnews' })),
+    wikiSearch(q, lang).then((pages) => ({
+      items: pages.map((p) => ({ title: p.title, url: p.url, snippet: String(p.extract || '').slice(0, 420), engine: 'wikipedia', publishedDate: '' })),
+      via: 'wiki',
+    })).catch(() => ({ items: [], via: 'wiki' })),
+    ddgSearch(q).then((items) => ({ items, via: 'ddg' })).catch(() => ({ items: [], via: 'ddg' })),
+  ]
+  const settled = await Promise.all(jobs)
+  const seen = new Set()
+  const merged = []
+  for (const job of settled) {
+    for (const it of job.items || []) {
+      const url = String(it.url || '').trim()
+      if (!/^https?:\/\//i.test(url)) continue
+      const key = url.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      merged.push({ ...it, via: job.via })
+    }
+  }
+  // ترتيب مع تنويع النطاقات: الأولوية لتنويع المضيفين لا لتكرار نطاق واحد
+  const hostCount = new Map()
+  for (const m of merged) {
+    let host = ''
+    try { host = new URL(m.url).hostname } catch { host = '' }
+    hostCount.set(host, (hostCount.get(host) || 0) + 1)
+    m.host = host
+  }
+  const domainPenalty = (m) => (hostCount.get(m.host) || 1) > 3 ? 0.35 : 1
+  merged.sort((a, b) => domainPenalty(b) - domainPenalty(a))
+  return merged.slice(0, 14)
+}
+
 export default async function searchApi(req, res) {
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('Referrer-Policy', 'no-referrer')
@@ -253,6 +294,12 @@ export default async function searchApi(req, res) {
       const items = await bingNewsSearch(q, lang)
       res.setHeader('Cache-Control', 'public, max-age=120, s-maxage=120')
       return res.status(200).json({ items, engine: 'bingnews' })
+    }
+    if (engine === 'all') {
+      const lang = url.searchParams.get('lang') === 'en' ? 'en' : 'ar'
+      const items = await unifiedSearch(q, lang)
+      res.setHeader('Cache-Control', 'public, max-age=120, s-maxage=120')
+      return res.status(200).json({ items, engine: 'all' })
     }
     const items = await ddgSearch(q)
     res.setHeader('Cache-Control', 'public, max-age=120, s-maxage=120')

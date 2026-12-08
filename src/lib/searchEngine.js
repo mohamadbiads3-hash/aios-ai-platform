@@ -300,7 +300,7 @@ export function passesRelevance(source, queryTokens, intents, minScore = 0.12) {
   return false
 }
 
-/** يدمج نتائج متعددة ويزيل التكرار حسب الرابط/العنوان، ويرتّب بالصلة. */
+/** يدمج نتائج متعددة ويزيل التكرار حسب الرابط/العنوان، ويرتّب بالصلة مع تنويع نطاقات قسري. */
 export function mergeSources(results, queryTokens, intents, limit = 8) {
   const seen = new Set()
   const merged = []
@@ -309,10 +309,21 @@ export function mergeSources(results, queryTokens, intents, limit = 8) {
     const key = String(r.url || r.title || '').trim().toLowerCase()
     if (!key || seen.has(key)) continue
     seen.add(key)
-    merged.push({ ...r, score: sourceWeight(r, queryTokens, intents) })
+    let host = String(r.hostfix || r.host || '')
+    if (!host && r.url) { try { host = new URL(r.url).hostname } catch { host = '' } }
+    merged.push({ ...r, host, score: sourceWeight(r, queryTokens, intents) })
   }
   merged.sort((a, b) => b.score - a.score)
-  return merged.slice(0, limit)
+  // تنويع قسري: لا يتجاوز أي نطاق 3 مصادر في المقدمة ما أمكن
+  const counts = new Map()
+  const diverse = []
+  const rest = []
+  for (const m of merged) {
+    const h = m.host || 'unknown'
+    const c = counts.get(h) || 0
+    if (c < 3) { counts.set(h, c + 1); diverse.push(m) } else rest.push(m)
+  }
+  return [...diverse, ...rest].slice(0, limit)
 }
 
 /**
@@ -366,6 +377,28 @@ const SEARXNG_PUBLIC = [
   'https://searx.be', 'https://baresearch.org', 'https://search.mdosch.de',
   'https://priv.au', 'https://opnxng.com',
 ]
+
+/** بحث موحّد عبر الخادم (SearXNG + Bing News + Wikipedia + DDG) — يصل لكل النطاقات. */
+async function unifiedViaServer(q, { signal } = {}) {
+  const term = String(q || '').trim()
+  if (!term) return null
+  try {
+    const data = await http.getJSON(`${apiBase()}/api/search?q=${encodeURIComponent(term)}&engine=all&lang=ar`, { signal, timeoutMs: 20000 })
+    const items = Array.isArray(data?.items) ? data.items : []
+    if (!items.length) return null
+    const lines = items.map((it) => `- ${it.title}${it.snippet ? ` — ${it.snippet}` : ''}${it.publishedDate ? ` (${it.publishedDate})` : ''} (${it.url})`)
+    return {
+      kind: 'web-all',
+      title: `بحث شامل — ${term}`.slice(0, 120),
+      notes: lines.join('\n'),
+      sources: items.map((it) => {
+        let host = 'web'
+        try { host = new URL(it.url).hostname } catch { /* keep */ }
+        return { title: it.title, url: it.url, host }
+      }),
+    }
+  } catch { return null }
+}
 
 /** بحث Bing News العام عبر الخادم — نتائج عربية حقيقية لكل النطاقات، بلا مفتاح. */
 async function bingNewsViaServer(q, { signal } = {}) {
@@ -633,6 +666,7 @@ export async function deepWebSearch(query, options = {}) {
     await Promise.all(variants.map(async (v) => {
       plansUsed.push(v)
       const tasks = [
+        platformTask('web-all', () => unifiedViaServer(v, { signal })),
         platformTask('bingnews', () => bingNewsViaServer(v, { signal })),
         platformTask('searxng-server', () => searxngViaServer(v, { signal })),
         platformTask('searxng-direct', () => searxngDirect(v, { signal })),
@@ -716,6 +750,7 @@ export async function deepWebSearch(query, options = {}) {
     await Promise.all(extraQueries.map(async (v) => {
       plansUsed.push(v)
       const jobs = await Promise.all([
+        platformTask('web-all', () => unifiedViaServer(v, { signal })),
         platformTask('bingnews', () => bingNewsViaServer(v, { signal })),
         platformTask('wiki-ar', () => wikiViaServer(v, 'ar')),
         platformTask('news', () => newsLookup(v, { signal })),
@@ -744,6 +779,7 @@ export async function deepWebSearch(query, options = {}) {
     await Promise.all(retryList.map(async (v) => {
       plansUsed.push(v)
       const jobs = await Promise.all([
+        platformTask('web-all', () => unifiedViaServer(v, { signal })),
         platformTask('bingnews', () => bingNewsViaServer(v, { signal })),
         platformTask('searxng-server', () => searxngViaServer(v, { signal })),
         platformTask('searxng-direct', () => searxngDirect(v, { signal })),
