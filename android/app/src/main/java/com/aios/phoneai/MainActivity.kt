@@ -835,7 +835,10 @@ private fun PhoneAiScreen() {
                                     modifier = Modifier
                                         .size(30.dp)
                                         .clip(RoundedCornerShape(9.dp))
-                                        .background(if (active) gradPrimary else Color.White.copy(alpha = 0.05f))
+                                        .then(
+                                            if (active) Modifier.background(gradPrimary)
+                                            else Modifier.background(Color.White.copy(alpha = 0.05f))
+                                        )
                                         .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(9.dp)),
                                     contentAlignment = Alignment.Center,
                                 ) {
