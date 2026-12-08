@@ -817,8 +817,9 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
           : ''
 
         if (history.length && history[history.length - 1].role === 'user') {
-          const extra = notes ? `\n\n[معلومات حديثة من الويب — اعتمدها كمصدر موثوق واذكر تاريخها. أجب عن كل جزء من سؤال المستخدم من المصادر المرفقة؛ إن غاب جزء عن المصادر فاذكر ذلك صراحة ولا تخترع رقمًا، وإن وُجدت المعلومة في مصدر ما فاستخدمها واذكر مصدرها]\n${notes}` : ''
-          history[history.length - 1] = { ...history[history.length - 1], content: fullPrompt + extra }
+          const trimmedNotes = notes ? notes.slice(0, 9000) : ''
+          const extra = trimmedNotes ? `\n\n[معلومات حديثة من الويب — اعتمدها كمصدر موثوق واذكر تاريخها. أجب عن كل جزء من سؤال المستخدم من المصادر المرفقة؛ إن غاب جزء عن المصادر فاذكر ذلك صراحة ولا تخترع رقمًا، وإن وُجدت المعلومة في مصدر ما فاستخدمها واذكر مصدرها]\n${trimmedNotes}` : ''
+          history[history.length - 1] = { ...history[history.length - 1], content: (fullPrompt + extra).slice(0, 14000) }
         }
 
         if (imageAtts.length) {
@@ -875,8 +876,9 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
           .filter((m) => m.content && m.content.trim())
 
         if (history.length && history[history.length - 1].role === 'user') {
-          const extra = notes ? `\n\n[معلومات حديثة من الويب — اعتمدها كمصدر موثوق واذكر تاريخها. أجب عن كل جزء من سؤال المستخدم من المصادر المرفقة؛ إن غاب جزء عن المصادر فاذكر ذلك صراحة ولا تخترع رقمًا، وإن وُجدت المعلومة في مصدر ما فاستخدمها واذكر مصدرها]\n${notes}` : ''
-          history[history.length - 1] = { ...history[history.length - 1], content: fullPrompt + extra }
+          const trimmedNotes = notes ? notes.slice(0, 9000) : ''
+          const extra = trimmedNotes ? `\n\n[معلومات حديثة من الويب — اعتمدها كمصدر موثوق واذكر تاريخها. أجب عن كل جزء من سؤال المستخدم من المصادر المرفقة؛ إن غاب جزء عن المصادر فاذكر ذلك صراحة ولا تخترع رقمًا، وإن وُجدت المعلومة في مصدر ما فاستخدمها واذكر مصدرها]\n${trimmedNotes}` : ''
+          history[history.length - 1] = { ...history[history.length - 1], content: (fullPrompt + extra).slice(0, 14000) }
         }
 
         if (imageAtts.length) {
