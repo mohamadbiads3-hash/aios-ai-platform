@@ -1,5 +1,6 @@
 {
   "rewrites": [
-    { "source": "/healthz", "destination": "/api/healthz" }
+    { "source": "/healthz", "destination": "/api/healthz" },
+    { "source": "/api/llm/provider/chat/stream", "destination": "/api/llm/provider/stream" }
   ]
 }
