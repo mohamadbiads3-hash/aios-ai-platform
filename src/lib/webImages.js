@@ -86,15 +86,35 @@ async function openverseImages(topic, count, fetchImpl) {
   } finally { done() }
 }
 
-/** صور حقيقية من الويب عن الموضوع: Wikimedia أولًا ثم Openverse. */
+const EN_MAP = {
+  'تفاح': 'apple', 'قرآن': 'Quran', 'سيارة': 'car', 'قطة': 'cat', 'كلب': 'dog',
+  'حصان': 'horse', 'أسد': 'lion', 'نسر': 'eagle', 'بحر': 'sea', 'جبل': 'mountain',
+  'مدينة': 'city', 'شجرة': 'tree', 'زهرة': 'flower', 'قمر': 'moon', 'شمس': 'sun',
+  'أرض': 'earth', 'فضاء': 'space', 'روبوت': 'robot', 'حاسوب': 'computer', 'هاتف': 'smartphone',
+  'كتاب': 'book', 'مدرسة': 'school', 'طائرة': 'airplane', 'سفينة': 'ship', 'قطار': 'train',
+  'برج': 'tower', 'قلعة': 'castle', 'جسر': 'bridge', 'نهر': 'river', 'غابة': 'forest',
+  'صحراء': 'desert', 'بركان': 'volcano', 'ثلج': 'snow', 'مطر': 'rain',
+}
+
+/** صور حقيقية من الويب عن الموضوع: Wikimedia أولًا (بعربيته ثم بمرادفه الإنجليزي) ثم Openverse. */
 export async function fetchTopicImages(topic, count = 3, { fetchImpl } = {}) {
   const f = fetchImpl || ((...args) => fetch(...args))
   const clean = String(topic || '').trim()
   if (!clean) return []
-  const wiki = await wikimediaImages(clean, count, f)
-  if (wiki.length >= Math.min(count, 2)) return wiki.slice(0, count)
+  const enMatch = Object.entries(EN_MAP).find(([ar]) => clean.includes(ar))?.[1]
+  const queries = enMatch ? [enMatch, clean] : [clean]
+  const merged = []
+  for (const q of queries) {
+    // eslint-disable-next-line no-await-in-loop
+    const wiki = await wikimediaImages(q, count, f)
+    for (const im of wiki) {
+      if (!merged.some((x) => x.url === im.url)) merged.push(im)
+      if (merged.length >= count) break
+    }
+    if (merged.length >= count) break
+  }
+  if (merged.length >= Math.min(count, 2)) return merged.slice(0, count)
   const extra = await openverseImages(clean, count, f)
-  const merged = [...wiki]
   for (const im of extra) {
     if (!merged.some((x) => x.url === im.url)) merged.push(im)
     if (merged.length >= count) break
