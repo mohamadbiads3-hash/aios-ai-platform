@@ -12,6 +12,7 @@
  * المستخدم يختار المسار من الإعدادات، والتشخيص يشرح سبب الفشل بدقة.
  */
 import { liveSearch, webResearch } from './weblive'
+import { deepWebSearch } from './lib/searchEngine'
 // (حُذف عميل Manus نهائيًا — السحابي الآن عبر مزوّدات بمفتاح المستخدم فقط)
 import { completeWithProvider, completeWithProviderStream, fetchProviderModels } from './lib/provider-api'
 import { readProviderKey } from './lib/provider-key-store'
@@ -1110,11 +1111,20 @@ export function extractUrls(text) {
  * جلب معلومات حديثة فعلياً من الويب ثم إرجاعها كنص مرجعي.
  * يُستخدم مع النماذج المحلية التي لا تصل إلى الشبكة: النتائج تُضخّ في سياقها.
  */
-export async function webLookup(query, { signal } = {}) {
+export async function webLookup(query, { signal, deep = false } = {}) {
   let warning = ''
   if (signal?.aborted) throw new LocalError('أُلغي البحث', 'ABORTED')
-  /* البحث العام أولاً (روابط صريحة عبر Jina ثم DuckDuckGo): للأخبار والأسعار
-   * والأسئلة الحديثة يعطي نتائج ويب فعلية، بينما ويكيبيديا موسوعة قديمة. */
+  /* بحث عميق متعدد المنصات أولًا: يخطّط الاستعلامات (أجزاء السؤال)، يبحث في
+   * ويكيبيديا/الأخبار/بحث الويب/المواقع الرسمية بالتوازي، يُقيّم الصلة والتغطية،
+   * ويُعيد الصياغة عند ضعف الصلة — ثم يُرجع حزمة مصادر مصنّفة بدل مصدر واحد. */
+  try {
+    const deepRes = await deepWebSearch(query, { signal, deep })
+    if (deepRes?.notes) {
+      return { notes: deepRes.notes, sources: deepRes.sources || [], raw: deepRes.notes, via: deepRes.kind || 'web-deep', data: deepRes, warning: '' }
+    }
+  } catch { /* fall through to single-source research below */ }
+  if (signal?.aborted) throw new LocalError('أُلغي البحث', 'ABORTED')
+  /* البحث العام (روابط صريحة عبر Jina ثم DuckDuckGo): احتياط عند فشل العميق. */
   try {
     const web = await webResearch(query, { signal })
     if (web?.notes) return { notes: web.notes, sources: web.sources || [], raw: web.notes, via: web.kind || 'web', data: web.data || null, warning: '' }

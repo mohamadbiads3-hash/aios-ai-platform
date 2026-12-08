@@ -1,0 +1,58 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  planSubQueries, queryVariants, classifyIntent, coverageScore, mergeSources,
+} from '../src/lib/searchEngine.js'
+import { keywordTokens } from '../src/weblive.js'
+
+test('planSubQueries splits comparisons into per-city parts', () => {
+  const parts = planSubQueries('قارن بين عدد سكان القدس وغزة ونابلس مع ذكر سنة الإحصاء')
+  assert.ok(parts.length >= 2, `expected >=2 parts, got ${JSON.stringify(parts)}`)
+  const joined = parts.join(' ')
+  assert.match(joined, /القدس/)
+  assert.match(joined, /غزة|غزه/)
+  assert.match(joined, /نابلس/)
+})
+
+test('planSubQueries keeps event phrases whole and single questions intact', () => {
+  const ev = planSubQueries('متى وقع زلزال تركيا وسوريا الكبير؟ وما عدد الوفيات؟')
+  assert.ok(ev.some((p) => /زلزال/.test(p)), JSON.stringify(ev))
+  const single = planSubQueries('ما عاصمة أستراليا؟')
+  assert.ok(single.length >= 1)
+})
+
+test('queryVariants adds numeric/year/retry forms', () => {
+  const stats = queryVariants('كم عدد سكان مدينة القدس اليوم؟')
+  assert.ok(stats.some((v) => /عدد|سكان/.test(v)), JSON.stringify(stats))
+  const sports = queryVariants('ما نتيجة مباراة فلسطين الأخيرة؟')
+  assert.ok(sports.some((v) => /النتيجة|مباراة/.test(v)), JSON.stringify(sports))
+  const ev = queryVariants('زلزال تركيا وسوريا')
+  assert.ok(ev.some((v) => /الوفيات|المصابين/.test(v)), JSON.stringify(ev))
+})
+
+test('classifyIntent detects sports, stats, tech, compare and fresh intents', () => {
+  assert.ok(classifyIntent('ما نتيجة مباراة فلسطين الأخيرة؟').includes('sports'))
+  assert.ok(classifyIntent('ما نتيجة مباراة فلسطين الأخيرة؟').includes('fresh'))
+  assert.ok(classifyIntent('كم عدد سكان القدس؟').includes('stats'))
+  assert.ok(classifyIntent('ما أحدث إصدار من ويندوز؟').includes('tech'))
+  assert.ok(classifyIntent('قارن بين سكان القدس وغزة').includes('compare'))
+})
+
+test('coverageScore rewards sources containing the asked tokens', () => {
+  const tokens = keywordTokens('عدد سكان باقة الغربية نهاية 2021')
+  const good = coverageScore('باقة الغربية عدد سكانها 30000 نسمة نهاية 2021', tokens)
+  const bad = coverageScore('زلزال كوتاهية عام 2011 وفيات 3', tokens)
+  assert.ok(good > bad, `good=${good} bad=${bad}`)
+  assert.ok(good >= 0.5, `good coverage ${good}`)
+})
+
+test('mergeSources dedupes by url and ranks relevant first', () => {
+  const tokens = keywordTokens('عدد سكان القدس')
+  const merged = mergeSources([
+    { title: 'أخبار', url: 'https://example.com/a', host: 'example.com', notes: 'طقس اليوم مشمس وحار' },
+    { title: 'القدس', url: 'https://ar.wikipedia.org/wiki/القدس', host: 'ar.wikipedia.org', notes: 'عدد سكان القدس 595000 نسمة سنة 2020' },
+    { title: 'القدس مكرر', url: 'https://ar.wikipedia.org/wiki/القدس', host: 'ar.wikipedia.org', notes: 'عدد سكان القدس 595000 نسمة' },
+  ], tokens, ['stats'])
+  assert.equal(merged.length, 2)
+  assert.match(merged[0].url, /wikipedia/)
+})

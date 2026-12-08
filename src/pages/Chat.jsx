@@ -665,8 +665,8 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
       const wantWeb = !localToolText && !!settings.webSearch && !urlSources.length && (activeCaps.some((c) => c.id === 'web-search' || c.mode === 'web') || needsFreshInfo(typed) || wantsTimeInfo(typed) || /https?:\/\//.test(typed) || /^\s*\/(بحث|search)\b/.test(typed))
       if (wantWeb) {
         setStage(convId, assistantMsg.id, STAGE_LABEL.search, 'active')
-        /* القدرة الخارقة «الباحث المعمّق» تُجري جولتي بحث حقيقيتين بزوايا مختلفة */
-        const deep = activeCap?.pipeline === 'deep-research'
+        /* البحث العميق: القدرة الخارقة، أو سؤال مركّب/«الأخير» يحتاج تعدد مصادر */
+        const deep = activeCap?.pipeline === 'deep-research' || /(قارن|مقارنه|بين .+ و|اخر|أخير|احدث|أحدث|اليوم|نتيجه|عدد الوفيات|عدد سكان)/.test(typed)
         const queries = deep
           ? [typed, `${typed} — أرقام وتفاصيل رسمية وأحدث التطورات ووجهات نظر متعارضة`]
           : [typed]
@@ -677,7 +677,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
           if (abortRef.current?.signal?.aborted) break
           try {
             // eslint-disable-next-line no-await-in-loop
-            const look = await webLookup(queries[r], { signal: abortRef.current.signal })
+            const look = await webLookup(queries[r], { signal: abortRef.current.signal, deep })
             if (look.notes) collected.push(queries.length > 1 ? `[جولة ${r + 1}] ${look.notes}` : look.notes)
             if (['time', 'weather', 'currency'].includes(look.via)) directResult = look
             for (const s of look.sources) {
@@ -781,7 +781,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
           : ''
 
         if (history.length && history[history.length - 1].role === 'user') {
-          const extra = notes ? `\n\n[معلومات حديثة من الويب — اعتمدها كمصدر موثوق واذكر تاريخها]\n${notes}` : ''
+          const extra = notes ? `\n\n[معلومات حديثة من الويب — اعتمدها كمصدر موثوق واذكر تاريخها. أجب عن كل جزء من سؤال المستخدم من المصادر المرفقة؛ إن غاب جزء عن المصادر فاذكر ذلك صراحة ولا تخترع رقمًا، وإن وُجدت المعلومة في مصدر ما فاستخدمها واذكر مصدرها]\n${notes}` : ''
           history[history.length - 1] = { ...history[history.length - 1], content: fullPrompt + extra }
         }
 
@@ -839,7 +839,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
           .filter((m) => m.content && m.content.trim())
 
         if (history.length && history[history.length - 1].role === 'user') {
-          const extra = notes ? `\n\n[معلومات حديثة من الويب — اعتمدها كمصدر موثوق واذكر تاريخها]\n${notes}` : ''
+          const extra = notes ? `\n\n[معلومات حديثة من الويب — اعتمدها كمصدر موثوق واذكر تاريخها. أجب عن كل جزء من سؤال المستخدم من المصادر المرفقة؛ إن غاب جزء عن المصادر فاذكر ذلك صراحة ولا تخترع رقمًا، وإن وُجدت المعلومة في مصدر ما فاستخدمها واذكر مصدرها]\n${notes}` : ''
           history[history.length - 1] = { ...history[history.length - 1], content: fullPrompt + extra }
         }
 
