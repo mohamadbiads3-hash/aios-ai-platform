@@ -30,11 +30,12 @@ const PROVIDERS = {
     family: 'openai',
   },
   puter: {
+    // Puter ليس بلا مفتاح: api.puter.com يرجع 401 token_missing دون جلسة Puter.
+    // أبقيناه مزوّدًا بمفتاح (توكن Puter) حتى لا يُدّعى أنه يعمل بلا حساب.
     name: 'Puter',
     modelsUrl: 'https://api.puter.com/drivers/call',
     chatUrl: 'https://api.puter.com/drivers/call',
     family: 'openai',
-    keyless: true,
   },
   sambanova: {
     name: 'SambaNova',

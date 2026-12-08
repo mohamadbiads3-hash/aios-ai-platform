@@ -107,7 +107,7 @@ export default function TopBar({ onOpenMenu, onOpenCapabilities, onOpenSettings,
     const p = CLOUD_PROVIDERS.find((x) => x.id === providerId) || CLOUD_PROVIDERS[0]
     setSettings({ provider: 'cloudkey', cloudProvider: p.id, cloudModel: p.id === 'pollinations' ? 'openai-fast' : '' })
     setModelOpen(false)
-    if (p.id === 'pollinations' || p.id === 'puter') {
+    if (p.id === 'pollinations') {
       pushToast(`تم اختيار ${p.name} — بلا مفتاح`, 'ok')
       return
     }
@@ -167,7 +167,7 @@ export default function TopBar({ onOpenMenu, onOpenCapabilities, onOpenSettings,
                       <span className="block text-[12px] font-semibold text-slate-100 truncate">{p.name}</span>
                       <span className="block text-[10px] text-slate-400 truncate">
                         {p.id === 'pollinations' ? 'بلا مفتاح وبلا تنزيل — جاهز فورًا'
-                          : p.id === 'puter' ? 'بلا مفتاح — أكثر من 500 نموذج مجانًا'
+                          : p.id === 'puter' ? 'مجاني بتوكن Puter — أكثر من 500 نموذج'
                           : p.id === 'cerebras' ? 'سريع جدًا — بمفتاح مجاني'
                           : p.id === 'sambanova' ? 'مجاني بمفتاح'
                           : p.id === 'openai' ? 'بمفتاحك الشخصي'

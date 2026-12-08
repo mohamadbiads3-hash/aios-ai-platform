@@ -1063,9 +1063,9 @@ export const CLOUD_PROVIDERS = [
   },
   {
     id: 'puter',
-    name: 'Puter — مجاني بلا مفتاح (+500 نموذج)',
+    name: 'Puter — مجاني بتوكن Puter (+500 نموذج)',
     keyHint: 'puter.com',
-    desc: 'وصول مجاني لأكثر من 500 نموذج عبر Puter دون مفتاح API؛ التوفر والحدود يحددها المزوّد وقد تتغير.',
+    desc: 'أكثر من 500 نموذج عبر Puter؛ يحتاج توكن جلسة Puter صالحًا (بلا توكن يرجع المزوّد 401).',
     models: [],
   },
   {
@@ -1096,7 +1096,7 @@ export async function keyedCloudChat({ provider, model, system, messages, signal
   // the browser) — in that case an empty user key is allowed through and
   // the server decides; Pollinations is keyless by design; other providers
   // always require the user's key.
-  if (!apiKey && p.id !== 'gemini' && p.id !== 'pollinations' && p.id !== 'puter') throw new LocalError('أضف مفتاحك الشخصي في إعدادات النماذج أولاً.', 'KEY_REQUIRED')
+  if (!apiKey && p.id !== 'gemini' && p.id !== 'pollinations') throw new LocalError('أضف مفتاحك الشخصي في إعدادات النماذج أولاً.', 'KEY_REQUIRED')
   if (signal?.aborted) throw new LocalError('أُلغي الطلب', 'ABORTED')
   const effectiveModel = p.id === 'pollinations' && !String(model || '').trim() ? 'openai-fast' : model
   if (onToken) return completeWithProviderStream({ providerId: p.id, apiKey, model: effectiveModel, system, messages, signal, onToken, grounding: grounding === true && p.id === 'gemini' })
@@ -1108,7 +1108,7 @@ export async function keyedCloudCheck(provider) {
   const p = findCloudProvider(provider)
   try {
     const apiKey = readProviderKey(p.id)
-    if (!apiKey && p.id !== 'pollinations' && p.id !== 'puter') return { ok: false, models: [], code: 'KEY_REQUIRED', error: 'أدخل مفتاحك الشخصي في هذا المتصفح أولاً.' }
+    if (!apiKey && p.id !== 'pollinations') return { ok: false, models: [], code: 'KEY_REQUIRED', error: 'أدخل مفتاحك الشخصي في هذا المتصفح أولاً.' }
     const models = await fetchProviderModels(p.id, apiKey)
     if (!models.length) return { ok: false, models: [], code: 'NO_CHAT_MODELS', error: 'لم يُرجع المزوّد نماذج متاحة للمحادثة النصية.' }
     return { ok: true, models: models.map((model) => model.id) }
