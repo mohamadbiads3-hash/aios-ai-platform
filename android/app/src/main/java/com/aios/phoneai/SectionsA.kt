@@ -101,7 +101,7 @@ fun DashboardSection(
         "لا تخف من الخطأ؛ فهو معلّم لا خصم.",
         "رتّب يومك، يرتّب يومك عقلك."
     )
-    val quote = quotes[(SimpleDateFormat("yyyyMMdd", Locale.US).format(Date(now)).hashCode().absoluteValue) % quotes.size]
+    val quote = quotes[kotlin.math.abs(SimpleDateFormat("yyyyMMdd", Locale.US).format(Date(now)).hashCode()) % quotes.size]
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
@@ -522,7 +522,7 @@ fun LibrarySection(store: PrefsStore, log: (String) -> Unit) {
         if (filtered.isEmpty()) {
             Text(if (notes.isEmpty()) "المكتبة فارغة بعد — أضف أول ملاحظة بالأعلى." else "لا نتائج مطابقة لبحثك.", fontSize = 12.sp, color = Muted)
         } else {
-            filtered.forEach { n =>
+            filtered.forEach { n ->
                 val idx = notes.indexOf(n)
                 GlassCardBox {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -629,7 +629,7 @@ private fun CalculatorTool() {
                     val isOp = btn in listOf("÷", "×", "−", "+", "=")
                     Box(
                         Modifier.weight(1f).height(52.dp).clip(RoundedCornerShape(14.dp))
-                            .background(if (btn == "=") gradPrimary else Color.White.copy(alpha = 0.05f))
+                            .then(if (btn == "=") Modifier.background(gradPrimary) else Modifier.background(Color.White.copy(alpha = 0.05f)))
                             .border(1.dp, HairBorder, RoundedCornerShape(14.dp))
                             .clickable {
                                 when (btn) {
@@ -736,6 +736,17 @@ private fun CurrencyTool(store: PrefsStore) {
 }
 
 @Composable
+private fun ToggleChip(label: String, on: Boolean, set: (Boolean) -> Unit) {
+    Box(
+        Modifier.clip(RoundedCornerShape(999.dp))
+            .background(if (on) SecondaryIndigo.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.04f))
+            .border(1.dp, if (on) Indigo400.copy(alpha = 0.4f) else HairBorder, RoundedCornerShape(999.dp))
+            .clickable { set(!on) }
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+    ) { Text(label, fontSize = 12.sp, color = if (on) Color.White else Muted) }
+}
+
+@Composable
 private fun PasswordTool() {
     val clipboard = LocalClipboardManager.current
     var length by remember { mutableIntStateOf(16) }
@@ -745,16 +756,6 @@ private fun PasswordTool() {
     var result by remember { mutableStateOf("") }
     var copied by remember { mutableStateOf(false) }
     val random = remember { SecureRandom() }
-
-    fun toggleChip(label: String, on: Boolean, set: (Boolean) -> Unit) {
-        Box(
-            Modifier.clip(RoundedCornerShape(999.dp))
-                .background(if (on) SecondaryIndigo.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.04f))
-                .border(1.dp, if (on) Indigo400.copy(alpha = 0.4f) else HairBorder, RoundedCornerShape(999.dp))
-                .clickable { set(!on) }
-                .padding(horizontal = 12.dp, vertical = 7.dp),
-        ) { Text(label, fontSize = 12.sp, color = if (on) Color.White else Muted) }
-    }
 
     GlassCardBox {
         SectionLabel("مولد كلمات مرور قوية")
@@ -772,9 +773,9 @@ private fun PasswordTool() {
         }
         Spacer(Modifier.height(9.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            toggleChip("أحرف", useLetters) { useLetters = it }
-            toggleChip("أرقام", useDigits) { useDigits = it }
-            toggleChip("رموز", useSymbols) { useSymbols = it }
+            ToggleChip("أحرف", useLetters) { useLetters = it }
+            ToggleChip("أرقام", useDigits) { useDigits = it }
+            ToggleChip("رموز", useSymbols) { useSymbols = it }
         }
         Spacer(Modifier.height(11.dp))
         GradientButton("توليد كلمة مرور", true) {
@@ -896,6 +897,25 @@ private fun RandomTool() {
 }
 
 @Composable
+private fun UnitChipsRow(units: Map<String, Double>, current: String, set: (String) -> Unit) {
+    Row(
+        modifier = Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        units.keys.forEach { u ->
+            val sel = current == u
+            Box(
+                Modifier.clip(RoundedCornerShape(999.dp))
+                    .background(if (sel) SecondaryIndigo.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.04f))
+                    .border(1.dp, if (sel) Indigo400.copy(alpha = 0.4f) else HairBorder, RoundedCornerShape(999.dp))
+                    .clickable { set(u) }
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+            ) { Text(u, fontSize = 12.sp, color = if (sel) Color.White else Muted) }
+        }
+    }
+}
+
+@Composable
 private fun UnitTool() {
     val units = linkedMapOf("مليمتر" to 0.001, "سنتيمتر" to 0.01, "متر" to 1.0, "كيلومتر" to 1000.0)
     var value by remember { mutableStateOf("1") }
@@ -904,36 +924,17 @@ private fun UnitTool() {
     val v = value.toDoubleOrNull() ?: 0.0
     val res = v * (units[from] ?: 1.0) / (units[to] ?: 1.0)
 
-    @Composable
-    fun chipsRow(current: String, set: (String) -> Unit) {
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            units.keys.forEach { u ->
-                val sel = current == u
-                Box(
-                    Modifier.clip(RoundedCornerShape(999.dp))
-                        .background(if (sel) SecondaryIndigo.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.04f))
-                        .border(1.dp, if (sel) Indigo400.copy(alpha = 0.4f) else HairBorder, RoundedCornerShape(999.dp))
-                        .clickable { set(u) }
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                ) { Text(u, fontSize = 12.sp, color = if (sel) Color.White else Muted) }
-            }
-        }
-    }
-
     GlassCardBox {
         SectionLabel("محول وحدات طول")
         FieldBox(value, { value = it }, "القيمة…", singleLine = true)
         Spacer(Modifier.height(9.dp))
         Text("من", fontSize = 11.sp, color = LabelColor)
         Spacer(Modifier.height(5.dp))
-        chipsRow(from) { from = it }
+        UnitChipsRow(units, from) { from = it }
         Spacer(Modifier.height(9.dp))
         Text("إلى", fontSize = 11.sp, color = LabelColor)
         Spacer(Modifier.height(5.dp))
-        chipsRow(to) { to = it }
+        UnitChipsRow(units, to) { to = it }
         Text(
             "${String.format(Locale.US, "%.4f", res).trimEnd('0').trimEnd('.')} $to",
             fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Color.White,

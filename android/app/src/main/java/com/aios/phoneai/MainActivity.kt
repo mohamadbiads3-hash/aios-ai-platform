@@ -292,7 +292,7 @@ private fun PhoneAiScreen() {
     var drawerOpen by remember { mutableStateOf(false) }
     var accentId by remember { mutableStateOf(prefs.str("accent", "blue")) }
     var autoLoad by remember { mutableStateOf(prefs.bool("auto_load", true)) }
-    var activity by remember { mutableStateOf(prefs.list("activity")) }
+    var activity by remember { mutableStateOf<List<String>>(prefs.list("activity")) }
     var autoTried by remember { mutableStateOf(false) }
     var selectedId by remember { mutableStateOf(ModelCatalog.models[0].id) }
     val selected = ModelCatalog.models.first { it.id == selectedId }
@@ -443,8 +443,6 @@ private fun PhoneAiScreen() {
         plusOpen = false
     }
 
-    fun send() { sendPrompt(input.trim()) }
-
     fun sendPrompt(q: String) {
         if (q.isEmpty() || busy || !isReadyForSelected) return
         input = ""
@@ -476,6 +474,8 @@ private fun PhoneAiScreen() {
             }
         }
     }
+
+    fun send() { sendPrompt(input.trim()) }
 
     fun stopSend() {
         sendJob?.cancel()
