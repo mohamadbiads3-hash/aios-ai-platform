@@ -56,7 +56,6 @@ const MOBILE_NAV = [
   { to: '/builder', label: 'الاستوديو', icon: 'LayoutTemplate' },
   { to: '/education', label: 'التعليم', icon: 'GraduationCap' },
   { to: '/pc', label: 'الكمبيوتر', icon: 'Monitor' },
-  { to: '/settings', label: 'الإعدادات', icon: 'Settings' },
 ]
 
 function Toasts() {
@@ -103,8 +102,7 @@ function Shell() {
   const [pinUnlocked, setPinUnlocked] = useState(() => { try { return sessionStorage.getItem('aios_pin_unlocked') === '1' } catch { return false } })
   const [pinEntry, setPinEntry] = useState('')
   const [pinError, setPinError] = useState('')
-  const [showOnboard, setShowOnboard] = useState(() => { try { return !localStorage.getItem('aios_onboarded_v1') } catch { return false } })
-  const [installEvt, setInstallEvt] = useState(null)
+  const [installEvt] = useState(null)
   const [droppedChatFiles, setDroppedChatFiles] = useState(null)
   const [dragActive, setDragActive] = useState(false)
 
@@ -157,10 +155,8 @@ function Shell() {
       try { setPinHash(localStorage.getItem('aios_pin_hash') || '') } catch { /* ignore */ }
       try { setPinUnlocked(sessionStorage.getItem('aios_pin_unlocked') === '1') } catch { /* ignore */ }
     }
-    const onInstall = (e) => { e.preventDefault(); setInstallEvt(e) }
     window.addEventListener('aios-pin-changed', onPinChanged)
-    window.addEventListener('beforeinstallprompt', onInstall)
-    return () => { window.removeEventListener('aios-pin-changed', onPinChanged); window.removeEventListener('beforeinstallprompt', onInstall) }
+    return () => { window.removeEventListener('aios-pin-changed', onPinChanged) }
   }, [])
 
   const unlockPin = async () => {
@@ -415,12 +411,7 @@ function Shell() {
         </button>
       )}
 
-      <CapabilitiesDrawer
-        open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
-        activeCapability={capability}
-        onActivate={handleActivate}
-      />
+      {/* أُزيل درج القدرات المنبثق — القدرات تعمل صامتًا، والتفعيل اليدوي عبر لوحة الأوامر */}
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
       <ShortcutsSheet open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
@@ -435,49 +426,9 @@ function Shell() {
       )}
       <Toasts />
 
-      {installEvt && (
-        <button
-          type="button"
-          onClick={async () => { try { installEvt.prompt(); await installEvt.userChoice } catch { /* ignore */ } setInstallEvt(null) }}
-          className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+84px)] left-3 z-[80] inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-3 py-2 text-[11px] font-extrabold text-[#052e22] shadow-xl md:bottom-6"
-        >
-          <Icon name="Download" size={12} /> ثبّت التطبيق على جهازك
-        </button>
-      )}
+      {/* أُزيل زر «ثبّت التطبيق» العائم المزعج — التثبيت متاح من قائمة المتصفح */}
 
-      {showOnboard && (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/75 p-4" role="dialog" aria-modal="true" aria-label="جولة تعريفية">
-          <div className="w-full max-w-md rounded-3xl border border-white/[0.1] bg-[#0B0F16] p-6 shadow-2xl anim-pop">
-            <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-400 text-[#052e22]"><Icon name="Sparkles" size={22} /></span>
-            <h2 className="mt-3 text-[18px] font-black text-white">مرحبًا بك في AIOS</h2>
-            <p className="mt-1 text-[12px] leading-relaxed text-slate-400">منصة واحدة: محادثة ذكية، بناء تطبيقات، تعليم واختبارات، وتحكم بكمبيوترك. اختر قسمًا للبدء — يمكنك العودة هنا في أي وقت من «ما الجديد» داخل غرفة المالك.</p>
-            <div className="mt-4 grid grid-cols-2 gap-1.5">
-              {[
-                { to: '/chat', label: 'المحادثة الذكية', icon: 'MessageSquare' },
-                { to: '/builder', label: 'استوديو البناء', icon: 'LayoutTemplate' },
-                { to: '/education', label: 'قسم التعليم', icon: 'GraduationCap' },
-                { to: '/pc', label: 'التحكم بالكمبيوتر', icon: 'Monitor' },
-              ].map((s) => (
-                <button
-                  key={s.to}
-                  type="button"
-                  onClick={() => { try { localStorage.setItem('aios_onboarded_v1', '1') } catch { /* ignore */ } setShowOnboard(false); navigate(s.to) }}
-                  className="flex items-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2.5 text-right text-[12px] font-bold text-slate-100 transition hover:border-emerald-300/30"
-                >
-                  <Icon name={s.icon} size={14} className="text-emerald-300" /> {s.label}
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              onClick={() => { try { localStorage.setItem('aios_onboarded_v1', '1') } catch { /* ignore */ } setShowOnboard(false) }}
-              className="mt-4 w-full rounded-xl bg-emerald-400 px-4 py-2.5 text-[12.5px] font-extrabold text-[#052e22] shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-300"
-            >
-              ابدأ الاستخدام
-            </button>
-          </div>
-        </div>
-      )}
+
     </div>
   )
 }

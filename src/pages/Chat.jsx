@@ -1392,7 +1392,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
                         <div className="flex items-center gap-0.5 mt-1.5 -ms-1.5 flex-wrap">
                           <button
                             onClick={() => { navigator.clipboard.writeText(m.content); pushToast('تم نسخ الرد', 'ok') }}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06] transition-colors"
+                            className="p-2.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06] transition-colors"
                             title="نسخ"
                             aria-label="نسخ الرد"
                           >
@@ -1410,66 +1410,8 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
                           {!m.error && (
                             <>
                               <button
-                                onClick={() => { setFeedbackFor(feedbackFor === m.id ? null : m.id); setFeedbackText('') }}
-                                className={`p-1.5 rounded-lg transition-colors ${feedbackFor === m.id ? 'bg-amber-400/10 text-amber-300' : 'text-slate-500 hover:text-slate-200 hover:bg-white/[0.06]'}`}
-                                title="ما الخطأ في هذا الرد؟"
-                              >
-                                <Icon name="ThumbsDown" size={12.5} />
-                              </button>
-                              <button
-                                onClick={() => fork(m)}
-                                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06] transition-colors"
-                                title="فرع من هنا"
-                              >
-                                <Icon name="GitBranch" size={12.5} />
-                              </button>
-                              <button
-                                onClick={() => togglePin(m)}
-                                className={`p-1.5 rounded-lg transition-colors ${m.pinned ? 'bg-amber-400/15 text-amber-300' : 'text-slate-500 hover:text-slate-200 hover:bg-white/[0.06]'}`}
-                                title={m.pinned ? 'إلغاء التثبيت' : 'تثبيت الرسالة'}
-                                aria-pressed={!!m.pinned}
-                              >
-                                <Icon name="Pin" size={12.5} />
-                              </button>
-                              <button
-                                onClick={() => send(`ترجم النص التالي إلى الإنجليزية مع الحفاظ على التنسيق:\n\n${m.content}`)}
-                                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06] transition-colors"
-                                title="ترجمة هذا الرد"
-                              >
-                                <Icon name="Languages" size={12.5} />
-                              </button>
-                              <button
-                                onClick={async () => {
-                                  const mi = messages.findIndex((x) => x.id === m.id)
-                                  const q = [...messages.slice(0, mi)].reverse().find((x) => x.role === 'user')?.content || 'درس من المحادثة'
-                                  const ok = await addLesson({ mistake: String(q).slice(0, 200), lesson: String(m.content || '').slice(0, 2000), source: 'chat-save' })
-                                  pushToast(ok ? 'حُفظ الرد كدرس — يظهر في التعلّم من الأخطاء' : 'تعذّر حفظ الدرس', ok ? 'ok' : 'error')
-                                }}
-                                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06] transition-colors"
-                                title="حفظ هذا الرد كدرس"
-                                aria-label="حفظ الرد كدرس"
-                              >
-                                <Icon name="Bookmark" size={12.5} />
-                              </button>
-                              <button
-                                onClick={() => shareAsImage(m)}
-                                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06] transition-colors"
-                                title="تنزيل المقتطف كصورة"
-                              >
-                                <Icon name="Image" size={12.5} />
-                              </button>
-                              {m.content.length > 800 && (
-                                <button
-                                  onClick={async () => { await saveTextFile(m.content, 'aios-reply.md', 'text/markdown;charset=utf-8'); pushToast('نُزّل الرد كملف', 'ok') }}
-                                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06] transition-colors"
-                                  title="تنزيل الرد كملف"
-                                >
-                                  <Icon name="Download" size={12.5} />
-                                </button>
-                              )}
-                              <button
                                 onClick={() => regenerateFrom(m)}
-                                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06] transition-colors"
+                                className="p-2.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06] transition-colors"
                                 title="إعادة التوليد من سؤال هذه الرسالة"
                               >
                                 <Icon name="RotateCcw" size={12.5} />
@@ -1481,13 +1423,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
                             {m.ms ? ` · ${(m.ms / 1000).toFixed(1)}s` : ''}
                             {m.content ? ` · ~${Math.round(m.content.length / 4)}t` : ''}
                           </span>
-                          {m.role === 'assistant' && m.content && messages.filter((x) => x.role === 'assistant').at(-1)?.id === m.id && (
-                            <span className="flex items-center gap-1">
-                              <span className="text-[9px] text-slate-600">أعد الصياغة:</span>
-                              <button type="button" disabled={rewriting || busy} onClick={() => rewriteStyle(m, 'أقصر', 'اختصر الرد التالي إلى أهم النقاط في نصف طوله تقريبًا مع الحفاظ على كل المعلومات المهمة.')} className="rounded-full border border-white/10 px-2 py-0.5 text-[9.5px] font-bold text-slate-300 hover:bg-white/[0.06] disabled:opacity-40">أقصر</button>
-                              <button type="button" disabled={rewriting || busy} onClick={() => rewriteStyle(m, 'رسمي', 'أعد صياغة الرد التالي بأسلوب رسمي مهني واضح دون تغيير مضمونه.')} className="rounded-full border border-white/10 px-2 py-0.5 text-[9.5px] font-bold text-slate-300 hover:bg-white/[0.06] disabled:opacity-40">رسمي</button>
-                              <button type="button" disabled={rewriting || busy} onClick={() => rewriteStyle(m, 'بمثال عملي', 'أضف مثالًا عمليًا واحدًا واضحًا يشرح فكرة الرد، ثم أعد الرد كاملًا مع المثال مدمجًا.')} className="rounded-full border border-white/10 px-2 py-0.5 text-[9.5px] font-bold text-slate-300 hover:bg-white/[0.06] disabled:opacity-40">بمثال</button>
-                            </span>
+
                           )}
                         </div>
                       )}
@@ -1779,7 +1715,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
                   type="button"
                   onClick={() => send()}
                   disabled={!draft.trim()}
-                  className="btn-primary p-2.5 rounded-full text-white shrink-0 disabled:opacity-30"
+                  className="btn-primary p-2.5 min-w-[42px] min-h-[42px] rounded-full text-white shrink-0 disabled:opacity-30"
                   title="إرسال"
                   aria-label="إرسال الرسالة"
                 >

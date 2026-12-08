@@ -495,8 +495,6 @@ export default function Dashboard() {
   return (
     <div className="h-full overflow-y-auto scroll-thin">
       <div className="max-w-6xl mx-auto px-3 md:px-6 py-4 pb-[calc(env(safe-area-inset-bottom,0px)+34px)]">
-        <DashboardBoosters />
-
         {/* الترحيب + الجاهزية */}
         <section className="relative overflow-hidden rounded-3xl border border-white/[0.08] mb-3 anim-fade-up">
           <div className="absolute inset-0 bg-gradient-to-bl from-indigo-500/[0.16] via-transparent to-sky-500/[0.08]" />
@@ -769,6 +767,9 @@ export default function Dashboard() {
             </section>
           </div>
         </div>
+
+        {/* أدوات إضافية في الأسفل حتى لا تؤخر المحتوى الأساسي */}
+        <DashboardBoosters />
       </div>
     </div>
   )

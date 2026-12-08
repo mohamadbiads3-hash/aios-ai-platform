@@ -117,7 +117,7 @@ export default function TopBar({ onOpenMenu, onOpenCapabilities, onOpenSettings,
         <div className="relative min-w-0" ref={modelRef}>
           <button
             onClick={() => { setModelOpen((v) => !v); if (!modelOpen) refreshOllama(true) }}
-            className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] hover:border-white/20 transition-all max-w-[122px] sm:max-w-[190px] md:max-w-[290px]"
+            className="flex items-center gap-2 px-3 py-2 min-h-[42px] rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] hover:border-white/20 transition-all max-w-[122px] sm:max-w-[190px] md:max-w-[290px]"
           >
             <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isLocal ? (localReady ? 'bg-emerald-400' : 'bg-rose-400') : 'bg-sky-400'}`} />
             <span className="text-[11.5px] md:text-[12.5px] font-semibold text-slate-100 truncate">{activeName}</span>
@@ -217,13 +217,13 @@ export default function TopBar({ onOpenMenu, onOpenCapabilities, onOpenSettings,
         <div className="flex items-center rounded-xl border border-white/10 bg-white/[0.03] p-0.5 shrink-0">
           <button
             onClick={() => setProvider('local')}
-            className={`px-2 md:px-2.5 py-1 rounded-[10px] text-[10.5px] md:text-[11px] font-semibold transition-all flex items-center gap-1 ${isLocal ? 'grad-primary text-white shadow-lg shadow-blue-900/40' : 'text-slate-400 hover:text-slate-200'}`}
+            className={`px-2.5 md:px-3 py-1.5 min-h-[36px] rounded-[10px] text-[10.5px] md:text-[11px] font-semibold transition-all flex items-center gap-1 ${isLocal ? 'grad-primary text-white shadow-lg shadow-blue-900/40' : 'text-slate-400 hover:text-slate-200'}`}
           >
             <Icon name="Cpu" size={11} /> <span className="hidden sm:inline">محلي</span>
           </button>
           <button
             onClick={() => setProvider('cloud')}
-            className={`px-2 md:px-2.5 py-1 rounded-[10px] text-[10.5px] md:text-[11px] font-semibold transition-all flex items-center gap-1 ${!isLocal ? 'grad-primary text-white shadow-lg shadow-blue-900/40' : 'text-slate-400 hover:text-slate-200'}`}
+            className={`px-2.5 md:px-3 py-1.5 min-h-[36px] rounded-[10px] text-[10.5px] md:text-[11px] font-semibold transition-all flex items-center gap-1 ${!isLocal ? 'grad-primary text-white shadow-lg shadow-blue-900/40' : 'text-slate-400 hover:text-slate-200'}`}
           >
             <Icon name="Cloud" size={11} /> <span className="hidden sm:inline">سحابي</span>
           </button>
@@ -237,7 +237,7 @@ export default function TopBar({ onOpenMenu, onOpenCapabilities, onOpenSettings,
             aria-expanded={bellOpen}
             aria-label={`الإشعارات${unreadCount ? ` (${unreadCount} غير مقروء)` : ''}`}
             title="الإشعارات (سجل تنبيهات المنصة)"
-            className={`relative p-2 rounded-xl border transition-all ${bellOpen ? 'border-amber-400/40 bg-amber-400/15 text-amber-200' : 'border-white/10 text-slate-400 hover:text-slate-200 hover:bg-white/[0.05]'}`}
+            className={`relative p-2.5 min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl border transition-all ${bellOpen ? 'border-amber-400/40 bg-amber-400/15 text-amber-200' : 'border-white/10 text-slate-400 hover:text-slate-200 hover:bg-white/[0.05]'}`}
           >
             <Icon name="Inbox" size={15} />
             {unreadCount > 0 && (
@@ -269,98 +269,15 @@ export default function TopBar({ onOpenMenu, onOpenCapabilities, onOpenSettings,
         </div>
 
         <button
-          onClick={onOpenCapabilities}
-          className="flex items-center gap-1.5 px-2.5 md:px-3 py-1.5 rounded-xl border border-indigo-400/30 bg-indigo-500/[0.12] hover:bg-indigo-500/20 text-indigo-200 transition-all shrink-0"
-          title="القدرات الخارقة"
-        >
-          <Icon name="Zap" size={14} strokeWidth={2.4} />
-          <span className="text-[11.5px] font-semibold hidden sm:inline">أدوات ذكية</span>
-          <span className="text-[11px] font-semibold sm:hidden">أدوات</span>
-        </button>
-
-        <div className="hidden md:flex items-center gap-1">
-          <button
-            onClick={() => setSettings({ showThinking: settings.showThinking === false })}
-            className={`p-2 rounded-xl border transition-all ${settings.showThinking === true ? 'border-violet-400/30 bg-violet-400/10 text-violet-300' : 'border-white/10 text-slate-400 hover:text-slate-200 hover:bg-white/[0.05]'}`}
-            title={settings.showThinking === true ? 'عرض التفكير الحيّ مفعّل' : 'عرض التفكير الحيّ متوقف'}
-          >
-            <Icon name="Brain" size={15} />
-          </button>
-
-          <button
-            onClick={() => setSettings({ webSearch: !settings.webSearch })}
-            className={`p-2 rounded-xl border transition-all ${settings.webSearch ? 'border-emerald-400/30 bg-emerald-400/10 text-emerald-300' : 'border-white/10 text-slate-400 hover:text-slate-200 hover:bg-white/[0.05]'}`}
-            title={settings.webSearch ? 'بحث الويب الحقيقي مفعّل' : 'بحث الويب متوقف'}
-          >
-            <Icon name="Search" size={15} />
-          </button>
-
-          <button
-            onClick={attach}
-            className="p-2 rounded-xl border border-white/10 text-slate-400 hover:text-slate-200 hover:bg-white/[0.05] transition-all"
-            title="إرفاق ملف أو صورة"
-          >
-            <Icon name="Paperclip" size={15} />
-          </button>
-
-          <div className="relative" ref={exportRef}>
-            <button
-              onClick={() => setExportOpen((v) => !v)}
-              className="p-2 rounded-xl border border-white/10 text-slate-400 hover:text-slate-200 hover:bg-white/[0.05] transition-all"
-              title="تصدير المحادثة"
-            >
-              <Icon name="Download" size={15} />
-            </button>
-            {exportOpen && (
-              <div className="absolute top-[calc(100%+8px)] left-0 w-[160px] glass rounded-xl overflow-hidden anim-pop z-50">
-                <button onClick={() => exportConversation('json')} className="w-full text-right px-3 py-2 text-[11.5px] text-slate-200 hover:bg-white/[0.07]">
-                  تصدير JSON
-                </button>
-                <button onClick={() => exportConversation('txt')} className="w-full text-right px-3 py-2 text-[11.5px] text-slate-200 hover:bg-white/[0.07] border-t border-white/[0.06]">
-                  تصدير TXT
-                </button>
-              </div>
-            )}
-          </div>
-
-          <button
-            onClick={onOpenPalette}
-            className="p-2 rounded-xl border border-white/10 text-slate-400 hover:text-slate-200 hover:bg-white/[0.05] transition-all"
-            title="لوحة الأوامر (Ctrl+Shift+P)"
-          >
-            <Icon name="Command" size={15} />
-          </button>
-
-          <button
-            onClick={onOpenSettings}
-            className="p-2 rounded-xl border border-white/10 text-slate-400 hover:text-slate-200 hover:bg-white/[0.05] transition-all"
-            title="الإعدادات"
-          >
-            <Icon name="Sliders" size={15} />
-          </button>
-        </div>
-
-        <button
           onClick={onOpenSettings}
-          className="md:hidden p-2 rounded-xl border border-white/10 text-slate-300"
+          className="md:hidden p-2.5 min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl border border-white/10 text-slate-300"
           title="الإعدادات"
         >
           <Icon name="Sliders" size={15} />
         </button>
       </div>
 
-      {isLocal && !localReady && (
-        <div className="px-3 md:px-4 pb-2 -mt-0.5">
-          <button
-            onClick={onOpenSettings}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-amber-400/25 bg-amber-400/[0.08] text-[10.5px] md:text-[11px] text-amber-200 text-right"
-          >
-            <Icon name="AlertTriangle" size={12} className="shrink-0" />
-            <span className="flex-1">Ollama غير متصل على هذا الجهاز — اضغط لعرض تعليمات التشغيل خطوة بخطوة</span>
-            <Icon name="ChevronLeft" size={12} className="shrink-0" />
-          </button>
-        </div>
-      )}
+
     </div>
   )
 }

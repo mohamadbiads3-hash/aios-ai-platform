@@ -109,27 +109,6 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse, on
           </button>
         </div>
 
-        {/* حالة الخدمات المحلية */}
-        {!collapsed && (
-          <div className="flex items-center gap-2 px-4 pt-2.5 pb-1">
-            {[
-              { key: 'ollama', label: 'Ollama', on: services.ollama },
-              { key: 'comfy', label: 'ComfyUI', on: services.comfy },
-              { key: 'pc', label: 'الجسر', on: services.pc },
-            ].map((s) => (
-              <button
-                key={s.key}
-                onClick={checkServices}
-                className="flex items-center gap-1 px-1.5 py-0.5 rounded-md hover:bg-white/[0.05]"
-                title={`${s.label}: ${s.on ? 'متاح' : 'غير متاح'} — اضغط لإعادة الفحص`}
-              >
-                <span className={`w-1.5 h-1.5 rounded-full ${s.on ? 'bg-emerald-400' : 'bg-slate-600'}`} />
-                <span className={`text-[9px] ${s.on ? 'text-slate-400' : 'text-slate-600'}`}>{s.label}</span>
-              </button>
-            ))}
-          </div>
-        )}
-
         {/* محادثة جديدة */}
         <div className="px-3 pb-2">
           <button
@@ -145,21 +124,6 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse, on
           </button>
         </div>
 
-        {/* لوحة الأوامر */}
-        {!collapsed && (
-          <div className="px-3 pb-2">
-            <button
-              onClick={() => { onOpenPalette?.(); onClose?.() }}
-              className="w-full flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-white/[0.07] bg-white/[0.03] text-[10.5px] text-slate-400 hover:text-slate-200 hover:bg-white/[0.06] transition-colors"
-              title="لوحة الأوامر (Ctrl+Shift+P)"
-            >
-              <Icon name="Command" size={12} />
-              <span className="flex-1 text-right">لوحة الأوامر</span>
-              <kbd className="text-[8.5px] border border-white/10 rounded px-1 py-0.5">⌘K</kbd>
-            </button>
-          </div>
-        )}
-
         {/* مساحات العمل */}
         <nav className="px-2 pt-1 space-y-0.5">
           {WORKSPACES.map((w) => (
@@ -170,7 +134,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse, on
               className={({ isActive }) => [
                 'group flex items-center gap-2.5 rounded-xl transition-all duration-150 relative',
                 collapsed ? 'md:justify-center md:px-0 px-3' : 'px-3',
-                'py-2.5',
+                'py-3 min-h-[46px]',
                 isActive
                   ? 'bg-gradient-to-l from-indigo-500/[0.18] to-blue-500/[0.08] text-white border border-indigo-400/20'
                   : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.045] border border-transparent',
