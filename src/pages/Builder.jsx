@@ -674,7 +674,9 @@ export default function Builder() {
   }, [])
 
   const applyParse = useCallback((text, force = false) => {
-    const parsed = parseFiles(text).filter((file) => file.complete)
+    // أثناء البث: المكتملة فقط؛ عند الانتهاء: المستعادة المبتورة أيضًا (لا تُحذف)
+    const parsedAll = parseFiles(text)
+    const parsed = force ? parsedAll : parsedAll.filter((file) => file.complete)
     if (!parsed.length) return
     const mapped = parsed.map((f) => ({ name: f.name, content: f.content }))
     const currentFiles = planCtx.current.baseFiles || []
@@ -958,14 +960,16 @@ ${research.notes}`
       setMessages((prev) => prev.map((x) => (x.id === assistantId ? { ...x, streaming: false } : x)))
       if (cancelRef.current) pushLog('تم إيقاف البناء يدوياً', 'fail')
       setPreviewKey((k) => k + 1)
-      const parsed = parseFiles(streamRef.current).filter((file) => file.complete)
+      const parsed = parseFiles(streamRef.current)
+      const truncatedParsed = parsed.filter((f) => f.truncated)
+      if (truncatedParsed.length) pushLog(`استُعيد ${truncatedParsed.length} ملف مبتور تلقائيًا (أُغلق ناقصه): ${truncatedParsed.map((f) => f.name).join('، ')} — سيُكملها الإصلاح التلقائي`, 'fail')
       recordActivity({
         title: parsed.length ? 'اكتمال إنشاء أو تحديث المشروع' : 'انتهاء التوليد دون ملفات مكتملة',
         area: 'استوديو التطبيقات',
         status: parsed.length ? 'success' : 'error',
-        detail: parsed.length ? `${parsed.length} ملف مكتمل` : 'لم يُطبّق أي ملف غير مكتمل',
+        detail: parsed.length ? `${parsed.length} ملف (${truncatedParsed.length} مستعاد)` : 'لم يُطبّق أي ملف غير مكتمل',
       })
-      if (parsed.length && parsed.every((f) => f.complete)) {
+      if (parsed.length) {
         const mapped = parsed.map((f) => ({ name: f.name, content: f.content }))
         const resultFiles = planCtx.current.preserveExisting
           ? mergeProjectFiles(planCtx.current.baseFiles || [], mapped)
@@ -1136,13 +1140,16 @@ ${research.notes}`
         } else {
           await cloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: perFileSystem, messages: [{ role: 'user', content: perFilePrompt }], profile: settings.cloudProfile, signal: requestController.signal, onToken: onPiece })
         }
-        const mine = parseFiles(streamRef.current).filter((f) => f.complete)
-        for (const f of mine) {
+        const mineAll = parseFiles(streamRef.current)
+        const mine = mineAll.filter((f) => f.complete)
+        const mineTrunc = mineAll.filter((f) => f.truncated)
+        for (const f of [...mine, ...mineTrunc]) {
           const at = accumulated.findIndex((x) => x.name.toLowerCase() === f.name.toLowerCase())
           if (at >= 0) accumulated[at] = { name: accumulated[at].name, content: f.content }
           else accumulated.push({ name: f.name, content: f.content })
         }
         if (mine.some((f) => f.name.toLowerCase() === fileName.toLowerCase())) pushLog(`تم بناء ${fileName}`, 'done')
+        else if (mineTrunc.some((f) => f.name.toLowerCase() === fileName.toLowerCase())) pushLog(`استُعيد ${fileName} المبتور تلقائيًا — سيُكمله الإصلاح`, 'fail')
         else pushLog(`لم يكتمل ${fileName} في هذه الدفعة — سيُستكمل في فحص الجودة`, 'fail')
       }
       if (requestController.signal.aborted || cancelRef.current) {

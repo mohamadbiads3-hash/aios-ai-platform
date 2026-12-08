@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   BUILDER_TEMPLATES, buildStoreTemplate, buildToolsTemplate, extendedQualityGate, functionalGate, composeHtml,
+  parseFiles, autoCloseTruncated,
 } from '../src/lib/builder-protocol.js'
 
 function syntaxOk(code) {
@@ -51,6 +52,25 @@ test('extended gate flags dead buttons and dialogs in broken apps', () => {
   assert.ok(ids.includes('no-native-dialogs'))
   const dead = gate.rows.find((r) => r.id === 'no-dead-buttons')
   assert.equal(dead.ok, false)
+})
+
+test('parseFiles recovers truncated files instead of dropping them', () => {
+  const truncated = '<<<FILE name="app.js">>>\nfunction hi() { return "x"\n'
+  const parsed = parseFiles(truncated)
+  assert.equal(parsed.length, 1)
+  assert.equal(parsed[0].truncated, true)
+  assert.equal(parsed[0].complete, false)
+  assert.ok(parsed[0].content.includes('function hi'))
+  // الإغلاق التلقائي يجعل الصياغة سليمة
+  assert.equal(syntaxOk(parsed[0].content), true, parsed[0].content)
+  const htmlTrunc = '<<<FILE name="index.html">>>\n<html><body><p>hi</p>'
+  const hp = parseFiles(htmlTrunc)
+  assert.match(hp[0].content, /<\/html>/)
+})
+
+test('autoCloseTruncated closes braces and strings', () => {
+  assert.equal(syntaxOk(autoCloseTruncated('function f() { return [1, 2', 'x.js')), true)
+  assert.match(autoCloseTruncated('<html><body>x', 'index.html'), /<\/html>/)
 })
 
 test('templates include SEO/PWA files via BUILDER_TEMPLATES', () => {

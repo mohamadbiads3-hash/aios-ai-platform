@@ -35,6 +35,37 @@ export function sanitizeFileName(name) {
   return safe && safe.length <= 180 ? safe : ''
 }
 
+/** يغلق تلقائيًا الأقواس/الوسوم المبتورة في نهاية الملف المقطوع. */
+export function autoCloseTruncated(content, fileName = '') {
+  let c = String(content || '')
+  if (/\.html?$/i.test(fileName)) {
+    if (!/<\/html>/i.test(c) && /<html[\s>]/i.test(c)) c += '\n</body></html>'
+  }
+  if (/\.js$/i.test(fileName)) {
+    const stack = []
+    let inStr = null
+    let esc = false
+    const closeFor = { '{': '}', '(': ')', '[': ']' }
+    for (let i = 0; i < c.length; i += 1) {
+      const ch = c[i]
+      if (esc) { esc = false; continue }
+      if (ch === '\\') { esc = true; continue }
+      if (inStr) { if (ch === inStr) inStr = null; continue }
+      if (ch === '"' || ch === "'" || ch === '`') { inStr = ch; continue }
+      if (ch === '{' || ch === '(' || ch === '[') stack.push(ch)
+      else if (ch === '}' || ch === ')' || ch === ']') {
+        // أغلق حتى القوس المطابق بأعلى المكدّس
+        for (let j = stack.length - 1; j >= 0; j -= 1) {
+          if (closeFor[stack[j]] === ch) { stack.splice(j, 1); break }
+        }
+      }
+    }
+    if (inStr) c += inStr
+    while (stack.length) c += closeFor[stack.pop()]
+  }
+  return c
+}
+
 export function parseFiles(text) {
   const src = String(text || '')
   const matches = [...src.matchAll(START_RE)]
@@ -49,7 +80,9 @@ export function parseFiles(text) {
       const endIdx = chunk.indexOf('<<<END>>>')
       const complete = endIdx !== -1
       if (complete) chunk = chunk.slice(0, endIdx)
-      out.push({ name: safeName, content: stripFence(chunk), complete })
+      // ملف مبتور (انتهى البث قبل <<<END>>>): استعدْه بدل حذفه كاملًا
+      const recovered = complete ? stripFence(chunk) : autoCloseTruncated(stripFence(chunk), safeName)
+      out.push({ name: safeName, content: recovered, complete, truncated: !complete })
     }
     // A model sometimes repeats a file; keep the last version only.
     const byName = new Map()
