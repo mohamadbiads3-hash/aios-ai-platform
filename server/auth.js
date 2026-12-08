@@ -62,7 +62,7 @@ export async function authenticateRequest(req, res, next) {
       clockTolerance: 5,
     })
     if (typeof payload.sub !== 'string' || !config.allowedSubjects.has(payload.sub)) {
-      return res.status(403).json({ error: { code: 'USER_NOT_ALLOWED', message: 'هذا الحساب غير مخوّل لاستخدام نماذج Manus في هذا التطبيق.' } })
+      return res.status(403).json({ error: { code: 'USER_NOT_ALLOWED', message: 'هذا الحساب غير مخوّل لاستخدام النماذج السحابية في هذا التطبيق.' } })
     }
     req.llmUser = payload.sub
     return next()

@@ -135,17 +135,17 @@ export default function TopBar({ onOpenMenu, onOpenCapabilities, onOpenSettings,
 
               <div className="max-h-[300px] overflow-y-auto scroll-thin p-1.5">
                 <button
-                  onClick={() => { setSettings({ provider: 'cloud' }); setModelOpen(false) }}
-                  className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg transition-colors ${!isLocal ? 'bg-sky-500/12 border border-sky-400/25' : 'hover:bg-white/[0.05] border border-transparent'}`}
+                  onClick={() => { setSettings({ provider: 'cloudkey', cloudProvider: 'pollinations', cloudModel: 'openai-fast' }); setModelOpen(false) }}
+                  className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg transition-colors ${settings.provider === 'cloudkey' && settings.cloudProvider === 'pollinations' ? 'bg-sky-500/12 border border-sky-400/25' : 'hover:bg-white/[0.05] border border-transparent'}`}
                 >
                   <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-sky-500/30 to-indigo-500/20 border border-white/10 flex items-center justify-center shrink-0">
                     <Icon name="Cloud" size={13} className="text-sky-300" />
                   </span>
                   <span className="flex-1 text-right min-w-0">
-                    <span className="block text-[12px] font-semibold text-slate-100">المحرّك السحابي المدمج</span>
-                    <span className="block text-[10px] text-slate-400">جاهز فوراً — بلا تنزيل</span>
+                    <span className="block text-[12px] font-semibold text-slate-100">السحابي المجاني · Pollinations</span>
+                    <span className="block text-[10px] text-slate-400">بلا مفتاح وبلا تنزيل — جاهز فورًا</span>
                   </span>
-                  {!isLocal && <Icon name="Check" size={13} className="text-sky-300" />}
+                  {settings.provider === 'cloudkey' && settings.cloudProvider === 'pollinations' && <Icon name="Check" size={13} className="text-sky-300" />}
                 </button>
 
                 <div className="px-2 pt-2 pb-1 flex items-center justify-between">
@@ -156,7 +156,7 @@ export default function TopBar({ onOpenMenu, onOpenCapabilities, onOpenSettings,
                   {CLOUD_PROFILES.map((p) => (
                     <button
                       key={p.id}
-                      onClick={() => { setSettings({ cloudProfile: p.id, provider: 'cloud' }); setModelOpen(false) }}
+                      onClick={() => { setSettings({ cloudProfile: p.id, provider: 'cloudkey', cloudProvider: settings.cloudProvider || 'pollinations', cloudModel: settings.cloudModel || 'openai-fast' }); setModelOpen(false) }}
                       className={`text-[9.5px] px-1.5 py-1 rounded-md border flex items-center gap-1 transition-colors ${settings.cloudProfile === p.id && settings.provider !== 'local' ? 'border-sky-400/40 bg-sky-500/15 text-sky-200' : 'border-white/[0.07] text-slate-400 hover:bg-white/[0.05]'}`}
                     >
                       <Icon name={p.icon} size={9} /> {p.name}
@@ -222,10 +222,10 @@ export default function TopBar({ onOpenMenu, onOpenCapabilities, onOpenSettings,
             <Icon name="Cpu" size={11} /> <span className="hidden sm:inline">محلي</span>
           </button>
           <button
-            onClick={() => setProvider('cloud')}
-            className={`px-2.5 md:px-3 py-1.5 min-h-[36px] rounded-[10px] text-[10.5px] md:text-[11px] font-semibold transition-all flex items-center gap-1 ${!isLocal ? 'grad-primary text-white shadow-lg shadow-blue-900/40' : 'text-slate-400 hover:text-slate-200'}`}
+            onClick={() => setProvider('cloudkey')}
+            className={`px-2.5 md:px-3 py-1.5 min-h-[36px] rounded-[10px] text-[10.5px] md:text-[11px] font-semibold transition-all flex items-center gap-1 ${settings.provider === 'cloudkey' ? 'grad-primary text-white shadow-lg shadow-blue-900/40' : 'text-slate-400 hover:text-slate-200'}`}
           >
-            <Icon name="Cloud" size={11} /> <span className="hidden sm:inline">سحابي</span>
+            <Icon name="Cloud" size={11} /> <span className="hidden sm:inline">بمفتاحي</span>
           </button>
         </div>
 

@@ -154,23 +154,6 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse, on
 
         {/* المحادثات */}
         <div className={`mt-3 flex-1 min-h-0 flex flex-col ${collapsed ? 'md:hidden' : ''}`}>
-          <div className="px-3 pb-1.5">
-            <div className="field rounded-lg flex items-center gap-1.5 px-2 py-1.5">
-              <Icon name="Search" size={13} className="text-slate-500 shrink-0" />
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="بحث في المحادثات…"
-                className="bg-transparent outline-none w-full text-[11.5px] text-slate-200 placeholder:text-slate-500"
-              />
-              {query && (
-                <button onClick={() => setQuery('')} className="text-slate-500 hover:text-slate-300">
-                  <Icon name="X" size={12} />
-                </button>
-              )}
-            </div>
-          </div>
-
           <div className="flex items-center justify-between px-4 pb-1">
             <span className="text-[10px] font-semibold text-slate-500 tracking-wide">المحادثات المحفوظة</span>
             <span className="text-[10px] text-slate-600">{filtered.length}</span>
@@ -236,16 +219,6 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse, on
 
         {/* التذييل */}
         <div className="border-t border-white/[0.07] p-2.5 space-y-1.5 pb-[calc(env(safe-area-inset-bottom,0px)+10px)]">
-          {!collapsed && (
-            <div className="rounded-xl bg-white/[0.035] border border-white/[0.06] px-2.5 py-2">
-              <div className="flex items-center gap-1.5 mb-0.5">
-                <Icon name={isLocal ? 'Cpu' : 'Cloud'} size={11} className="text-indigo-300" />
-                <span className="text-[9.5px] text-slate-500">النموذج النشط</span>
-              </div>
-              <p className="text-[11px] font-semibold text-slate-200 truncate ltr text-right" dir="ltr">{activeModel}</p>
-            </div>
-          )}
-
           <button
             onClick={onOpenSettings}
             className={`w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-slate-400 hover:text-slate-100 hover:bg-white/[0.05] transition-colors ${collapsed ? 'md:justify-center' : ''}`}
@@ -255,23 +228,6 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse, on
             <span className={`text-[12px] font-medium ${collapsed ? 'md:hidden' : ''}`}>الإعدادات</span>
           </button>
 
-          <div className={`flex gap-1.5 ${collapsed ? 'md:flex-col' : ''}`}>
-            <button
-              onClick={() => { onToggleFocus?.(); onClose?.() }}
-              className="flex-1 flex items-center justify-center gap-1.5 rounded-lg border border-white/[0.07] bg-white/[0.03] px-2 py-1.5 text-[10.5px] text-slate-400 hover:text-slate-100 hover:bg-white/[0.06] transition-colors"
-              title="وضع التركيز (Ctrl + .)"
-            >
-              <Icon name={focusMode ? 'Minimize2' : 'Maximize'} size={12} />
-              <span className={collapsed ? 'md:hidden' : ''}>{focusMode ? 'خروج من التركيز' : 'وضع التركيز'}</span>
-            </button>
-            <button
-              onClick={() => { onOpenShortcuts?.(); onClose?.() }}
-              className="flex items-center justify-center rounded-lg border border-white/[0.07] bg-white/[0.03] px-2 py-1.5 text-[10.5px] text-slate-400 hover:text-slate-100 hover:bg-white/[0.06] transition-colors"
-              title="اختصارات لوحة المفاتيح (؟)"
-            >
-              <Icon name="CircleHelp" size={12} />
-            </button>
-          </div>
 
         </div>
       </aside>

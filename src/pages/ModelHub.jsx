@@ -6,7 +6,7 @@ import { ModelsBoosters } from '../components/boosters/PcModelsBoost'
 import { useApp } from '../hooks/useAppState'
 import {
   ollamaPull, ollamaDelete, ollamaPs, ollamaUnload, ollamaVersion,
-  formatBytes, formatSpeed, formatEta, getEndpoints, CLOUD_ENGINE,
+  formatBytes, formatSpeed, formatEta, getEndpoints,
   diagnose, relayState, pcExec, pcInfo, freeLocalModelMemory, ollamaChat,
 } from '../engine'
 import {
@@ -845,18 +845,18 @@ export default function ModelHub() {
           <h2 className="text-[12px] font-bold text-slate-100 mb-2 flex items-center gap-1.5">
             <Icon name="Cloud" size={13} className="text-sky-300" /> النماذج السحابية
           </h2>
-          <div className={`rounded-xl border p-2.5 flex items-center gap-2 ${settings.provider === 'cloud' ? 'border-sky-400/30 bg-sky-400/[0.08]' : 'border-white/[0.07] bg-white/[0.02]'}`}>
+          <div className={`rounded-xl border p-2.5 flex items-center gap-2 ${settings.provider === 'cloudkey' && settings.cloudProvider === 'pollinations' ? 'border-sky-400/30 bg-sky-400/[0.08]' : 'border-white/[0.07] bg-white/[0.02]'}`}>
             <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-sky-500/30 to-indigo-500/20 border border-white/10 flex items-center justify-center shrink-0">
               <Icon name="Cloud" size={14} className="text-sky-300" />
             </span>
             <div className="min-w-0 flex-1">
-              <p className="text-[11.5px] font-bold text-slate-100">{CLOUD_ENGINE.name}</p>
-              <p className="text-[9.5px] text-slate-400">جاهز فوراً بلا تنزيل ولا يتطلب مفتاح API شخصياً. يعتمد Manus على تهيئة الخادم وقد تُستهلك اعتمادات الاستضافة؛ أما «مفتاحي» في الإعدادات فيستخدم مفتاحك الشخصي.</p>
+              <p className="text-[11.5px] font-bold text-slate-100">السحابي المجاني · Pollinations</p>
+              <p className="text-[9.5px] text-slate-400">جاهز فورًا بلا تنزيل ولا مفتاح شخصي — أو استخدم «مفتاحي» في الإعدادات مع مزوّدك الخاص.</p>
             </div>
-            {settings.provider === 'cloud' ? (
+            {settings.provider === 'cloudkey' && settings.cloudProvider === 'pollinations' ? (
               <span className="chip chip-on">نشط</span>
             ) : (
-              <button onClick={() => setSettings({ provider: 'cloud' })} className="text-[10px] px-2 py-1 rounded-lg btn-primary text-white font-semibold">
+              <button onClick={() => setSettings({ provider: 'cloudkey', cloudProvider: 'pollinations', cloudModel: 'openai-fast' })} className="text-[10px] px-2 py-1 rounded-lg btn-primary text-white font-semibold">
                 استخدام
               </button>
             )}

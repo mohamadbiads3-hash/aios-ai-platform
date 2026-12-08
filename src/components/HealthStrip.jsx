@@ -34,12 +34,12 @@ export default function HealthStrip({ onOpenSettings }) {
         action: null,
       }
     }
-    if ((settings.provider === 'cloudkey' || settings.provider === 'cloud') && !settings.cloudModel) {
+    if (settings.provider === 'cloudkey' && !settings.cloudModel) {
       return {
         key: settings.provider,
         tone: 'amber',
         icon: 'Key',
-        text: settings.provider === 'cloudkey' ? 'اخترت مزوّداً بمفتاحك لكن لم تحدد نموذجاً — لن يبدأ أي رد.' : 'لم تحدد نموذج Manus بعد — افتح الإعدادات لجلب النماذج المتاحة.',
+        text: 'اختر نموذجًا سحابيًا من الإعدادات — أو فعّل Pollinations المجاني بلا مفتاح.',
         action: { label: 'اضبطه', run: () => onOpenSettings?.() },
       }
     }

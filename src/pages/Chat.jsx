@@ -166,8 +166,8 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
       if (!settings.cloudModel) throw new Error('اختر نموذج المزود أولًا من الإعدادات')
       return await keyedCloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system, messages: [{ role: 'user', content: userText }] })
     }
-    if (!settings.cloudModel) throw new Error('اختر نموذج Manus أولًا من الإعدادات')
-    return await cloudChat({ model: settings.cloudModel, system, messages: [{ role: 'user', content: userText }], profile: settings.cloudProfile })
+    if (!settings.cloudModel) throw new Error('اختر نموذجًا سحابيًا أولًا من الإعدادات')
+    return await cloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system, messages: [{ role: 'user', content: userText }], profile: settings.cloudProfile })
   }
 
   /* رؤية محلية لأدوات التعليم المدمجة في المحادثة (أسئلة من صورة/تصحيح إجابة مكتوبة) */
@@ -534,10 +534,9 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
     }
     const missingModel = (settings.provider === 'local' && !settings.localModel)
       || (settings.provider === 'cloudkey' && !settings.cloudModel)
-      || (settings.provider === 'cloud' && !settings.cloudModel)
     const wantsWebAlone = !!settings.webSearch && (activeCaps.some((c) => c.id === 'web-search' || c.mode === 'web') || needsFreshInfo(typed) || wantsTimeInfo(typed) || /https?:\/\//.test(typed) || /^\s*\/(بحث|search)\b/.test(typed))
     if (missingModel && !wantsWebAlone && !localToolText) {
-      pushToast(settings.provider === 'local' ? 'اختر نموذجاً محلياً أولاً' : settings.provider === 'cloudkey' ? 'اختر مزوّداً ونموذجاً سحابياً من الإعدادات أولاً' : 'اختر نموذج Manus من إعدادات النماذج أولاً', 'warn')
+      pushToast(settings.provider === 'local' ? 'اختر نموذجاً محلياً أولاً' : 'اختر مزوّداً ونموذجاً سحابياً من الإعدادات أولاً', 'warn')
       return
     }
     if (missingModel && wantsWebAlone) pushToast('لا نموذج مختار بعد — سأعرض نتائج بحث الويب فقط', 'warn')
@@ -831,7 +830,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
               messages: history,
               signal: abortRef.current.signal,
             })
-            : await cloudChat({ model: settings.cloudModel, system: buildSystem(activeCaps), messages: history, profile: settings.cloudProfile, onToken: () => {}, signal: abortRef.current.signal })
+            : await cloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: buildSystem(activeCaps), messages: history, profile: settings.cloudProfile, onToken: () => {}, signal: abortRef.current.signal })
           setStage(convId, assistantMsg.id, STAGE_LABEL.think, 'done')
           if (cancelRef.current) {
             const partial = messagesRef.current.find((m) => m.id === assistantMsg.id)?.content || ''
@@ -881,7 +880,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
             .map((m) => ({ role: m.role, content: m.content }))
             .filter((m) => m.content && m.content.trim())
           if (hist.length) hist[hist.length - 1] = { ...hist[hist.length - 1], content: fullPrompt }
-          recovered = await cloudChat({ model: settings.cloudModel, system: buildSystem(activeCaps), messages: hist, profile: settings.cloudProfile, signal: abortRef.current.signal })
+          recovered = await cloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: buildSystem(activeCaps), messages: hist, profile: settings.cloudProfile, signal: abortRef.current.signal })
           if (cancelRef.current || abortRef.current?.signal?.aborted) recovered = ''
           setStage(convId, assistantMsg.id, 'احتياطي سحابي', 'done')
         } catch (fallbackError) {

@@ -4,7 +4,6 @@ import { useNavigate } from 'react-router-dom'
 import Icon from './Icon'
 import { useApp } from '../hooks/useAppState'
 import { CLOUD_PROFILES, CLOUD_PROVIDERS, findCloudProvider, keyedCloudCheck } from '../engine'
-import { listManusModels } from '../lib/manus-api'
 import { clearProviderKey, readProviderKey, writeProviderKey } from '../lib/provider-key-store'
 import { assessModel, loadCachedDeviceProfile, deviceKnown, FIT_TIERS } from '../lib/deviceProfile'
 import { saveTextFile } from '../fileExport'
@@ -46,9 +45,6 @@ export default function SettingsModal({ open, onClose }) {
   const [keyBusy, setKeyBusy] = useState(false)
   const [keyDraft, setKeyDraft] = useState('')
   const [providerKeyPresent, setProviderKeyPresent] = useState(false)
-  const [manusModels, setManusModels] = useState([])
-  const [manusBusy, setManusBusy] = useState(false)
-  const [manusError, setManusError] = useState('')
   const navigate = useNavigate()
   const deviceProfile = loadCachedDeviceProfile()
   const localFit = (() => {
@@ -84,26 +80,6 @@ export default function SettingsModal({ open, onClose }) {
       pushToast('تعذّر قراءة ملف النسخ الاحتياطي', 'error')
     }
   }
-
-  useEffect(() => {
-    if (!open || settings.provider !== 'cloud') return undefined
-    let cancelled = false
-    setManusBusy(true)
-    setManusError('')
-    listManusModels()
-      .then((models) => {
-        if (cancelled) return
-        setManusModels(models)
-        if (models.length && !models.some((model) => model.id === settings.cloudModel)) {
-          setSettings({ cloudModel: models[0].id })
-        }
-      })
-      .catch((error) => {
-        if (!cancelled) setManusError(error?.message || 'تعذّر جلب كتالوج Manus.')
-      })
-      .finally(() => { if (!cancelled) setManusBusy(false) })
-    return () => { cancelled = true }
-  }, [open, settings.provider, setSettings])
 
   useEffect(() => {
     const providerId = settings.cloudProvider || 'openrouter'
@@ -243,14 +219,14 @@ export default function SettingsModal({ open, onClose }) {
                 <p className="text-[10px] text-slate-400 leading-relaxed">محلي ولا يتطلب رسوماً لمزوّد — يتطلب Ollama؛ الترخيص يختلف حسب النموذج</p>
               </button>
               <button
-                onClick={() => setSettings({ provider: 'cloud' })}
-                className={`p-2.5 rounded-xl border text-right transition-all ${settings.provider === 'cloud' ? 'border-sky-400/45 bg-sky-500/[0.14]' : 'border-white/[0.08] hover:bg-white/[0.05]'}`}
+                onClick={() => setSettings({ provider: 'cloudkey', cloudProvider: settings.cloudProvider || 'pollinations', cloudModel: settings.cloudModel || 'openai-fast' })}
+                className={`p-2.5 rounded-xl border text-right transition-all ${settings.provider === 'cloudkey' ? 'border-sky-400/45 bg-sky-500/[0.14]' : 'border-white/[0.08] hover:bg-white/[0.05]'}`}
               >
                 <div className="flex items-center gap-1.5 mb-1">
-                  <Icon name="Cloud" size={13} className={settings.provider === 'cloud' ? 'text-sky-300' : 'text-slate-400'} />
-                  <span className="text-[11.5px] font-semibold text-slate-100">Manus</span>
+                  <Icon name="Cloud" size={13} className={settings.provider === 'cloudkey' ? 'text-sky-300' : 'text-slate-400'} />
+                  <span className="text-[11.5px] font-semibold text-slate-100">سحابي · بمفتاحي أو مجاني</span>
                 </div>
-                <p className="text-[10px] text-slate-400 leading-relaxed">بلا مفتاح مزوّد للمستخدم؛ يتطلب تهيئة الخادم والمنصة</p>
+                <p className="text-[10px] text-slate-400 leading-relaxed">Pollinations مجاني بلا مفتاح — أو مزوّدك الخاص بمفتاحك من الأسفل</p>
               </button>
             </div>
 
@@ -373,13 +349,7 @@ export default function SettingsModal({ open, onClose }) {
             <h3 className="text-[12px] font-bold text-slate-200 mb-2.5 flex items-center gap-1.5">
               <Icon name="BrainCircuit" size={13} className="text-sky-300" /> اختيار النماذج
             </h3>
-            <div className="grid grid-cols-3 gap-1.5 mb-2.5">
-              <button
-                onClick={() => setSettings({ provider: 'cloud' })}
-                className={`px-2 py-2 rounded-lg border text-[10px] font-semibold ${settings.provider === 'cloud' ? 'border-sky-400/40 bg-sky-500/15 text-sky-200' : 'border-white/[0.08] text-slate-400'}`}
-              >
-                <span className="block">Manus</span><span className="block mt-0.5 text-[8.5px] opacity-75">بلا مفتاح مستخدم</span>
-              </button>
+            <div className="grid grid-cols-2 gap-1.5 mb-2.5">
               <button
                 onClick={() => setSettings({ provider: 'local' })}
                 className={`px-2 py-2 rounded-lg border text-[10px] font-semibold ${settings.provider === 'local' ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200' : 'border-white/[0.08] text-slate-400'}`}
@@ -394,54 +364,14 @@ export default function SettingsModal({ open, onClose }) {
               </button>
             </div>
 
-            {settings.provider === 'cloud' && (
-              <div className="space-y-2">
-                <div>
-                  <label className="block text-[10px] text-slate-400 mb-1">نموذج Manus المتاح على الخادم</label>
-                  <select
-                    value={manusModels.some((model) => model.id === settings.cloudModel) ? settings.cloudModel : ''}
-                    onChange={(e) => setSettings({ cloudModel: e.target.value })}
-                    className="field rounded-lg px-2.5 py-2 w-full text-[11px] text-slate-100 bg-[#060A13] outline-none ltr"
-                    dir="ltr"
-                  >
-                    <option value="" className="bg-slate-900">— حمّل قائمة الخادم —</option>
-                    {manusModels.map((model) => (
-                      <option key={model.id} value={model.id} className="bg-slate-900">{model.name || model.id}</option>
-                    ))}
-                  </select>
+            {settings.provider === 'cloudkey' && CLOUD_PROFILES.length > 0 && (
+              <div className="space-y-1.5 pt-1">
+                <label className="block text-[10px] text-slate-400">أسلوب الرد</label>
+                <div className="flex flex-wrap gap-1">
+                  {CLOUD_PROFILES.map((profile) => (
+                    <button key={profile.id} onClick={() => setSettings({ cloudProfile: profile.id })} className={`chip ${(settings.cloudProfile || 'balanced') === profile.id ? 'chip-accent' : ''}`} title={profile.desc}>{profile.name}</button>
+                  ))}
                 </div>
-                <button
-                  onClick={async () => {
-                    setManusBusy(true)
-                    setManusError('')
-                    try {
-                      const models = await listManusModels()
-                      setManusModels(models)
-                      if (models.length && !models.some((model) => model.id === settings.cloudModel)) setSettings({ cloudModel: models[0].id })
-                      if (!models.length) setManusError('لا توجد نماذج متاحة في استجابة الخادم.')
-                    } catch (error) { setManusError(error?.message || 'تعذّر جلب كتالوج Manus.') }
-                    finally { setManusBusy(false) }
-                  }}
-                  disabled={manusBusy}
-                  className="w-full flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border border-sky-400/25 bg-sky-500/10 text-sky-200 text-[10.5px] font-semibold disabled:opacity-50"
-                >
-                  {manusBusy ? <Icon name="Loader2" size={11} className="animate-spin" /> : <Icon name="RefreshCw" size={11} />}
-                  جلب النماذج المتاحة من الخادم
-                </button>
-                {manusError && <p className="text-[10px] text-amber-300 leading-relaxed">{manusError}</p>}
-                <p className="text-[9.5px] text-slate-500 leading-relaxed">
-                  لا يحتاج إلى مفتاح مزوّد من المستخدم، لكنه يحتاج بوابة Manus وهوية موثوقة مضبوطة على الخادم. لا توجد حالياً مصادقة مستقلة لبوابة Manus قبل ربط مزوّد هوية معتمد؛ قد تُستهلك اعتمادات مشروع الاستضافة.
-                </p>
-                {CLOUD_PROFILES.length > 0 && (
-                  <div className="space-y-1.5 pt-1">
-                    <label className="block text-[10px] text-slate-400">أسلوب الرد</label>
-                    <div className="flex flex-wrap gap-1">
-                      {CLOUD_PROFILES.map((profile) => (
-                        <button key={profile.id} onClick={() => setSettings({ cloudProfile: profile.id })} className={`chip ${(settings.cloudProfile || 'balanced') === profile.id ? 'chip-accent' : ''}`} title={profile.desc}>{profile.name}</button>
-                      ))}
-                    </div>
-                  </div>
-                )}
               </div>
             )}
 

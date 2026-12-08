@@ -825,7 +825,7 @@ ${context}${desktopObservation}`
         if (settings.provider === 'cloudkey') {
           return await keyedCloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system, messages: msgs })
         }
-        return await cloudChat({ model: settings.cloudModel, system, messages: msgs, profile: settings.cloudProfile })
+        return await cloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system, messages: msgs, profile: settings.cloudProfile })
       }
       let parsed = null
       let validOps = null

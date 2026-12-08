@@ -922,7 +922,7 @@ ${research.notes}`
         const streamToken = (piece) => { streamed = true; appendTokenLive(piece) }
         const text = settings.provider === 'cloudkey'
           ? await keyedCloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: buildSystem(), messages: history, signal: requestController.signal, onToken: streamToken })
-          : await cloudChat({ model: settings.cloudModel, system: buildSystem(), messages: history, profile: settings.cloudProfile, signal: requestController.signal, onToken: streamToken })
+          : await cloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: buildSystem(), messages: history, profile: settings.cloudProfile, signal: requestController.signal, onToken: streamToken })
         if (!streamed) appendToken(text)
         update({ stages: [{ label: 'توليد المشروع', status: 'done' }] })
       }
@@ -1114,7 +1114,7 @@ ${research.notes}`
         } else if (settings.provider === 'cloudkey') {
           await keyedCloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: perFileSystem, messages: [{ role: 'user', content: perFilePrompt }], signal: requestController.signal, onToken: onPiece })
         } else {
-          await cloudChat({ model: settings.cloudModel, system: perFileSystem, messages: [{ role: 'user', content: perFilePrompt }], profile: settings.cloudProfile, signal: requestController.signal, onToken: onPiece })
+          await cloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: perFileSystem, messages: [{ role: 'user', content: perFilePrompt }], profile: settings.cloudProfile, signal: requestController.signal, onToken: onPiece })
         }
         const mine = parseFiles(streamRef.current).filter((f) => f.complete)
         for (const f of mine) {
@@ -1263,7 +1263,7 @@ ${research.notes}`
         const planMessages = [{ role: 'user', content: `ملفات المشروع الحالي:\n${inventory}\n\nطلب المستخدم: ${typed}` }]
         text = settings.provider === 'cloudkey'
           ? await keyedCloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: planSystem, messages: planMessages, signal: requestController.signal })
-          : await cloudChat({ model: settings.cloudModel, system: planSystem, messages: planMessages, profile: settings.cloudProfile, signal: requestController.signal })
+          : await cloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: planSystem, messages: planMessages, profile: settings.cloudProfile, signal: requestController.signal })
       }
       if (requestController.signal.aborted) return
       const parsedPlan = extractPlan(text)

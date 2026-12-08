@@ -137,7 +137,7 @@ export default function OwnerConsole() {
       return await keyedCloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system, messages: [{ role: 'user', content: userText }] })
     }
     if (!settings.cloudModel) return null
-    return await cloudChat({ model: settings.cloudModel, system, messages: [{ role: 'user', content: userText }], profile: settings.cloudProfile })
+    return await cloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system, messages: [{ role: 'user', content: userText }], profile: settings.cloudProfile })
   }
 
   const runSearch = async (preset) => {
@@ -330,7 +330,7 @@ export default function OwnerConsole() {
               <span className="rounded-full bg-white/[0.04] px-2.5 py-1 text-slate-200">مشاريع الاستوديو: {stats ? stats.projects : '…'}</span>
               <span className="rounded-full bg-white/[0.04] px-2.5 py-1 text-slate-200">محادثات: {stats ? stats.conversations : '…'}</span>
               <span className="rounded-full bg-white/[0.04] px-2.5 py-1 text-slate-200">مجموعات تعليم محفوظة: {stats ? stats.eduSets : '…'}</span>
-              <span className="rounded-full bg-white/[0.04] px-2.5 py-1 text-slate-200">المزود الحالي: {settings.provider === 'local' ? `محلي (${settings.localModel || '—'})` : settings.provider === 'cloudkey' ? `${settings.cloudProvider} (${settings.cloudModel || '—'})` : 'سحابي Manus'}</span>
+              <span className="rounded-full bg-white/[0.04] px-2.5 py-1 text-slate-200">المزود الحالي: {settings.provider === 'local' ? `محلي (${settings.localModel || '—'})` : settings.provider === 'cloudkey' ? `${settings.cloudProvider} (${settings.cloudModel || '—'})` : `سحابي (${settings.cloudProvider || '—'})`}</span>
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] font-bold">
               <span className={`rounded-full px-2.5 py-1 ${services?.ollama ? 'bg-emerald-400/15 text-emerald-100' : 'bg-rose-500/10 text-rose-200'}`}>Ollama {services?.ollama ? 'متصل' : 'غير متصل'}</span>

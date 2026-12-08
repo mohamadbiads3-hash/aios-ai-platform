@@ -302,7 +302,7 @@ ${draft.slice(0, 24000)}`
       } else if (settings.provider === 'cloudkey') {
         text = await keyedCloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, messages })
       } else {
-        text = await cloudChat({ model: settings.cloudModel, messages, profile: settings.cloudProfile })
+        text = await cloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, messages, profile: settings.cloudProfile })
       }
       text = String(text || '').trim()
       if (!text) { pushToast('لم يصل نص من المحرّك', 'warn'); return }

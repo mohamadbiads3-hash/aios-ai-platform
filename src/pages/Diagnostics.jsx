@@ -132,8 +132,6 @@ export default function Diagnostics() {
   // ── فحص تفعيل السحابة والنماذج ──
   const [cloudChecking, setCloudChecking] = useState(false)
   const [cloudHealth, setCloudHealth] = useState(null) // true | false | null (لم يُفحص)
-  const [cloudManus, setCloudManus] = useState(null) // not-configured | auth-required | not-allowed | ready | unreachable
-  const [cloudModelsCount, setCloudModelsCount] = useState(0)
 
   const probeCloud = useCallback(async () => {
     setCloudChecking(true)
@@ -144,31 +142,7 @@ export default function Diagnostics() {
       healthOk = h.ok && (h.headers.get('content-type') || '').includes('application/json')
     } catch { healthOk = false }
     setCloudHealth(healthOk)
-    if (!healthOk) {
-      setCloudManus('unreachable')
-      setCloudChecking(false)
-      return
-    }
-    try {
-      const token = auth.getToken()
-      const r = await fetch(`${base}/api/llm/models`, {
-        headers: { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-        cache: 'no-store',
-      })
-      const data = await r.json().catch(() => ({}))
-      const code = data?.error?.code
-      if (r.ok) {
-        setCloudManus('ready')
-        setCloudModelsCount(Array.isArray(data.models) ? data.models.length : 0)
-      } else if (code === 'AUTH_NOT_CONFIGURED') setCloudManus('not-configured')
-      else if (code === 'USER_NOT_ALLOWED') setCloudManus('not-allowed')
-      else if (r.status === 401) setCloudManus('auth-required')
-      else setCloudManus('unreachable')
-    } catch {
-      setCloudManus('unreachable')
-    } finally {
-      setCloudChecking(false)
-    }
+    setCloudChecking(false)
   }, [])
 
   useEffect(() => { probeCloud() }, [probeCloud, user?.id])
@@ -334,8 +308,7 @@ export default function Diagnostics() {
             </button>
           </div>
           <p className="text-[10px] text-slate-500 leading-relaxed mb-2.5">
-            مساران للسحابة: نماذج Manus عبر بوابة الخادم (تتطلب جلسة Supabase + قائمة مسموحين)، أو مزوّد بمفتاحك أنت
-            (OpenRouter/Groq/Gemini — يُحفظ في ذاكرة الصفحة فقط ويُرسل للخادم لكل طلب دون تخزين). القائمة أدناه تُظهر ما ينقصك الآن بالضبط.
+            مسار سحابي واحد بمفتاحك أنت (OpenRouter/Groq/Gemini — يُحفظ في ذاكرة الصفحة فقط ويُرسل للخادم لكل طلب دون تخزين) أو مجانًا عبر Pollinations بلا مفتاح. القائمة أدناه تُظهر ما ينقصك الآن بالضبط.
           </p>
           <div className="space-y-1.5">
             {[
@@ -354,24 +327,6 @@ export default function Diagnostics() {
                 pending: cloudChecking || cloudHealth === null,
                 title: 'خادم النماذج متصل (Express أو وظائف Vercel)',
                 hint: cloudHealth === true ? 'نقطة الصحة /healthz ترد بشكل سليم.' : 'محليًا شغّل npm run dev:full (واجهة + خادم على 8787)، وعلى Vercel تأكد من نشر مجلد api/ مع متغيرات Supabase.',
-              },
-              {
-                ok: cloudManus === 'ready' || cloudManus === 'auth-required' || cloudManus === 'not-allowed',
-                pending: cloudChecking,
-                title: 'مصادقة Manus مُعدّة على الخادم',
-                hint: cloudManus === 'ready'
-                  ? `بوابة Manus جاهزة${cloudModelsCount ? ` — ${cloudModelsCount} نموذج متاح` : ''}.`
-                  : cloudManus === 'not-allowed'
-                    ? 'الخادم جاهز لكن حسابك ليس في قائمة المسموحين — انسخ معرّفك (sub) من بطاقة الحساب وأضفه إلى LLM_ALLOWED_SUBJECTS في بيئة الخادم.'
-                    : cloudManus === 'auth-required'
-                      ? 'عقد JWT السحابي مُعدّ على الخادم؛ سجّل الدخول للتحقق من صلاحية حسابك.'
-                      : 'اضبط SUPABASE_URL وLLM_ALLOWED_SUBJECTS في بيئة الخادم (العقد يُشتق تلقائيًا من Supabase) إضافة إلى بيانات بوابة Forge إن توفرت.',
-              },
-              {
-                ok: cloudManus === 'ready',
-                pending: cloudChecking || cloudManus === 'auth-required' || cloudManus === 'unreachable' || cloudManus === null,
-                title: 'حسابك مسموح له بنماذج Manus',
-                hint: cloudManus === 'ready' ? 'يمكنك اختيار «المحرك السحابي» في المحادثة الآن.' : 'يُتحقق منه تلقائيًا بعد تسجيل الدخول واتصال الخادم.',
               },
               {
                 ok: hasProviderKey,

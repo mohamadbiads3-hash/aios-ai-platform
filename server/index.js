@@ -2,8 +2,6 @@ import express from 'express'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { existsSync } from 'node:fs'
-import { authenticateRequest } from './auth.js'
-import { completeChat, listAllowedModels, streamCompleteChat } from './llm.js'
 import { handleProviderApi } from './vercel-provider-handler.js'
 import { completeWithUserKey, listUserKeyModels, ProviderError } from './provider-llm.js'
 import { supabaseConfig, verifySupabaseSession } from './supabase-auth.js'
@@ -82,25 +80,6 @@ function cleanupBuckets() {
   for (const [key, value] of ipBuckets) if (now - value.startedAt > 60_000) ipBuckets.delete(key)
 }
 
-function rateLimit(req, res, next) {
-  cleanupBuckets()
-  const minuteKey = `${req.llmUser}:${Math.floor(Date.now() / 60_000)}`
-  const dayKey = `${req.llmUser}:${new Date().toISOString().slice(0, 10)}`
-  // Do not trust X-Forwarded-For unless the deployment explicitly configures
-  // Express's trusted proxy count. req.ip is used as a secondary coarse guard.
-  const ipKey = String(req.ip || req.socket.remoteAddress || 'unknown')
-  if (!consume(ipBuckets, ipKey, 60_000, ipMinuteLimit)) {
-    return res.status(429).json({ error: { code: 'RATE_LIMITED', message: 'تجاوزت حد الطلبات القصير؛ انتظر دقيقة ثم أعد المحاولة.' } })
-  }
-  if (!consume(minuteBuckets, minuteKey, 60_000, minuteLimit)) {
-    return res.status(429).json({ error: { code: 'RATE_LIMITED', message: 'تجاوزت حد الطلبات القصير لهذا الحساب.' } })
-  }
-  if (!consume(dailyBuckets, dayKey, 86_400_000, dailyLimit)) {
-    return res.status(429).json({ error: { code: 'DAILY_LIMIT', message: 'وصل هذا الحساب إلى الحد اليومي لطلبات Manus.' } })
-  }
-  next()
-}
-
 function providerRateLimit(req, res, next) {
   cleanupBuckets()
   const ipKey = `provider:${String(req.ip || req.socket.remoteAddress || 'unknown')}`
@@ -126,41 +105,6 @@ async function requireProviderSession(req, res, next) {
     return res.status(502).json({ error: { code: 'AUTH_UNAVAILABLE', message: 'تعذّر التحقق من جلسة الدخول لدى Supabase.' } })
   }
 }
-
-function sendSafeError(res, error) {
-  const code = error?.code || 'MANUS_UPSTREAM_ERROR'
-  if (code === 'MANUS_NOT_CONFIGURED') return res.status(503).json({ error: { code, message: 'لم يكتمل إعداد خدمة Manus أو قائمة النماذج في الخادم.' } })
-  if (code === 'MANUS_USAGE_EXHAUSTED') return res.status(402).json({ error: { code, message: 'توقفت خدمة Manus بسبب حد الاستخدام أو الرصيد؛ راجع رصيد المشروع قبل المتابعة.' } })
-  if (['BAD_MESSAGES', 'MESSAGE_LIMIT', 'MODEL_REQUIRED', 'MODEL_NOT_ALLOWED'].includes(code)) {
-    const status = code === 'MODEL_NOT_ALLOWED' ? 403 : 400
-    return res.status(status).json({ error: { code, message: error.message } })
-  }
-  if (code === 'MANUS_TIMEOUT') return res.status(504).json({ error: { code, message: error.message } })
-  if (code === 'EMPTY_COMPLETION') return res.status(502).json({ error: { code, message: error.message } })
-  // Never return upstream bodies or log headers: provider responses can contain
-  // deployment details, and Authorization values must never enter logs.
-  console.error('[llm] upstream request failed', { code, status: error?.status || 0 })
-  return res.status(502).json({ error: { code: 'MANUS_UPSTREAM_ERROR', message: 'تعذّر إكمال الطلب عبر Manus؛ حاول لاحقاً أو راجع إعداد الخادم.' } })
-}
-
-app.get('/api/llm/models', authenticateRequest, async (_req, res) => {
-  try {
-    const models = await listAllowedModels()
-    if (!models.length) return res.status(503).json({ error: { code: 'NO_ALLOWED_MODELS', message: 'لم يتم تفعيل أي نموذج مسموح على الخادم.' } })
-    return res.json({ models })
-  } catch (error) {
-    return sendSafeError(res, error)
-  }
-})
-
-app.post('/api/llm/chat', authenticateRequest, rateLimit, async (req, res) => {
-  try {
-    const result = await completeChat({ model: req.body?.model, messages: req.body?.messages })
-    return res.json(result)
-  } catch (error) {
-    return sendSafeError(res, error)
-  }
-})
 
 function sendProviderError(res, error) {
   if (error instanceof ProviderError) {
@@ -200,38 +144,6 @@ app.post('/api/llm/provider/chat', requireProviderSession, providerRateLimit, as
 // Streaming provider chat: same auth/origin/rate rules as the Vercel
 // handler (shared implementation), emitting SSE `data: {"text": ...}`.
 app.post('/api/llm/provider/chat/stream', (req, res) => handleProviderApi(req, res, 'stream'))
-
-app.post('/api/llm/chat/stream', authenticateRequest, rateLimit, async (req, res) => {
-  let started = false
-  const streamHeaders = {
-    'Content-Type': 'text/event-stream; charset=utf-8',
-    'Cache-Control': 'no-cache, no-transform',
-    Connection: 'keep-alive',
-  }
-  try {
-    await streamCompleteChat({
-      model: req.body?.model,
-      messages: req.body?.messages,
-      onChunk: (text) => {
-        if (!started) {
-          res.writeHead(200, streamHeaders)
-          started = true
-        }
-        res.write(`data: ${JSON.stringify({ text })}\n\n`)
-      },
-    })
-    if (!started) res.writeHead(200, streamHeaders)
-    res.write('data: [DONE]\n\n')
-    return res.end()
-  } catch (error) {
-    if (!started) return sendSafeError(res, error)
-    try {
-      res.write(`data: ${JSON.stringify({ error: { code: error?.code || 'MANUS_STREAM_ERROR', message: error?.message || 'فشل بث النموذج' } })}\n\n`)
-    } catch { /* response already gone */ }
-    try { res.end() } catch { /* ignore */ }
-    return undefined
-  }
-})
 
 // أخبار حديثة عبر وكيل خادم (Google News RSS محجوب CORS عن المتصفح).
 // عام بلا أسرار، لكن bounded: استعلام قصير + حد معدل لكل IP + تخزين مؤقت قصير.
@@ -362,5 +274,5 @@ app.use((error, _req, res, _next) => {
 })
 
 app.listen(port, '0.0.0.0', () => {
-  console.log(`[server] listening on ${port}; Manus credentials remain server-side`)
+  console.log(`[server] listening on ${port}; provider keys stay user-side`)
 })

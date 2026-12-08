@@ -12,7 +12,7 @@
  * المستخدم يختار المسار من الإعدادات، والتشخيص يشرح سبب الفشل بدقة.
  */
 import { liveSearch, webResearch } from './weblive'
-import { listManusModels, manusChat } from './lib/manus-api'
+// (حُذف عميل Manus نهائيًا — السحابي الآن عبر مزوّدات بمفتاح المستخدم فقط)
 import { completeWithProvider, completeWithProviderStream, fetchProviderModels } from './lib/provider-api'
 import { readProviderKey } from './lib/provider-key-store'
 import { BRIDGE_VERSION, BRIDGE_FILENAME } from './bridgeScript'
@@ -928,9 +928,7 @@ export async function diagnose(target = 'ollama') {
 
 /* ─────────────────────────── المحرّك السحابي ─────────────────────────── */
 
-export const CLOUD_ENGINE = { id: 'manus-platform', name: 'Manus AI', provider: 'Manus' }
-
-/** أوضاع سلوكية جاهزة تطبّق تعليمات إضافية على نموذج Manus الذي اختاره المستخدم من الكتالوج الحي. */
+/** أوضاع سلوكية جاهزة (أساليب رد) تُطبَّق كتعليمات إضافية على أي نموذج سحابي مختار. */
 export const CLOUD_PROFILES = [
   {
     id: 'balanced',
@@ -996,28 +994,25 @@ function toAiMessages(system, messages) {
   return out
 }
 
-export async function cloudChat({ system, messages, onToken, profile, model, signal }) {
+export async function cloudChat({ provider, system, messages, onToken, profile, model, signal }) {
   const history = toAiMessages(system, messages).slice(-24)
   const sys = profile ? `${system || ''}${cloudProfileSystem(profile)}` : system
-  try {
-    const res = await manusChat({
-      model,
-      messages: [...(sys ? [{ role: 'system', content: sys }] : []), ...history],
-      signal,
-      onToken: onToken || undefined,
-    })
-    const text = res.text
-    if (!onToken) onToken?.(text)
-    return text
-  } catch (err) {
-    throw err
-  }
+  const res = await keyedCloudChat({
+    provider: provider || 'pollinations',
+    model: model || 'openai-fast',
+    system: sys,
+    messages: history,
+    signal,
+    onToken: onToken || undefined,
+  })
+  if (!onToken) onToken?.(res)
+  return res
 }
 
 export async function cloudVision({ prompt, imageUrls }) {
   void prompt
   void imageUrls
-  throw new LocalError('تحليل الصور السحابي غير مفعّل عبر بوابة Manus النصية. استخدم نموذج Ollama يدعم الرؤية أو انتظر تهيئة موصل رؤية منفصل.', 'VISION_NOT_CONFIGURED')
+  throw new LocalError('تحليل الصور السحابي غير متاح حاليًا. استخدم نموذج Ollama يدعم الرؤية محليًا.', 'VISION_NOT_CONFIGURED')
 }
 
 export async function cloudImage(prompt) {

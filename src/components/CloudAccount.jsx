@@ -106,14 +106,14 @@ export default function CloudAccount() {
           <button type="button" onClick={signOut} className="inline-flex min-h-[38px] items-center gap-2 rounded-lg border border-white/[0.08] px-3 text-[10.5px] font-semibold text-slate-300 transition hover:bg-white/[0.05]"><Icon name="LogOut" size={13} /> تسجيل الخروج</button>
           <div className="basis-full rounded-lg border border-white/[0.07] bg-black/20 p-2.5">
             <p className="text-[9.5px] leading-5 text-slate-400">
-              معرّف المستخدم (<span dir="ltr" className="codeblock">sub</span>) — انسخه إلى <span dir="ltr" className="codeblock">LLM_ALLOWED_SUBJECTS</span> في بيئة خادم Manus للسماح لحسابك باستخدام النماذج السحابية:
+              معرّف المستخدم (<span dir="ltr" className="codeblock">sub</span>) — للتحقق من جلستك عند استخدام الخدمات السحابية ومزامنة بياناتك:
             </p>
             <button
               type="button"
               title="نسخ معرّف المستخدم"
               onClick={() => {
                 if (navigator.clipboard?.writeText) {
-                  navigator.clipboard.writeText(user.id).then(() => setMessage('تم نسخ معرّف المستخدم. الصقه في LLM_ALLOWED_SUBJECTS على الخادم ثم أعد تشغيله.')).catch(() => setError('تعذّر النسخ التلقائي — انسخ المعرّف يدويًا.'))
+                  navigator.clipboard.writeText(user.id).then(() => setMessage('تم نسخ معرّف المستخدم.')).catch(() => setError('تعذّر النسخ التلقائي — انسخ المعرّف يدويًا.'))
                 }
               }}
               className="group mt-1.5 flex w-full items-center gap-2 text-right codeblock text-[10.5px] text-indigo-200 bg-[#050810] border border-white/[0.07] rounded-lg px-2 py-1.5 hover:border-indigo-400/40 transition-colors"

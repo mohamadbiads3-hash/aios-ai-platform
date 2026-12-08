@@ -6,7 +6,9 @@ import { ollamaTags, comfyPing, pcPing, configure } from '../engine'
 const AppContext = createContext(null)
 
 const DEFAULT_SETTINGS = {
-  provider: 'cloud', // 'cloud' | 'local'
+  provider: 'cloudkey', // 'local' | 'cloudkey' (حُذف Manus نهائيًا)
+  cloudProvider: 'pollinations',
+  cloudModel: 'openai-fast',
   localModel: '',
   temperature: 0.7,
   numCtx: 16384,
@@ -115,7 +117,16 @@ export function AppProvider({ children }) {
         const row = await db.get('settings', 'app')
         if (alive && row) {
           const { id, createdAt, updatedAt, _createdBy, ...rest } = row
-          setSettingsState((s) => ({ ...s, ...rest }))
+          setSettingsState((s) => {
+            const merged = { ...s, ...rest }
+            // ترحيل إعدادات Manus القديمة إلى السحابي المجاني
+            if (merged.provider === 'cloud') {
+              merged.provider = 'cloudkey'
+              merged.cloudProvider = merged.cloudProvider || 'pollinations'
+              if (merged.cloudProvider === 'pollinations') merged.cloudModel = 'openai-fast'
+            }
+            return merged
+          })
         }
       } catch { /* الإعدادات الافتراضية تكفي */ }
     })()
@@ -125,6 +136,11 @@ export function AppProvider({ children }) {
   const setSettings = useCallback((patch) => {
     setSettingsState((prev) => {
       const next = typeof patch === 'function' ? patch(prev) : { ...prev, ...patch }
+      if (next.provider === 'cloud') {
+        next.provider = 'cloudkey'
+        next.cloudProvider = next.cloudProvider || 'pollinations'
+        if (next.cloudProvider === 'pollinations') next.cloudModel = 'openai-fast'
+      }
       clearTimeout(settingsTimer.current)
       settingsTimer.current = setTimeout(() => {
         db.upsert('settings', next, 'app').catch(() => {})

@@ -3,7 +3,6 @@ import { weatherLookup, currencyLookup, rssLookup } from '../weblive'
 import { useNavigate } from 'react-router-dom'
 import Icon from '../components/Icon'
 import Chart from '../components/Chart'
-import { DashboardBoosters } from '../components/boosters/DashboardChatBoost'
 import { useApp } from '../hooks/useAppState'
 import { useLive } from '../lib/useLive'
 import { formatBytes } from '../engine'
@@ -509,34 +508,10 @@ export default function Dashboard() {
                   ? `${ollama.models.length} نموذج محلي متصل · ${settings.webSearch ? 'بحث ويب فعّال' : 'بحث الويب متوقف'} · كل شيء تحت السيطرة.`
                   : 'المنصة تعمل سحابياً الآن — وصّل Ollama لتشغيل النماذج المحلية مجاناً على جهازك.'}
               </p>
-              <div className="flex flex-wrap gap-1.5 mt-2.5">
-                {[
-                  { icon: settings.provider === 'local' ? 'Cpu' : 'Cloud', text: settings.provider === 'local' ? (settings.localModel || 'محلي') : 'سحابي', ok: settings.provider === 'local' ? localReady : true },
-                  { icon: 'Search', text: settings.webSearch ? 'بحث ويب' : 'بلا بحث', ok: !!settings.webSearch },
-                  { icon: 'Plug', text: services.checked ? (services.pc ? 'الجسر متصل' : 'الجسر غير متصل') : 'الجسر: بانتظار الفحص', ok: services.checked && !!services.pc },
-                  { icon: 'GraduationCap', text: `${lessons.length} درس`, ok: lessons.length > 0 },
-                ].map((s) => (
-                  <span key={s.text} className={`flex items-center gap-1 text-[10px] px-2 py-1 rounded-lg border ${s.ok ? 'border-emerald-400/25 bg-emerald-400/[0.08] text-emerald-300' : 'border-white/10 bg-white/[0.03] text-slate-400'}`}>
-                    <Icon name={s.icon} size={10} /> {s.text}
-                  </span>
-                ))}
-              </div>
-            </div>
-            <div className="flex flex-col items-center gap-1">
-              <ReadinessRing value={readiness.score} label="جاهزية" />
-              {(projectsLoading || projectsError || !services.checked) && <span className="max-w-[110px] text-center text-[8px] text-slate-500" role="status">{projectsLoading ? 'المؤشر جزئي أثناء تحميل المشاريع' : projectsError ? 'المؤشر لا يشمل المشاريع لتعذر تحميلها' : 'المؤشر جزئي حتى اكتمال فحص الخدمات'}</span>}
             </div>
           </div>
         </section>
 
-        <MorningBriefing />
-
-        <div className="grid gap-2 mb-3 lg:grid-cols-2">
-          <RssReader />
-          <CustomQuickButtons />
-          <CalculatorWidget />
-          <DailyReminderWidget />
-        </div>
 
         {/* الإجراءات السريعة */}
         <div className="grid grid-cols-3 md:grid-cols-6 gap-2 mb-3">
@@ -620,35 +595,6 @@ export default function Dashboard() {
 
             <section className="card p-3.5">
               <div className="flex items-center gap-2 mb-2">
-                <Icon name="Wand2" size={13} className="text-amber-300" />
-                <h2 className="text-[12px] font-bold text-slate-100">توصيات لتحسين تجربتك</h2>
-              </div>
-              {recommendations.length === 0 ? (
-                <p className="text-[11px] text-emerald-300/90 flex items-center gap-1.5">
-                  <Icon name="CheckCircle2" size={12} /> كل شيء مضبوط — لا توصيات حالياً.
-                </p>
-              ) : (
-                <div className="space-y-1.5">
-                  {recommendations.map((r) => (
-                    <div key={r.title} className="flex items-start gap-2 p-2 rounded-xl border border-white/[0.06] bg-white/[0.02]">
-                      <span className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 ${toneMap[r.tone] || toneMap.indigo}`}>
-                        <Icon name={r.icon} size={13} />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[11.5px] font-bold text-slate-100">{r.title}</p>
-                        <p className="text-[10px] text-slate-400 leading-relaxed mt-0.5">{r.desc}</p>
-                      </div>
-                      <button onClick={r.run} className="shrink-0 text-[10px] font-semibold text-indigo-300 hover:text-indigo-200 px-2 py-1 rounded-lg hover:bg-indigo-500/10">
-                        {r.cta}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-
-            <section className="card p-3.5">
-              <div className="flex items-center gap-2 mb-2">
                 <Icon name="History" size={13} className="text-sky-300" />
                 <h2 className="text-[12px] font-bold text-slate-100">آخر ما جرى</h2>
               </div>
@@ -720,23 +666,6 @@ export default function Dashboard() {
 
             <section className="card p-3.5">
               <h2 className="text-[12px] font-bold text-slate-100 mb-2 flex items-center gap-1.5">
-                <Icon name="Gauge" size={13} className="text-indigo-300" /> ما يرفع جاهزيتك
-              </h2>
-              <div className="space-y-1">
-                {readiness.factors.map((f) => (
-                  <div key={f.label} className="flex items-center gap-2">
-                    <Icon name={f.ok ? 'Check' : 'Circle'} size={10} className={`shrink-0 ${f.ok ? 'text-emerald-400' : 'text-slate-600'}`} />
-                    <span className={`text-[10px] flex-1 leading-relaxed ${f.ok ? 'text-slate-300' : 'text-slate-500'}`}>{f.label}</span>
-                    {f.ok ? <span className="text-[9px] text-slate-600">+{f.weight}</span> : (
-                      <button onClick={() => navigate(f.to)} aria-label={`افتح ${f.destinationLabel} لمعالجة: ${f.label}؛ قيمتها ${f.weight} نقاط`} className="text-[9px] text-indigo-300 hover:text-indigo-200 underline underline-offset-2">فتح {f.destinationLabel} · +{f.weight}</button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </section>
-
-            <section className="card p-3.5">
-              <h2 className="text-[12px] font-bold text-slate-100 mb-2 flex items-center gap-1.5">
                 <Icon name="ArrowLeft" size={13} className="text-sky-300" /> تابع من حيث توقفت
               </h2>
               <div className="space-y-0.5">
@@ -760,7 +689,6 @@ export default function Dashboard() {
         </div>
 
         {/* أدوات إضافية في الأسفل حتى لا تؤخر المحتوى الأساسي */}
-        <DashboardBoosters />
       </div>
     </div>
   )

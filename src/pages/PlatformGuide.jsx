@@ -19,7 +19,7 @@ const SECTIONS = [
     title: 'المحادثة',
     desc: 'مساحة الحوار الرئيسية؛ الإمكانات المتاحة تعتمد على المحرك والإعدادات والخدمات المتصلة.',
     points: [
-      'اختر محركاً محلياً أو Manus أو مزوّداً بمفتاحك من الإعدادات.',
+      'اختر محركاً محلياً أو سحابيًا بمفتاحك (أو مجانًا عبر Pollinations) من الإعدادات.',
       'بحث الويب يعتمد على تفعيل الإعداد وتوفر خدمة البحث.',
       'يمكن للتوجيه التلقائي اقتراح قدرة مناسبة من نص الطلب.',
       'نسخ الرد، إعادة التوليد، تعديل رسالتك، وتفريع محادثة جديدة من أي نقطة.',
@@ -328,7 +328,7 @@ export default function PlatformGuide() {
                 <div className="flex items-start gap-2">
                   <Icon name="Cloud" size={11} className="text-slate-400 shrink-0 mt-0.5" />
                   <p className="text-[10px] text-slate-400 leading-relaxed">
-                    <span className="text-slate-200 font-semibold">سحابي عبر Manus:</span> لا يحتاج مفتاح مزوّد من المستخدم، ويتطلب تهيئة بوابة Manus على الخادم. تتوفر أساليب رد ({CLOUD_PROFILES.length}).
+                    <span className="text-slate-200 font-semibold">سحابي بمفتاحك أو مجاني:</span> Pollinations المجاني بلا مفتاح، وباقي المزودين بمفتاحك الشخصي عبر الخادم الآمن. تتوفر أساليب رد ({CLOUD_PROFILES.length}).
                   </p>
                 </div>
                 <div className="flex items-start gap-2">
