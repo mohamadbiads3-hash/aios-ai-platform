@@ -240,9 +240,10 @@ function apiBase() {
 
 /* ───────────── SearXNG (الأساسي): عبر الخادم ثم مباشرة من المتصفح ───────────── */
 const SEARXNG_PUBLIC = [
-  // تحقق حي (2026-12-08): dresden.network يعيد format=json فعليًا
-  'https://searx.dresden.network', 'https://searx.be', 'https://baresearch.org',
-  'https://search.mdosch.de', 'https://priv.au', 'https://opnxng.com',
+  // تحقق حي (2026-12-08): lumy.live وdresden.network تعيدان format=json فعليًا
+  'https://search.lumy.live', 'https://searx.dresden.network',
+  'https://searx.be', 'https://baresearch.org', 'https://search.mdosch.de',
+  'https://priv.au', 'https://opnxng.com',
 ]
 
 async function searxngViaServer(q, { signal } = {}) {

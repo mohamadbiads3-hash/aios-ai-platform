@@ -24,6 +24,8 @@ function decodeHtml(s) {
 // نسخ تحقق منها فعليًا أنها تعيد format=json (2026-12-08) — أولها يعمل حيًّا.
 // القائمة ثابتة قصيرة للسرعة؛ وعند فشلها كلها نكتشف تلقائيًا من searx.space.
 const SEARXNG_INSTANCES = [
+  // تحقق حي 2026-12-08: lumy.live (66 نتيجة) وdresden.network (35 نتيجة)
+  'https://search.lumy.live',
   'https://searx.dresden.network',
   'https://searx.be',
   'https://baresearch.org',
