@@ -66,23 +66,43 @@ import kotlinx.coroutines.launch
 private data class ChatMsg(val mine: Boolean, val text: String)
 
 // ── هوية الموقع (نفس متغيرات src/index.css) ──────────────────────────────
-private val Bg = Color(0xFF070A12)                 // --color-bg
-private val PrimaryBlue = Color(0xFF3B82F6)        // --color-primary
-private val SecondaryIndigo = Color(0xFF6366F1)    // --color-secondary
-private val GlassCard = Color(0xFF0F172A)          // rgba(15,23,42,…) للبطاقات الزجاجية
-private val Ink = Color(0xFFE2E8F0)
-private val SoftInk = Color(0xFFDDE4EF)
-private val Muted = Color(0xFF94A3B8)
-private val LabelColor = Color(0xFF64748B)
-private val Indigo300 = Color(0xFFA5B4FC)
-private val Indigo400 = Color(0xFF818CF8)
-private val EmeraldDot = Color(0xFF34D399)
-private val RoseDot = Color(0xFFFB7185)
-private val AmberDot = Color(0xFFFBBF24)
-private val HairBorder = Color.White.copy(alpha = 0.08f)
+internal val Bg = Color(0xFF070A12)                 // --color-bg
+internal val PrimaryBlue = Color(0xFF3B82F6)        // --color-primary
+internal val SecondaryIndigo = Color(0xFF6366F1)    // --color-secondary
+internal val GlassCard = Color(0xFF0F172A)          // rgba(15,23,42,…) للبطاقات الزجاجية
+internal val Ink = Color(0xFFE2E8F0)
+internal val SoftInk = Color(0xFFDDE4EF)
+internal val Muted = Color(0xFF94A3B8)
+internal val LabelColor = Color(0xFF64748B)
+internal val Indigo300 = Color(0xFFA5B4FC)
+internal val Indigo400 = Color(0xFF818CF8)
+internal val EmeraldDot = Color(0xFF34D399)
+internal val RoseDot = Color(0xFFFB7185)
+internal val AmberDot = Color(0xFFFBBF24)
+internal val HairBorder = Color.White.copy(alpha = 0.08f)
 
-private val gradPrimary = Brush.horizontalGradient(listOf(PrimaryBlue, SecondaryIndigo))
-private val gradText = Brush.horizontalGradient(listOf(Color(0xFF93C5FD), Color(0xFFA5B4FC), Color(0xFFC4B5FD)))
+var gradPrimary by mutableStateOf(Brush.horizontalGradient(listOf(PrimaryBlue, SecondaryIndigo)))
+internal val gradText = Brush.horizontalGradient(listOf(Color(0xFF93C5FD), Color(0xFFA5B4FC), Color(0xFFC4B5FD)))
+
+/** أقسام المنصة بنفس ترتيب وأسماء الشريط الجانبي للموقع. */
+val SECTIONS: List<Pair<Int, String>> = listOf(
+    0 to "لوحة القيادة",
+    1 to "المحادثة الذكية",
+    2 to "استوديو بناء التطبيقات",
+    3 to "التعليم والاختبارات",
+    4 to "مركز التحكم بالكمبيوتر",
+    5 to "الإعدادات المركزية",
+    6 to "مصنع النماذج",
+    7 to "المكتبة والمعرفة",
+    8 to "صندوق الأدوات",
+    9 to "الإدارة",
+    10 to "أمثلة الاستخدام",
+    11 to "سجل النشاط",
+    12 to "وصفات العمل",
+    13 to "التهيئة الأولية",
+)
+
+val SECTION_GLYPHS: List<String> = listOf("▦", "⚡", "▣", "✎", "▭", "⚙", "AI", "▤", "✦", "♛", "★", "◷", "⇄", "◎")
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -153,7 +173,7 @@ private fun Atmosphere() {
 
 /** أيقونة برق (Zap) كشعار الموقع. */
 @Composable
-private fun LightningIcon(size: androidx.compose.ui.unit.Dp, color: Color = Color.White) {
+fun LightningIcon(size: androidx.compose.ui.unit.Dp, color: Color = Color.White) {
     Canvas(modifier = Modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
@@ -189,7 +209,7 @@ private fun SendIcon(size: androidx.compose.ui.unit.Dp, color: Color = Color.Whi
 
 /** زر أساسي بتدرّج الموقع (.btn-primary). */
 @Composable
-private fun GradientButton(
+fun GradientButton(
     text: String,
     enabled: Boolean,
     modifier: Modifier = Modifier,
@@ -214,7 +234,7 @@ private fun GradientButton(
 
 /** زر شفاف بحدّ كما في قوائم الموقع. */
 @Composable
-private fun GhostButton(
+fun GhostButton(
     text: String,
     enabled: Boolean,
     modifier: Modifier = Modifier,
@@ -240,7 +260,7 @@ private fun GhostButton(
 
 /** شريحة حالة كما في .chip / .chip-on / .chip-accent بالموقع. */
 @Composable
-private fun StatusChip(text: String, kind: Int) {
+fun StatusChip(text: String, kind: Int) {
     val (border, bg, fg) = when (kind) {
         1 -> Triple(Color(0xFF34D399).copy(alpha = 0.3f), Color(0xFF34D399).copy(alpha = 0.1f), Color(0xFF6EE7B7))
         2 -> Triple(Indigo400.copy(alpha = 0.3f), SecondaryIndigo.copy(alpha = 0.12f), Color(0xFFC7D2FE))
@@ -261,11 +281,19 @@ private fun StatusChip(text: String, kind: Int) {
 private fun PhoneAiScreen() {
     val context = LocalContext.current
     val store = remember { ModelStore(context.applicationContext) }
+    val prefs = remember { PrefsStore(context.applicationContext) }
     val engine = remember { LiteEngine(context.applicationContext) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
-    var tab by remember { mutableStateOf(0) } // 0 = المحادثة الذكية، 1 = نماذج الهاتف
+    // أقسام المنصة كالموقع: 0 قيادة، 1 محادثة، 2 استوديو، 3 تعليم، 4 كمبيوتر، 5 إعدادات،
+    // 6 مصنع نماذج، 7 مكتبة، 8 أدوات، 9 إدارة، 10 أمثلة، 11 نشاط، 12 وصفات، 13 تهيئة
+    var section by remember { mutableStateOf(if (prefs.bool("setup_done", false)) 0 else 13) }
+    var drawerOpen by remember { mutableStateOf(false) }
+    var accentId by remember { mutableStateOf(prefs.str("accent", "blue")) }
+    var autoLoad by remember { mutableStateOf(prefs.bool("auto_load", true)) }
+    var activity by remember { mutableStateOf(prefs.list("activity")) }
+    var autoTried by remember { mutableStateOf(false) }
     var selectedId by remember { mutableStateOf(ModelCatalog.models[0].id) }
     val selected = ModelCatalog.models.first { it.id == selectedId }
     var downloaded by remember { mutableStateOf(store.isDownloaded(selected)) }
@@ -300,16 +328,80 @@ private fun PhoneAiScreen() {
         else -> "نموذج هاتف محلي · لم يُنزّل بعد"
     }
 
-    fun startDownloadAndLoad() {
+    LaunchedEffect(accentId) {
+        gradPrimary = accentBrush(accentId)
+        prefs.putStr("accent", accentId)
+    }
+
+    fun logEvent(msg: String) {
+        val line = fmtTime(System.currentTimeMillis()) + " | " + msg
+        activity = (activity + line).takeLast(100)
+        prefs.saveList("activity", activity)
+    }
+
+    LaunchedEffect(Unit) {
+        if (!autoTried && autoLoad) {
+            autoTried = true
+            val first = ModelCatalog.models.firstOrNull { store.isDownloaded(it) }
+            if (first != null) {
+                selectedId = first.id
+                loading = true
+                try {
+                    readyBackend = engine.load(store.fileFor(first))
+                } catch (e: Throwable) {
+                    errorText = e.message ?: "فشل تحميل النموذج"
+                } finally {
+                    loading = false
+                }
+            }
+        }
+    }
+
+    fun clearAllData() {
+        sendJob?.cancel()
+        try { engine.close() } catch (_: Throwable) { }
+        readyBackend = ""
+        ModelCatalog.models.forEach { store.delete(it) }
+        prefs.clearAll()
+        messages = emptyList()
+        input = ""
+        selectedId = ModelCatalog.models[0].id
+        downloaded = false
+        errorText = null
+        activity = emptyList()
+        accentId = "blue"
+        autoLoad = true
+        logEvent("مسح كل بيانات التطبيق")
+    }
+
+    fun exportChat() {
+        if (messages.isEmpty()) return
+        val text = messages.joinToString("\n\n") { m ->
+            (if (m.mine) "أنت" else "المساعد") + ":\n" + m.text
+        }
+        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(android.content.Intent.EXTRA_TEXT, text)
+            putExtra(android.content.Intent.EXTRA_SUBJECT, "محادثة AIOS")
+        }
+        try {
+            context.startActivity(android.content.Intent.createChooser(intent, "تصدير المحادثة"))
+        } catch (_: Exception) { }
+        plusOpen = false
+    }
+
+    fun startDownloadAndLoad(model: PhoneModelOption = selected) {
+        selectedId = model.id
         scope.launch {
             downloading = true
             errorText = null
             progress = 0f
             try {
-                val file = store.download(selected) { p -> progress = p }
+                val file = store.download(model) { p -> progress = p }
                 loading = true
                 readyBackend = engine.load(file)
                 downloaded = true
+                logEvent("نزّل نموذج الهاتف ${model.name} وشغّله")
             } catch (e: Throwable) {
                 errorText = e.message ?: "فشل التنزيل أو تحميل النموذج"
             } finally {
@@ -325,6 +417,7 @@ private fun PhoneAiScreen() {
             errorText = null
             try {
                 readyBackend = engine.load(store.fileFor(selected))
+                logEvent("شغّل نموذج الهاتف ${selected.name}")
             } catch (e: Throwable) {
                 errorText = e.message ?: "فشل تحميل النموذج"
             } finally {
@@ -339,6 +432,7 @@ private fun PhoneAiScreen() {
             readyBackend = ""
         }
         store.delete(selected)
+        logEvent("حذف نموذج الهاتف ${selected.name} من الجهاز")
         downloaded = false
         errorText = null
     }
@@ -349,10 +443,12 @@ private fun PhoneAiScreen() {
         plusOpen = false
     }
 
-    fun send() {
-        val q = input.trim()
+    fun send() { sendPrompt(input.trim()) }
+
+    fun sendPrompt(q: String) {
         if (q.isEmpty() || busy || !isReadyForSelected) return
         input = ""
+        logEvent("أرسل رسالة في المحادثة الذكية")
         plusOpen = false
         val withQuestion = messages + ChatMsg(mine = true, text = q) + ChatMsg(mine = false, text = "")
         messages = withQuestion
@@ -410,6 +506,17 @@ private fun PhoneAiScreen() {
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    // زر القائمة (يفتح الدرج الجانبي كالموقع على الهاتف)
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { drawerOpen = true },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("☰", fontSize = 17.sp, color = Color(0xFFF1F5F9))
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
                     // الشعار كشعار الشريط الجانبي بالموقع
                     Box(
                         modifier = Modifier
@@ -449,7 +556,7 @@ private fun PhoneAiScreen() {
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color.White.copy(alpha = 0.04f))
                             .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(12.dp))
-                            .clickable { tab = 1 }
+                            .clickable { section = 6 }
                             .padding(horizontal = 9.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -470,67 +577,23 @@ private fun PhoneAiScreen() {
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("⌄", fontSize = 12.sp, color = Muted)
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    // محادثة جديدة دائرية كإجراء الشريط العلوي
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(gradPrimary)
+                            .clickable { if (!busy) { clearChat(); section = 1 } },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("+", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    }
                 }
                 Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.07f)))
             }
 
-            // ── زر «محادثة جديدة» + تبويبات مساحات العمل (الشريط الجانبي بالموقع) ──
-            Column(modifier = Modifier.padding(horizontal = 12.dp)) {
-                Spacer(modifier = Modifier.height(10.dp))
-                GradientButton(
-                    text = "+  محادثة جديدة",
-                    enabled = !busy && !downloading && !loading,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { clearChat(); tab = 0 },
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("المحادثة الذكية", "نماذج الهاتف").forEachIndexed { idx, label ->
-                        val active = tab == idx
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    if (active) Color(0xFF6366F1).copy(alpha = 0.14f) else Color.Transparent
-                                )
-                                .border(
-                                    1.dp,
-                                    if (active) Indigo400.copy(alpha = 0.25f) else Color.Transparent,
-                                    RoundedCornerShape(12.dp)
-                                )
-                                .clickable { tab = idx }
-                                .padding(horizontal = 10.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (active) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(3.dp)
-                                        .height(20.dp)
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(gradPrimary)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                            }
-                            if (idx == 0) {
-                                LightningIcon(14.dp, if (active) Indigo300 else Muted)
-                            } else {
-                                Text("AI", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = if (active) Indigo300 else Muted)
-                            }
-                            Spacer(modifier = Modifier.width(7.dp))
-                            Text(
-                                label,
-                                fontSize = 12.5.sp,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (active) Color.White else Muted,
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (tab == 0) {
+            if (section == 1) {
                 // ── المحادثة (Chat بالموقع) ──────────────────────────────────
                 if (messages.isEmpty()) {
                     Column(
@@ -588,7 +651,7 @@ private fun PhoneAiScreen() {
                             else -> GradientButton(
                                 text = "تنزيل نموذج الهاتف وتشغيله",
                                 enabled = !downloading && !loading,
-                                onClick = { tab = 1 },
+                                onClick = { section = 6 },
                             )
                         }
                         if (loading) {
@@ -678,7 +741,8 @@ private fun PhoneAiScreen() {
                         ) {
                             listOf(
                                 "محادثة جديدة" to { clearChat() },
-                                "نماذج الهاتف على الجهاز" to { plusOpen = false; tab = 1 },
+                                "نماذج الهاتف على الجهاز" to { plusOpen = false; section = 6 },
+                                "تصدير المحادثة" to { exportChat() },
                             ).forEach { (label, action) ->
                                 Row(
                                     modifier = Modifier
@@ -690,6 +754,8 @@ private fun PhoneAiScreen() {
                                 ) {
                                     if (label.startsWith("محادثة")) {
                                         Text("+", fontSize = 15.sp, color = Indigo300)
+                                    } else if (label.startsWith("تصدير")) {
+                                        Text("txt", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Indigo300)
                                     } else {
                                         Text("AI", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Indigo300)
                                     }
@@ -785,8 +851,8 @@ private fun PhoneAiScreen() {
                         }
                     }
                 }
-            } else {
-                // ── نماذج الهاتف (منتقي النموذج + بطاقة النموذج بالموقع) ─────
+            } else if (section == 6) {
+                // ── مصنع النماذج: نماذج الهاتف الخفيفة فقط (نماذج الكمبيوتر الثقيلة على الكمبيوتر/الموقع) ──
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -952,7 +1018,7 @@ private fun PhoneAiScreen() {
                                 GhostButton(
                                     text = "محادثة جديدة",
                                     enabled = !busy,
-                                    onClick = { clearChat(); tab = 0 },
+                                    onClick = { clearChat(); section = 1 },
                                 )
                             }
                         }
@@ -964,6 +1030,174 @@ private fun PhoneAiScreen() {
                         lineHeight = 17.sp,
                         color = LabelColor,
                         modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                }
+            } else {
+                // ── بقية أقسام المنصة كالموقع تمامًا ──────────────────────────
+                when (section) {
+                    0 -> DashboardSection(
+                        store = prefs,
+                        onGo = { section = it },
+                        onNewChat = { clearChat(); section = 1 },
+                        modelStatus = statusText,
+                        readyBackend = readyBackend,
+                    )
+                    2 -> BuilderSection(prefs, log = { logEvent(it) })
+                    3 -> EducationSection(prefs, log = { logEvent(it) })
+                    4 -> PcSection(prefs, log = { logEvent(it) })
+                    5 -> SettingsSection(
+                        store = prefs,
+                        accentId = accentId,
+                        onAccent = { accentId = it },
+                        autoLoad = autoLoad,
+                        onAutoLoad = { autoLoad = it; prefs.putBool("auto_load", it) },
+                        onOpenSetup = { section = 13 },
+                        onClearAll = { clearAllData() },
+                    )
+                    7 -> LibrarySection(prefs, log = { logEvent(it) })
+                    8 -> ToolkitSection(prefs)
+                    9 -> AdminSection(
+                        store = prefs,
+                        activity = activity,
+                        onClearActivity = { activity = emptyList(); prefs.saveList("activity", emptyList()) },
+                        chatCount = messages.size,
+                    )
+                    10 -> ExamplesSection(onPick = { prompt ->
+                        section = 1
+                        if (isReadyForSelected) sendPrompt(prompt) else input = prompt
+                    })
+                    11 -> ActivitySection(
+                        activity = activity,
+                        onClear = { activity = emptyList(); prefs.saveList("activity", emptyList()) },
+                    )
+                    12 -> WorkflowsSection(
+                        onGo = { section = it },
+                        onNewChat = { clearChat(); section = 1 },
+                    )
+                    else -> SetupSection(
+                        accentId = accentId,
+                        onAccent = { accentId = it },
+                        ready = isReadyForSelected && selected.id == "smollm2-135m",
+                        downloading = downloading,
+                        loading = loading,
+                        progress = progress,
+                        onDownloadRecommended = { startDownloadAndLoad(ModelCatalog.models[0]) },
+                        onEnter = {
+                            prefs.putBool("setup_done", true)
+                            logEvent("أنهى التهيئة الأولية ودخل المنصة")
+                            section = 0
+                        },
+                    )
+                }
+            }
+        }
+
+        // ── الدرج الجانبي (Sidebar بالموقع على الهاتف) ───────────────────────
+        if (drawerOpen) {
+            val drawerModelsMb = remember(downloaded, readyBackend) {
+                ModelCatalog.models.sumOf { if (store.isDownloaded(it)) store.fileFor(it).length() else 0L } / 1048576
+            }
+            Box(
+                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.65f))
+                    .clickable { drawerOpen = false }
+            )
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .width(286.dp)
+                    .fillMaxHeight()
+                    .background(Color(0xFF080C16).copy(alpha = 0.95f))
+                    .border(1.dp, Color.White.copy(alpha = 0.07f))
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 14.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, top = 16.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(gradPrimary),
+                        contentAlignment = Alignment.Center,
+                    ) { LightningIcon(18.dp) }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "AI Operating System",
+                            style = TextStyle(fontSize = 13.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, textDirection = TextDirection.Ltr),
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+                            Box(Modifier.size(6.dp).clip(RoundedCornerShape(999.dp)).background(statusDot))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(statusText, fontSize = 10.5.sp, color = Muted, maxLines = 1)
+                        }
+                    }
+                    Text(
+                        "×", fontSize = 20.sp, color = Muted,
+                        modifier = Modifier.clickable { drawerOpen = false }.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    StatusChip(
+                        when {
+                            isReadyForSelected -> "النموذج: جاهز"
+                            downloaded -> "النموذج: منزّل"
+                            else -> "النموذج: غير منزّل"
+                        },
+                        if (isReadyForSelected || downloaded) 1 else 0,
+                    )
+                    StatusChip("التخزين: ${drawerModelsMb}MB", 2)
+                }
+                Column(modifier = Modifier.padding(horizontal = 12.dp)) {
+                    GradientButton(
+                        text = "+  محادثة جديدة",
+                        enabled = !busy && !downloading && !loading,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { clearChat(); section = 1; drawerOpen = false },
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                SECTIONS.forEach { (idx, title) ->
+                    val active = section == idx
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (active) Color(0xFF6366F1).copy(alpha = 0.14f) else Color.Transparent)
+                            .border(1.dp, if (active) Indigo400.copy(alpha = 0.25f) else Color.Transparent, RoundedCornerShape(12.dp))
+                            .clickable { section = idx; drawerOpen = false }
+                            .padding(horizontal = 10.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (active) {
+                            Box(
+                                Modifier.width(3.dp).height(20.dp).clip(RoundedCornerShape(999.dp)).background(gradPrimary)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                        if (idx == 1) {
+                            LightningIcon(16.dp, if (active) Indigo300 else Muted)
+                        } else {
+                            Text(SECTION_GLYPHS[idx], fontSize = 14.sp, color = if (active) Indigo300 else Muted)
+                        }
+                        Spacer(modifier = Modifier.width(9.dp))
+                        Text(
+                            title,
+                            fontSize = 12.5.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (active) Color.White else Muted,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+                Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    Text("النموذج النشط", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = LabelColor)
+                    Text(selected.name, fontSize = 11.5.sp, color = Muted, modifier = Modifier.padding(top = 3.dp))
+                    Text(
+                        "نماذج الكمبيوتر الثقيلة تبقى على الكمبيوتر والموقع — الهاتف للنماذج الخفيفة فقط.",
+                        fontSize = 10.5.sp, lineHeight = 16.sp, color = LabelColor, modifier = Modifier.padding(top = 6.dp),
                     )
                 }
             }
