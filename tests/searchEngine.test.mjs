@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   planSubQueries, queryVariants, classifyIntent, coverageScore, mergeSources, ensurePartCoverage,
-  passesRelevance, extractNumbersDates, findUncoveredParts, planWithModel,
+  passesRelevance, extractNumbersDates, findUncoveredParts, planWithModel, deepWebSearch,
 } from '../src/lib/searchEngine.js'
 import { keywordTokens } from '../src/weblive.js'
 
@@ -13,6 +13,29 @@ test('planSubQueries splits comparisons into per-city parts', () => {
   assert.match(joined, /القدس/)
   assert.match(joined, /غزة|غزه/)
   assert.match(joined, /نابلس/)
+})
+
+test('weather questions short-circuit to direct weather with no encyclopedia spam', async () => {
+  const origFetch = globalThis.fetch
+  globalThis.fetch = async (url) => {
+    const u = String(url)
+    if (u.includes('geocoding-api.open-meteo.com')) {
+      return { ok: true, status: 200, headers: { get: () => 'application/json' }, text: async () => JSON.stringify({ results: [{ name: 'القدس', admin1: 'منطقة القدس', country: 'إسرائيل', latitude: 31.77, longitude: 35.21 }] }) }
+    }
+    if (u.includes('api.open-meteo.com')) {
+      return { ok: true, status: 200, headers: { get: () => 'application/json' }, text: async () => JSON.stringify({ timezone: 'Asia/Jerusalem', current: { temperature_2m: 18, apparent_temperature: 17, relative_humidity_2m: 60, weather_code: 1, wind_speed_10m: 12, time: '2026-12-08T12:00' }, daily: { time: ['2026-12-08'], temperature_2m_max: [21], temperature_2m_min: [13], precipitation_probability_max: [10] } }) }
+    }
+    throw new Error('unexpected url ' + u)
+  }
+  try {
+    const res = await deepWebSearch('ما حالة الطقس اليوم في القدس؟')
+    assert.ok(res, 'expected a direct weather result')
+    assert.equal(res.kind, 'weather')
+    assert.match(res.notes, /القدس/)
+    assert.match(res.notes, /18/)
+    // لا مصادر موسوعية في النتيجة المباشرة
+    assert.ok(res.sources.every((s) => !/wikipedia/i.test(s.host || '')), JSON.stringify(res.sources))
+  } finally { globalThis.fetch = origFetch }
 })
 
 test('planSubQueries keeps event phrases whole and single questions intact', () => {

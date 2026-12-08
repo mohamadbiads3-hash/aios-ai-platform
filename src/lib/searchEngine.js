@@ -651,19 +651,55 @@ export async function deepWebSearch(query, options = {}) {
   const queryTokens = tokensOf(clean)
   const queryForTokens = queryTokens.length ? queryTokens : keywordTokens(clean)
 
-  // مسارات مباشرة (وقت/عملات/طقس) بالتوازي مع البحث العام — تُدمج لا توقف
+  // تفكيك النتائج إلى مصادر منفردة بروابطها (يُعرّف مبكرًا لاستخدامه في المسار المباشر أيضًا)
+  const flatten = (list) => {
+    const out = []
+    for (const r of list) {
+      const noteLines = String(r.notes || '').split('\n').filter(Boolean)
+      const srcs = Array.isArray(r.sources) ? r.sources : []
+      for (const line of noteLines) {
+        const cleanLine = line.replace(/^-\s*/, '')
+        const urlInLine = cleanLine.match(/\((https?:\/\/[^)\s]+)\)/)?.[1] || ''
+        const bracketTitle = cleanLine.match(/^\[([^\]]+)\]/)?.[1] || ''
+        const matched = bracketTitle ? srcs.find((s) => normAr(s.title).includes(normAr(bracketTitle).replace(/^ويكيبيديا:\s*/, '')) || normAr(bracketTitle).includes(normAr(s.title).replace(/^ويكيبيديا:\s*/, ''))) : null
+        const src = matched || srcs[0] || {}
+        out.push({
+          title: bracketTitle ? `ويكيبيديا: ${bracketTitle}` : r.title,
+          url: urlInLine || src.url || '',
+          host: src.host || (urlInLine ? (() => { try { return new URL(urlInLine).hostname } catch { return '' } })() : ''),
+          notes: cleanLine,
+          kind: r.kind,
+        })
+      }
+      if (!noteLines.length && r.notes) out.push({ title: r.title, url: srcs[0]?.url || '', host: srcs[0]?.host || '', notes: r.notes, kind: r.kind })
+    }
+    return out
+  }
+
+  // مسارات مباشرة (وقت/عملات/طقس) — للطقس: تُحسم أولًا وحدها (Open-Meteo) قبل أي بحث عام،
+  // لأن سؤال الطقس إجابته رقمية فورية ولا تحتاج موسوعات. الباقي بالتوازي.
+  const isWeatherQ = /(طقس|الجو|حرار|مطر|رياح|weather|forecast)/.test(normAr(q))
   const directPromise = (async () => {
     const out = []
     const jobs = []
-    if (wantsTimeInfo(q)) jobs.push(timeLookup(q).then((t) => { if (t) out.push(t) }).catch(() => null))
-    if (wantsCurrencyInfo(q)) jobs.push(currencyLookup(q).then((c) => { if (c) out.push(c) }).catch(() => null))
-    if (/(طقس|الجو|حرار|مطر|رياح|weather|forecast)/.test(normAr(q))) jobs.push(weatherLookup(q).then((w) => { if (w) out.push(w) }).catch(() => null))
+    if (wantsTimeInfo(q)) jobs.push(timeLookup(q).then((t) => { if (t) out.unshift(t) }).catch(() => null))
+    if (wantsCurrencyInfo(q)) jobs.push(currencyLookup(q).then((c) => { if (c) out.unshift(c) }).catch(() => null))
+    if (isWeatherQ) jobs.push(weatherLookup(q).then((w) => { if (w) out.unshift(w) }).catch(() => null))
     await Promise.all(jobs)
     return out
   })()
 
   const collected = []
   const plansUsed = []
+  const seenHosts = new Set()
+
+  // سجل مصدر جديد فقط: يعيد true إن كان المضيف جديدًا على هذا الرد (لمنع تكرار النطاقات)
+  const claimHost = (host) => {
+    const h = String(host || '').toLowerCase()
+    if (!h || seenHosts.has(h)) return false
+    seenHosts.add(h)
+    return true
+  }
 
   // بحث جزء واحد عبر كل المنصات بالتوازي مع circuit breaker لكل منصة
   const searchPart = async (part) => {
@@ -695,6 +731,30 @@ export async function deepWebSearch(query, options = {}) {
 
   // كل الأجزاء (+خطط النموذج) بالتوازي الكامل + المسارات المباشرة (لا تسلسل ولا نوم)
   const allParts = [...new Set([clean, ...parts, ...modelPlans])]
+  // سؤال طقس خالص: النتيجة المباشرة وحدها تكفي (لا نلوثها بمقالات عامة)
+  const directOnly = isWeatherQ || wantsTimeInfo(q) || wantsCurrencyInfo(q)
+  if (directOnly) {
+    const direct = await directPromise
+    if (direct.length) {
+      for (const d of direct) collected.push(d)
+      const flat = flatten(collected)
+      const mergedDirect = mergeSources(flat, queryForTokens, intents, maxSources)
+      const result = {
+        kind: mergedDirect[0]?.kind === 'weather' ? 'weather' : 'web-deep',
+        title: `بحث مباشر — ${clean}`.slice(0, 120),
+        // النص الكامل كما أرجعه lookup المباشر (لا سطور مفككة)
+        notes: direct.map((d) => String(d.notes || '')).join('\n'),
+        sources: mergedDirect.map((m) => ({ title: m.title, url: m.url, host: m.host, kind: m.kind })).filter((s) => s.url),
+        coverage: 1,
+        plans: plansUsed,
+        intents,
+        coverageText: 'نتيجة مباشرة موثقة (طقس/وقت/عملات) — لا حاجة لبحث موسوعات.',
+        elapsedMs: Date.now() - startedAt,
+      }
+      cacheSet(q, result)
+      return result
+    }
+  }
   await Promise.all([
     directPromise.then((d) => { collected.push(...d) }),
     ...allParts.map((p) => searchPart(p)),
@@ -707,33 +767,7 @@ export async function deepWebSearch(query, options = {}) {
     if (off?.notes) collected.push(off)
   }
 
-  // تقييم الصلة: هل تغطي النتائج كل أجزاء السؤال؟
-  // كل سطر نتيجة يُربط برابطه الخاص: نضغط الرابط الظاهر داخل السطر نفسه («(https://...)»)
-  // وإلا نطابق عنوان السطر [العنوان] مع sources النتيجة، وإلا نأخذ أول مصدر —
-  // وإلا انهار كل سطور النتيجة على رابط واحد وحُذفت البقية كتكرار.
-  const flatten = (list) => {
-    const out = []
-    for (const r of list) {
-      const noteLines = String(r.notes || '').split('\n').filter(Boolean)
-      const srcs = Array.isArray(r.sources) ? r.sources : []
-      for (const line of noteLines) {
-        const cleanLine = line.replace(/^-\s*/, '')
-        const urlInLine = cleanLine.match(/\((https?:\/\/[^)\s]+)\)/)?.[1] || ''
-        const bracketTitle = cleanLine.match(/^\[([^\]]+)\]/)?.[1] || ''
-        const matched = bracketTitle ? srcs.find((s) => normAr(s.title).includes(normAr(bracketTitle).replace(/^ويكيبيديا:\s*/, '')) || normAr(bracketTitle).includes(normAr(s.title).replace(/^ويكيبيديا:\s*/, ''))) : null
-        const src = matched || srcs[0] || {}
-        out.push({
-          title: bracketTitle ? `ويكيبيديا: ${bracketTitle}` : r.title,
-          url: urlInLine || src.url || '',
-          host: src.host || (urlInLine ? (() => { try { return new URL(urlInLine).hostname } catch { return '' } })() : ''),
-          notes: cleanLine,
-          kind: r.kind,
-        })
-      }
-      if (!noteLines.length && r.notes) out.push({ title: r.title, url: srcs[0]?.url || '', host: srcs[0]?.host || '', notes: r.notes, kind: r.kind })
-    }
-    return out
-  }
+  // تقييم الصلة: هل تغطي النتائج كل أجزاء السؤال؟ (flatten معرّفة أعلاه)
 
   let merged = mergeSources(flatten(collected), queryForTokens, intents, maxSources)
   // فلترة دقة: حذف الضجيج دون عتبة الصلة (مع بقاء المباشر دائمًا)

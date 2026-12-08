@@ -428,13 +428,20 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
     mutate((prev) => prev.map((m) => (m.id === msgId ? { ...m, thinking: (m.thinking || '') + piece } : m)))
   }, [mutate])
 
-  /* تفكير البحث: سطر لكل خطوة مع مصدرها — يُعرض حيًّا ويبقى كملخص بعد الاكتمال */
-  const appendSearchThought = useCallback((convId, msgId, line) => {
+  /* تفكير البحث: سطر لكل خطوة مع مصدرها — يُعرض حيًّا ويبقى كملخص بعد الاكتمال.
+     منع التكرار: نفس النطاق لا يُعرض مرتين في نفس الرد أبدًا. */
+  const appendSearchThought = useCallback((convId, msgId, line, host) => {
     if (convIdRef.current !== convId || !line) return
     mutate((prev) => prev.map((m) => {
       if (m.id !== msgId) return m
       const thoughts = [...(m.searchThoughts || [])]
-      if (!thoughts.includes(line)) thoughts.push(line)
+      if (thoughts.includes(line)) return m
+      if (host) {
+        const h = String(host).toLowerCase()
+        const already = thoughts.some((t) => t.includes(h))
+        if (already) return m
+      }
+      thoughts.push(line)
       return { ...m, searchThoughts: thoughts }
     }))
   }, [mutate])
@@ -710,9 +717,9 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
               } catch { /* يبقى الاحتياط الفاشل صامتًا وتُستخدم النتائج المتاحة */ }
             }
             if (look.notes) collected.push(queries.length > 1 ? `[جولة ${r + 1}] ${look.notes}` : look.notes)
-            /* تفكير البحث الحي: لكل مصدر سطر «بحثت في X — وجدت Y» */
-            for (const s of (look.sources || []).slice(0, 6)) {
-              appendSearchThought(convId, assistantMsg.id, `بحثت في ${s.host} — ${s.title}`)
+            /* تفكير البحث الحي: لكل مصدر سطر «بحثت في X — وجدت Y» (النطاق مرة واحدة) */
+            for (const s of (look.sources || []).slice(0, 10)) {
+              appendSearchThought(convId, assistantMsg.id, `بحثت في ${s.host} — ${s.title}`, s.host)
             }
             if (look.data?.coverageText) appendSearchThought(convId, assistantMsg.id, look.data.coverageText)
             if (['time', 'weather', 'currency'].includes(look.via)) directResult = look
