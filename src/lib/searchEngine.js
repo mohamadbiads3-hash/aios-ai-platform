@@ -232,6 +232,44 @@ export function mergeSources(results, queryTokens, intents, limit = 8) {
   return merged.slice(0, limit)
 }
 
+/**
+ * ضمان تغطية كل جزء: يحتفظ بأفضل مصدر لكل جزء من السؤال (مدينة/كيان) حتى لا
+ * تطغى مقالات الجزء الأول على الباقي. مثلًا «عدد سكان القدس / غزة / نابلس»
+ * يبقى أفضل مصدر لغزة ونابلس ضمن النتيجة النهائية ولو كانا أضعف صلة عامة.
+ */
+export function ensurePartCoverage(merged, partTokenLists, limit = 8) {
+  if (!Array.isArray(merged) || !merged.length) return merged || []
+  const byScore = [...merged].sort((a, b) => (b.score || 0) - (a.score || 0))
+  const picked = []
+  const seenUrls = new Set()
+  const push = (m) => {
+    if (!m) return false
+    const key = String(m.url || m.title || '').toLowerCase()
+    if (seenUrls.has(key)) return false
+    seenUrls.add(key)
+    picked.push(m)
+    return true
+  }
+  for (const pt of partTokenLists || []) {
+    if (!pt?.length) continue
+    // أفضل مصدر يغطي هذا الجزء تحديدًا (عنوانه أو نصّه يحوي كلمات الجزء)
+    let best = null
+    let bestScore = -1
+    for (const m of byScore) {
+      const s = coverageScore(`${m.title || ''} ${m.notes || ''}`, pt)
+      const total = s + (m.score || 0) * 0.3
+      if (total > bestScore) { bestScore = total; best = m }
+    }
+    if (best && bestScore >= 0.35) push(best)
+  }
+  for (const m of byScore) {
+    if (picked.length >= limit) break
+    push(m)
+  }
+  picked.sort((a, b) => (b.score || 0) - (a.score || 0))
+  return picked.slice(0, limit)
+}
+
 /* ───────────── منصات البحث ───────────── */
 
 function apiBase() {
@@ -530,6 +568,7 @@ export async function deepWebSearch(query, options = {}) {
 
   let merged = mergeSources(flatten(collected), queryForTokens, intents, maxSources)
   const partTokens = parts.map((p) => tokensOf(p)).filter((t) => t.length)
+  merged = ensurePartCoverage(merged, partTokens, maxSources)
   let coveredParts = partTokens.filter((pt) => merged.some((m) => coverageScore(m.notes, pt) >= 0.5)).length
   let coverage = partTokens.length ? coveredParts / partTokens.length : (merged[0]?.score || 0)
 
@@ -560,6 +599,7 @@ export async function deepWebSearch(query, options = {}) {
       await sleep(DEEP_SLEEP_MS)
     }
     merged = mergeSources(flatten(collected), queryForTokens, intents, maxSources)
+    merged = ensurePartCoverage(merged, partTokens, maxSources)
     coveredParts = partTokens.filter((pt) => merged.some((m) => coverageScore(m.notes, pt) >= 0.5)).length
     coverage = partTokens.length ? coveredParts / partTokens.length : (merged[0]?.score || 0)
   }

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  planSubQueries, queryVariants, classifyIntent, coverageScore, mergeSources,
+  planSubQueries, queryVariants, classifyIntent, coverageScore, mergeSources, ensurePartCoverage,
 } from '../src/lib/searchEngine.js'
 import { keywordTokens } from '../src/weblive.js'
 
@@ -52,6 +52,21 @@ test('coverageScore rewards sources containing the asked tokens', () => {
   const bad = coverageScore('زلزال كوتاهية عام 2011 وفيات 3', tokens)
   assert.ok(good > bad, `good=${good} bad=${bad}`)
   assert.ok(good >= 0.5, `good coverage ${good}`)
+})
+
+test('ensurePartCoverage keeps the best source for every city part', () => {
+  const merged = [
+    { title: 'القدس', url: 'https://ar.wikipedia.org/wiki/القدس', host: 'ar.wikipedia.org', notes: 'عدد سكان القدس الشرقية 595000 نسمة سنة 2020', score: 0.95 },
+    { title: 'أخبار', url: 'https://example.com/a', host: 'example.com', notes: 'طقس اليوم مشمس وحار في المنطقة', score: 0.4 },
+    { title: 'غزة', url: 'https://www.albawaba.com/gaza', host: 'www.albawaba.com', notes: 'عدد سكان غزة انخفض خلال عامين حسب الجهاز المركزي للإحصاء الفلسطيني', score: 0.5 },
+    { title: 'نابلس', url: 'https://www.wafa.ps/nablus', host: 'www.wafa.ps', notes: 'عدد سكان نابلس في الضفة الغربية حسب الإحصاء الفلسطيني', score: 0.45 },
+  ]
+  const parts = [keywordTokens('عدد سكان القدس'), keywordTokens('عدد سكان غزة'), keywordTokens('عدد سكان نابلس')]
+  const out = ensurePartCoverage(merged, parts, 8)
+  const urls = out.map((m) => m.url)
+  assert.ok(urls.some((u) => u.includes('القدس')), urls.join(','))
+  assert.ok(urls.some((u) => u.includes('albawaba')), urls.join(','))
+  assert.ok(urls.some((u) => u.includes('wafa')), urls.join(','))
 })
 
 test('mergeSources dedupes by url and ranks relevant first', () => {
