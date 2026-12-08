@@ -5,7 +5,11 @@ import { EducationBoosters } from '../components/boosters/BuilderEduBoost'
 import { detectVideoEffect } from '../lib/sectionBoosters'
 import { buildWanWorkflow, composeWanPrompt, findVideoOutput, wanViewUrl, WAN_MODEL, WAN_NEGATIVE, WAN_STYLES, WAN_TEMPLATES, WAN_RESOLUTIONS, planLongVideo, buildLongScenes, LONG_PROFILES } from '../lib/videoStudio'
 import { useApp } from '../hooks/useAppState'
-import { ollamaChat, cloudChat, keyedCloudChat, comfyGenerate, comfyPing, fileToBase64 } from '../engine'
+import { ollamaChat, cloudChat, cloudVision, keyedCloudChat, comfyGenerate, comfyPing, fileToBase64 } from '../engine'
+import EducationLab from '../components/EducationLab'
+import VideoPlus from '../components/VideoPlus'
+import { storage } from '../lib/storage'
+import { estimateLongVideo } from '../lib/educationLab'
 import { webResearch } from '../weblive'
 import { saveTextFile, saveBlobFile } from '../fileExport'
 import { db } from '../lib/db'
@@ -1101,6 +1105,18 @@ export default function Education() {
     })
   }
 
+  const askVisionEdu = async (prompt, b64) => {
+    if (settings.provider === 'local' && settings.localModel) {
+      return await ollamaChat({
+        model: settings.localModel,
+        messages: [{ role: 'user', content: prompt, images: [b64] }],
+        temperature: 0.3,
+        numCtx: Math.max(settings.numCtx || 8192, 16384),
+      })
+    }
+    return cloudVision({ prompt, imageUrls: [`data:image/png;base64,${b64}`] })
+  }
+
   const stopBusy = () => { try { abortRef.current?.abort() } catch { /* ignore */ } }
 
   const runGenerate = async (label, fn, opts = {}) => {
@@ -1713,6 +1729,12 @@ export default function Education() {
   const [longProfile, setLongProfile] = useState('fast')
   const [longChain, setLongChain] = useState(true)
   const [longTitle, setLongTitle] = useState('')
+  const [longScenesOverride, setLongScenesOverride] = useState(null)
+  const [longCharLock, setLongCharLock] = useState(false)
+  const [longCharDesc, setLongCharDesc] = useState('')
+  const [longDelayMin, setLongDelayMin] = useState(0)
+  const [brandText, setBrandText] = useState('AIOS')
+  const [capOverlay, setCapOverlay] = useState(true)
   const wanAbortRef = useRef(false)
   const comfyBase = String(settings.comfyHost || 'http://127.0.0.1:8188').replace(/\/+$/, '')
   const checkWanModel = async () => {
@@ -1747,9 +1769,10 @@ export default function Education() {
     }
     return null
   }
-  const generateWanVideo = async () => {
-    if (!wanPrompt.trim()) { pushToast('اكتب وصف المقطع أولًا (بالإنجليزية أفضل نتائج)', 'warn'); return }
-    const promptText = composeWanPrompt(wanPrompt, wanStyle)
+  const generateWanVideo = async (promptOverride) => {
+    const baseP = String(promptOverride || wanPrompt).trim()
+    if (!baseP) { pushToast('اكتب وصف المقطع أولًا (بالإنجليزية أفضل نتائج)', 'warn'); return }
+    const promptText = composeWanPrompt(baseP, wanStyle)
     setWanBusy(true)
     wanAbortRef.current = false
     const t0 = Date.now()
@@ -1787,7 +1810,7 @@ export default function Education() {
       const found = await pollWanPrompt(promptId)
       if (found) {
         const clip = {
-          id: promptId, url: wanViewUrl(comfyBase, found), prompt: wanPrompt.trim(), fullPrompt: promptText,
+          id: promptId, url: wanViewUrl(comfyBase, found), prompt: baseP, fullPrompt: promptText,
           style: wanStyle, seed, at: new Date().toLocaleString('ar'), frames: wanFrames, fps: wanFps, res: wanRes, startImage: Boolean(startImageName),
         }
         setWanClips((prev) => [clip, ...prev].slice(0, 24))
@@ -1917,13 +1940,97 @@ export default function Education() {
     if (!blob) throw new Error('تعذّر التقاط آخر إطار')
     return new File([blob], 'aios-prev-last-frame.png', { type: 'image/png' })
   }
+  const captureClipThumb = async (clip) => {
+    try {
+      const v = document.createElement('video')
+      v.crossOrigin = 'anonymous'; v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = clip.url
+      await new Promise((resolve, reject) => { v.onloadedmetadata = resolve; v.onerror = reject; window.setTimeout(() => reject(new Error('انتهت مهلة تحميل المقطع')), 30000) })
+      const target = Math.min(Math.max(0, (v.duration || 2) * 0.3), Math.max(0, (v.duration || 2) - 0.1))
+      await new Promise((resolve) => { v.onseeked = resolve; v.currentTime = target })
+      const cv = document.createElement('canvas')
+      cv.width = v.videoWidth || 832; cv.height = v.videoHeight || 480
+      cv.getContext('2d').drawImage(v, 0, 0)
+      const blob = await new Promise((resolve) => cv.toBlob(resolve, 'image/png'))
+      if (!blob) throw new Error('تعذّر التقاط الإطار')
+      await saveBlobFile(blob, 'غلاف-الفيديو.png')
+      pushToast('نُزّلت صورة الغلاف', 'ok')
+    } catch (e) {
+      pushToast(`تعذّر التقاط الغلاف: ${e?.message || 'خطأ'} — قد يمنع CORS قراءة إطار المقطع البعيد`, 'warn')
+    }
+  }
+  const speakStudioText = (text) => {
+    try {
+      window.speechSynthesis?.cancel()
+      const chunks = String(text || '').match(/[^.!?؟\n]{1,180}(?:[.!?؟]|$)/g) || [String(text || '')]
+      let i = 0
+      const next = () => {
+        if (i >= chunks.length) return
+        const u = new SpeechSynthesisUtterance(chunks[i]); i += 1
+        u.lang = 'ar-SA'
+        const v = window.speechSynthesis.getVoices().find((x) => (x.lang || '').startsWith('ar'))
+        if (v) u.voice = v
+        u.onend = next; u.onerror = next
+        window.speechSynthesis.speak(u)
+      }
+      next()
+    } catch { /* ignore */ }
+  }
+  const notifyVideoDone = (msg) => {
+    try { if ('Notification' in window && Notification.permission === 'granted') new Notification('AIOS — اكتمل الفيديو', { body: msg }) } catch { /* ignore */ }
+  }
+  const shareWanClip = async (clip) => {
+    try {
+      const resp = await fetch(clip.url)
+      if (!resp.ok) throw new Error(`http ${resp.status}`)
+      const blob = await resp.blob()
+      const file = new File([blob], 'aios-video.webm', { type: blob.type || 'video/webm' })
+      const uploaded = await storage.upload(file, file.name)
+      try { await navigator.clipboard.writeText(uploaded.url) } catch { /* ignore */ }
+      pushToast('نُسخ رابط المشاركة العام للفيديو', 'ok')
+    } catch (e) {
+      pushToast(`تعذّر الرفع للمشاركة: ${e?.message || 'خطأ'} — سجّل الدخول أولًا أو نزّل المقطع وشاركه بنفسك`, 'warn')
+    }
+  }
+  const downloadLessonPack = async (clip) => {
+    try {
+      const zip = new JSZip()
+      zip.file('README.txt', `حزمة درس فيديو AIOS\n\nالمقطع: ${clip.prompt || ''}\nالوصف الكامل: ${clip.fullPrompt || ''}\n\nالمشاهد:\n${(longScenesOverride || []).map((s, i) => `${i + 1}. ${s.prompt}`).join('\n') || '(مشاهد تلقائية من الوصف)'}\n\nللاختبار من الفيديو: افتح «مختبر الفيديو+» في قسم التعليم وولّد سيناريو من نص الدرس ثم «اختبار من الفيديو».`)
+      try {
+        const resp = await fetch(clip.url)
+        if (resp.ok) zip.file('الفيديو.webm', await resp.blob())
+      } catch { /* المقطع البعيد قد يمنع CORS — الحزمة تبقى بالمشاهد */ }
+      const blob = await zip.generateAsync({ type: 'blob' })
+      await saveBlobFile(blob, 'حزمة-درس-فيديو.zip')
+      pushToast('نُزّلت حزمة الدرس (فيديو إن أمكن + المشاهد)', 'ok')
+    } catch (e) {
+      pushToast(`تعذّر إنشاء الحزمة: ${e?.message || 'خطأ'}`, 'warn')
+    }
+  }
+  const storyboardScenes = () => longScenesOverride || buildLongScenes(
+    wanPrompt.trim() || 'a continuously flowing cinematic scene',
+    planLongVideo({ durationSec: longDuration, frames: (LONG_PROFILES[longProfile] || LONG_PROFILES.fast).frames, fps: (LONG_PROFILES[longProfile] || LONG_PROFILES.fast).fps }).segCount,
+    wanStyle,
+  )
+  const setStoryboard = (fn) => setLongScenesOverride(fn([...storyboardScenes()]))
   const generateLongVideo = async () => {
     const basePrompt = wanPrompt.trim()
     if (!basePrompt) { pushToast('اكتب وصف الفيديو الطويل أولًا', 'warn'); return }
     if (wanBusy) return
+    try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {}) } catch { /* ignore */ }
+    if (longDelayMin > 0) {
+      const mins = longDelayMin
+      setLongDelayMin(0)
+      pushToast(`مجدول: سيبدأ توليد الفيديو الطويل بعد ${mins} دقيقة — أبقِ هذه الصفحة مفتوحة`, 'info')
+      setWanProgress(`مجدول: يبدأ التوليد بعد ${mins} دقيقة…`)
+      window.setTimeout(() => generateLongVideo(), mins * 60000)
+      return
+    }
     const profile = LONG_PROFILES[longProfile] || LONG_PROFILES.fast
     const plan = planLongVideo({ durationSec: longDuration, frames: profile.frames, fps: profile.fps })
-    const scenes = buildLongScenes(basePrompt, plan.segCount, wanStyle)
+    let scenes = longScenesOverride?.length ? longScenesOverride.map((s, i) => ({ index: i, prompt: s.prompt })) : buildLongScenes(basePrompt, plan.segCount, wanStyle)
+    if (longCharLock && longCharDesc.trim()) {
+      scenes = scenes.map((s) => ({ ...s, prompt: `${s.prompt}, consistent character: ${longCharDesc.trim()}, same face, hairstyle and outfit in every scene` }))
+    }
     const res = { width: profile.width, height: profile.height }
     setWanBusy(true)
     wanAbortRef.current = false
@@ -1982,6 +2089,7 @@ export default function Education() {
           setWanClips((prev) => [merged, ...prev].slice(0, 24))
           setWanPreview(merged)
           pushToast(`اكتمل الفيديو الطويل: ${made.length} مقاطع مدمجة (~${plan.totalSec} ثانية)`, 'ok')
+          notifyVideoDone(`اكتمل الفيديو الطويل: ${made.length} مقاطع (~${plan.totalSec} ثانية) جاهز في الاستوديو`)
         }
       } else if (made.length === 1) {
         setWanPreview(made[0])
@@ -2230,7 +2338,9 @@ export default function Education() {
         const shots = ['wide establishing shot', 'close cinematic shot', 'low angle tracking shot', 'high angle revealing shot', 'dramatic push-in shot', 'side tracking shot', 'aerial sweeping shot', 'final hero shot']
         for (let i = scenePrompts.length; i < wantedScenes; i += 1) scenePrompts.push(`${basePrompt}, ${shots[i % shots.length]}, scene ${i + 1} of ${wantedScenes}, dynamic cinematic composition, vivid colors`)
       }
-      scenePrompts = scenePrompts.slice(0, wantedScenes).map((prompt) => `${prompt}, same main subject and consistent style in every scene, photorealistic cinematic film still, coherent story, no text, no letters, no numbers, no watermark, no logo, no signs`)
+      scenePrompts = scenePrompts.slice(0, wantedScenes).map((prompt) => videoEffect === 'whiteboard'
+        ? `${prompt}, hand-drawn whiteboard explanation, marker sketches and simple diagrams drawn on a clean white board, educational explainer style, consistent handwriting style, no watermark, no logo`
+        : `${prompt}, same main subject and consistent style in every scene, photorealistic cinematic film still, coherent story, no text, no letters, no numbers, no watermark, no logo, no signs`)
       const captionPool = [`بداية الرحلة: ${basePrompt}`, 'تقترب الكاميرا من قلب الحدث', 'تتسع اللقطة ويظهر المشهد كاملًا', 'لحظة الذروة في القصة', 'تغيّر سريع في زاوية النظر', 'نتتبع الحركة من الجانب', 'منظر شامل يكشف الاتساع', 'خاتمة بصرية قوية']
       sceneCaptions = Array.from({ length: wantedScenes }, (_, i) => sceneCaptions[i] || String(captionPool[i] || basePrompt).slice(0, 110))
       const resParts = String(videoRes || '1280x720').split('x').map((n) => Number(n))
@@ -2556,6 +2666,21 @@ export default function Education() {
         cx.drawImage(im, -dw / 2, -dh / 2, dw, dh)
         cx.restore()
         cx.globalAlpha = 1
+        if (brandText.trim()) {
+          try {
+            cx.save()
+            cx.globalAlpha = Math.max(0.15, Math.min(1, alpha))
+            cx.font = `800 ${Math.round(W * 0.028)}px Tahoma, Arial`
+            cx.textAlign = 'left'
+            const tw = cx.measureText(brandText.trim()).width
+            cx.fillStyle = 'rgba(0,0,0,.45)'
+            cx.beginPath(); cx.roundRect(14, 14, tw + 26, 40, 10); cx.fill()
+            cx.fillStyle = '#fff'
+            cx.fillText(brandText.trim(), 27, 42)
+            cx.restore()
+            cx.globalAlpha = 1
+          } catch { /* ignore */ }
+        }
       }
       const renderAt = (el) => {
         const clamped = Math.max(0, Math.min(total - 1, el))
@@ -2579,7 +2704,7 @@ export default function Education() {
         const elapsedSec = clamped / 1000
         const sceneEffect = videoEffect === 'auto'
           ? detectVideoEffect(`${scenePrompts[idx] || ''} ${sceneCaptions[idx] || ''} ${basePrompt}`)
-          : videoEffect
+          : videoEffect === 'whiteboard' ? 'none' : videoEffect
         if (sceneEffect !== 'none') drawDepthLayer(elapsedSec, local)
         drawLiveEffect(sceneEffect, elapsedSec)
         cx.fillStyle = vignette
@@ -2862,12 +2987,14 @@ export default function Education() {
             { id: 'slides', label: 'مجموعة شرائح', icon: 'Presentation' },
             { id: 'video', label: 'فيديو ذكاء اصطناعي', icon: 'Clapperboard' },
             { id: 'videostudio', label: 'استوديو فيديو حقيقي', icon: 'Film' },
+            { id: 'videolab', label: 'مختبر فيديو+', icon: 'Wand2' },
             { id: 'mindmap', label: 'خريطة ذهنية', icon: 'Brain' },
             { id: 'chart', label: 'مخطط بياني', icon: 'BarChart3' },
             { id: 'timeline', label: 'خط زمني', icon: 'History' },
             { id: 'reports', label: 'تقارير', icon: 'FileText', badge: 'جديد' },
             { id: 'study', label: 'تلخيص وشرح وخطة', icon: 'BookOpen' },
             { id: 'boost', label: 'أدوات مذاكرة ذكية', icon: 'Sparkles' },
+            { id: 'edulab', label: 'مختبر التعلم الذكي', icon: 'FlaskConical' },
           ].map((t) => (
             <button
               key={t.id}
@@ -2897,6 +3024,10 @@ export default function Education() {
             <p className="min-w-0 flex-1 break-words text-[11.5px] leading-relaxed text-rose-100">{errorText}</p>
             <button type="button" onClick={() => setErrorText('')} aria-label="إغلاق التنبيه" className="shrink-0 text-rose-300 hover:text-white"><Icon name="X" size={13} /></button>
           </div>
+        )}
+
+        {tab === 'edulab' && (
+          <EducationLab ask={callAI} askVision={askVisionEdu} pushToast={pushToast} topic={topic} sourceText={sourceText} />
         )}
 
         {tab === 'exam' && (
@@ -3764,6 +3895,52 @@ export default function Education() {
                   <p className="mt-1.5 text-[10px] leading-relaxed text-slate-500" role="status">
                     الخطة: {planLongVideo({ durationSec: longDuration, frames: (LONG_PROFILES[longProfile] || LONG_PROFILES.fast).frames, fps: (LONG_PROFILES[longProfile] || LONG_PROFILES.fast).fps }).segCount} مقاطع × ~{planLongVideo({ durationSec: longDuration, frames: (LONG_PROFILES[longProfile] || LONG_PROFILES.fast).frames, fps: (LONG_PROFILES[longProfile] || LONG_PROFILES.fast).fps }).segSec} ثانية = ~{planLongVideo({ durationSec: longDuration, frames: (LONG_PROFILES[longProfile] || LONG_PROFILES.fast).frames, fps: (LONG_PROFILES[longProfile] || LONG_PROFILES.fast).fps }).totalSec} ثانية في ملف واحد مدمج. الزمن التقديري بالملف المختار: نحو {Math.round(planLongVideo({ durationSec: longDuration, frames: (LONG_PROFILES[longProfile] || LONG_PROFILES.fast).frames, fps: (LONG_PROFILES[longProfile] || LONG_PROFILES.fast).fps }).segCount * (LONG_PROFILES[longProfile] || LONG_PROFILES.fast).estMinPerSeg)} دقائق توليد على RTX 4060 (قياس فعلي: المقطع السريع الأول 36 ثانية) — يمكنك الإيقاف في أي وقت والمقاطع المنجزة تبقى في السجل للدمج اليدوي أو المتابعة لاحقًا.
                   </p>
+                  <div className="mt-3 rounded-xl border border-white/[0.08] bg-black/20 p-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-[11.5px] font-extrabold text-white">لوحة القصة — عدّل المشاهد قبل التوليد</p>
+                      <span className="ms-auto text-[10px] text-slate-400">{storyboardScenes().length} مشهد · ~{estimateLongVideo(storyboardScenes().length, LONG_PROFILES[longProfile] || LONG_PROFILES.fast).minutes} دقيقة · ~{estimateLongVideo(storyboardScenes().length, LONG_PROFILES[longProfile] || LONG_PROFILES.fast).sizeMb}MB</span>
+                    </div>
+                    <div className="mt-2 space-y-1.5 max-h-60 overflow-y-auto scroll-thin pe-1">
+                      {storyboardScenes().map((s, i) => (
+                        <div key={i} className="flex items-start gap-1.5">
+                          <span className="mt-1.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-indigo-500/20 text-[10px] font-black text-indigo-100">{i + 1}</span>
+                          <textarea dir="ltr" rows={2} value={s.prompt} aria-label={`وصف المشهد ${i + 1}`} onChange={(e) => setStoryboard((base) => base.map((x, xi) => xi === i ? { ...x, prompt: e.target.value } : x))} className="flex-1 rounded-lg border border-white/[0.08] bg-black/25 px-2 py-1.5 text-[10.5px] leading-relaxed text-slate-100 outline-none resize-y" />
+                          <div className="flex flex-col gap-1">
+                            <button type="button" aria-label="تقديم المشهد" disabled={i === 0} onClick={() => setStoryboard((base) => { const n = [...base]; const t = n[i - 1]; n[i - 1] = n[i]; n[i] = t; return n })} className="rounded-md border border-white/10 px-1.5 py-0.5 text-[10px] text-slate-300 disabled:opacity-30">↑</button>
+                            <button type="button" aria-label="تأخير المشهد" disabled={i === storyboardScenes().length - 1} onClick={() => setStoryboard((base) => { const n = [...base]; const t = n[i + 1]; n[i + 1] = n[i]; n[i] = t; return n })} className="rounded-md border border-white/10 px-1.5 py-0.5 text-[10px] text-slate-300 disabled:opacity-30">↓</button>
+                            <button type="button" aria-label="حذف المشهد" onClick={() => setStoryboard((base) => base.filter((_, xi) => xi !== i))} className="rounded-md border border-white/10 px-1.5 py-0.5 text-[10px] text-rose-300">×</button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      <button type="button" className={ghostBtn} onClick={() => setStoryboard((base) => [...base, { prompt: '' }])}>+ مشهد جديد</button>
+                      {longScenesOverride && <button type="button" className={ghostBtn} onClick={() => setLongScenesOverride(null)}>استعادة المشاهد التلقائية</button>}
+                    </div>
+                    <label className="mt-3 flex items-center gap-2 text-[11.5px] font-bold text-slate-300">
+                      <input type="checkbox" checked={longCharLock} onChange={(e) => setLongCharLock(e.target.checked)} className="h-4 w-4 accent-emerald-400" />
+                      شخصية ثابتة عبر كل المشاهد (قفل الشخصية)
+                    </label>
+                    {longCharLock && <input dir="ltr" value={longCharDesc} onChange={(e) => setLongCharDesc(e.target.value)} placeholder="Character in English: a young girl with long black hair, school uniform" className={`${fieldCls} mt-1.5 text-left`} aria-label="وصف الشخصية الثابت بالإنجليزية" />}
+                    <div className="grid grid-cols-2 gap-2 mt-3">
+                      <div>
+                        <label htmlFor="edu-long-delay" className={labelCls}>بدء التوليد بعد (دقائق)</label>
+                        <input id="edu-long-delay" type="number" min="0" max="180" value={longDelayMin} onChange={(e) => setLongDelayMin(Math.max(0, Number(e.target.value) || 0))} className={fieldCls} />
+                        <p className="text-[9.5px] text-slate-500 mt-1">0 = فورًا — للجدولة أبقِ الصفحة مفتوحة</p>
+                      </div>
+                      <div>
+                        <label htmlFor="edu-brand" className={labelCls}>شعار يظهر فوق المعاينة</label>
+                        <input id="edu-brand" value={brandText} onChange={(e) => setBrandText(e.target.value)} className={fieldCls} placeholder="AIOS" />
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-3">
+                      <span className="text-[10.5px] font-bold text-slate-400">إضاءة:</span>
+                      {[['سينمائي دافئ', 'cinematic warm golden lighting'], ['نهار مشرق', 'bright daylight, soft natural light'], ['ليلي درامي', 'dramatic night lighting, moody atmosphere']].map(([l, s]) => (
+                        <button key={l} type="button" className="rounded-full border border-white/[0.09] bg-white/[0.03] px-2.5 py-2 text-[10.5px] font-bold text-slate-200 hover:text-white" onClick={() => setWanPrompt((p) => p.trim() ? `${p}, ${s}` : s)}>{l}</button>
+                      ))}
+                      <label className="ms-auto flex items-center gap-1.5 text-[11px] font-bold text-slate-300"><input type="checkbox" checked={capOverlay} onChange={(e) => setCapOverlay(e.target.checked)} className="h-4 w-4 accent-emerald-400" /> ترجمة فوق المعاينة</label>
+                    </div>
+                  </div>
                   <button type="button" onClick={generateLongVideo} disabled={wanBusy} className={`${primaryBtn} mt-2 w-full justify-center`}>
                     <Icon name="Film" size={14} /> {wanBusy ? 'جارٍ التوليد الطويل…' : `ولّد فيديو طويلًا (${longDuration} ثانية)`}
                   </button>
@@ -3775,12 +3952,21 @@ export default function Education() {
                 <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4">
                   {wanPreview ? (
                     <div>
-                      <video key={wanPreview.id} src={wanPreview.url} controls playsInline className="w-full rounded-xl bg-black" />
+                      <div className="relative">
+                        <video key={wanPreview.id} src={wanPreview.url} controls playsInline className="w-full rounded-xl bg-black" />
+                        {brandText.trim() && <span className="absolute top-2.5 start-2.5 rounded-lg bg-black/55 px-2 py-1 text-[11px] font-black text-white backdrop-blur pointer-events-none">{brandText}</span>}
+                        {capOverlay && <span className="absolute bottom-12 inset-x-3 text-center text-[13px] font-bold text-white [text-shadow:0_1px_8px_rgba(0,0,0,.95)] line-clamp-2 pointer-events-none">{wanPreview.fullPrompt || wanPreview.prompt}</span>}
+                      </div>
                       <p className="mt-2 text-[10.5px] leading-relaxed text-slate-400" dir="auto">{wanPreview.prompt}{wanPreview.res ? ` · ${wanPreview.res}` : ''}{wanPreview.frames ? ` · ${wanPreview.frames} إطارًا` : ''} · {wanPreview.at}</p>
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         <a href={wanPreview.url} download="aios-wan-video.webm" className={primaryBtn}><Icon name="Download" size={12} /> تنزيل المقطع</a>
                         <button type="button" onClick={() => sendWanClipToChat(wanPreview)} className={ghostBtn}><Icon name="Send" size={12} /> إرسال إلى المحادثة</button>
+                        <button type="button" onClick={() => speakStudioText(wanPreview.fullPrompt || wanPreview.prompt)} className={ghostBtn}><Icon name="Volume2" size={12} /> نطق الوصف</button>
+                        <button type="button" onClick={() => captureClipThumb(wanPreview)} className={ghostBtn}><Icon name="Image" size={12} /> لقطة مصغرة</button>
+                        <button type="button" onClick={() => shareWanClip(wanPreview)} className={ghostBtn}><Icon name="Share2" size={12} /> رابط مشاركة</button>
+                        <button type="button" onClick={() => downloadLessonPack(wanPreview)} className={ghostBtn}><Icon name="Download" size={12} /> حزمة الدرس ZIP</button>
                       </div>
+                      <p className="mt-1.5 text-[9.5px] text-slate-500">الشعار والترجمة يظهران فوق المعاينة هنا — ملف المقطع نفسه يبقى كما ولّده النموذج دون حرق بصري.</p>
                     </div>
                   ) : (
                     <div className="flex min-h-[220px] flex-col items-center justify-center p-6 text-center">
@@ -3810,6 +3996,9 @@ export default function Education() {
                               <button type="button" onClick={() => setWanPreview(clip)} className={ghostBtn}>عرض</button>
                               <a href={clip.url} download="aios-wan-video.webm" className={ghostBtn}><Icon name="Download" size={11} /> تنزيل</a>
                               <button type="button" onClick={() => sendWanClipToChat(clip)} className={ghostBtn}><Icon name="Send" size={11} /> للمحادثة</button>
+                              <button type="button" disabled={wanBusy || !clip.fullPrompt} onClick={() => generateWanVideo(clip.fullPrompt)} className={ghostBtn} title="أعد توليد هذا المقطع وحده بوصفه الكامل"><Icon name="RefreshCw" size={11} /> إعادة توليد</button>
+                              <button type="button" onClick={() => captureClipThumb(clip)} className={ghostBtn} title="تنزيل إطار كغلاف"><Icon name="Image" size={11} /> لقطة</button>
+                              <button type="button" onClick={() => shareWanClip(clip)} className={ghostBtn} title="رفع ونسخ رابط مشاركة عام"><Icon name="Share2" size={11} /> مشاركة</button>
                               <button type="button" aria-label="حذف من القائمة" onClick={() => { setWanClips((prev) => prev.filter((c) => c.id !== clip.id)); if (wanPreview?.id === clip.id && !String(clip.url).startsWith('blob:')) setWanPreview(null) }} className={ghostBtn}><Icon name="Trash2" size={11} /></button>
                             </div>
                           </div>
@@ -3822,6 +4011,15 @@ export default function Education() {
               </section>
             </div>
           </div>
+        )}
+
+        {tab === 'videolab' && (
+          <VideoPlus
+            ask={callAI}
+            pushToast={pushToast}
+            onUseScenes={(scenes) => { setLongScenesOverride(scenes.map((s) => ({ prompt: s.promptEn || s.narration || '' }))); setTab('videostudio'); pushToast('نُقلت المشاهد إلى لوحة قصة الاستوديو الحقيقي — عدّلها ثم ولّد', 'ok') }}
+            onShortPlan={(scenes) => { setLongDuration(30); setLongScenesOverride(scenes.slice(0, 4).map((s) => ({ prompt: s.promptEn || s.narration || '' }))); setTab('videostudio'); pushToast('خطة النسخة المختصرة 30 ثانية جاهزة في الاستوديو', 'ok') }}
+          />
         )}
 
         {tab === 'video' && (
@@ -3893,6 +4091,7 @@ export default function Education() {
                     <option value="leaves">أوراق متساقطة</option>
                     <option value="fireflies">يراعات مضيئة</option>
                     <option value="dust">غبار ضوئي</option>
+                    <option value="whiteboard">سبورة بيضاء — صور شرح مرسومة كتابةً على سبورة</option>
                     <option value="none">بلا تأثير — حركة كاميرا فقط</option>
                   </select>
                 </div>
@@ -3917,6 +4116,10 @@ export default function Education() {
                   <input type="checkbox" checked={videoEndCard} onChange={(e) => setVideoEndCard(e.target.checked)} className="h-4 w-4 accent-emerald-400" />
                   بطاقة خلاصة ختامية في نهاية الفيديو
                 </label>
+                <div>
+                  <label htmlFor="edu-video-brand" className={labelCls}>شعار القناة/المدرسة (يُطبع داخل كل مشهد)</label>
+                  <input id="edu-video-brand" value={brandText} onChange={(e) => setBrandText(e.target.value)} className={fieldCls} placeholder="AIOS" />
+                </div>
                 <button type="button" onClick={generateVideo} disabled={videoBusy} className={`${primaryBtn} w-full justify-center`}><Icon name="Clapperboard" size={14} /> {videoBusy ? 'جارٍ التوليد…' : 'ولّد الفيديو'}</button>
                 {videoProgress ? <p className="text-center text-[11px] font-bold text-emerald-200" role="status">{videoProgress}</p> : null}
                 <p className="text-[10px] leading-relaxed text-slate-500">مشاهد متحركة حقيقية: صور مولّدة أو صورك + حركة كاميرا متنوعة (زوم وبان وميلان) + طبقة عمق أمامية متحركة + تأثير حي لكل مشهد يُختار من وصفه (مطر متساقط بقطرات ودوائر ماء، ثلج يتمايل، أمواج متداخلة، نجوم متلألئة، أوراق دوّارة، يراعات مضيئة) + تعليقات عربية تظهر كلمةً كلمة أثناء الشرح + بطاقة خلاصة ختامية — وتسجيل محلي WebM في متصفحك بلا خادم وبلا مفتاح.</p>

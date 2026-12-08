@@ -20,6 +20,10 @@ export const WAN_STYLES = [
   { id: 'retro', label: 'أنمي تسعينات', suffix: '1990s retro anime aesthetic, film grain, nostalgic color palette, hand-drawn cel animation' },
   { id: 'paper', label: 'قصاصات ورقية', suffix: 'paper cutout stop-motion collage style, layered paper textures, crafty handmade world' },
   { id: 'pixel', label: 'بكسل آرت', suffix: 'detailed pixel art animation, retro game sprite style, limited vivid palette' },
+  { id: 'whiteboard', label: 'سبورة بيضاء مرسومة', suffix: 'whiteboard hand-drawn explanation, marker sketches and diagrams drawn live on a white board, educational explainer style' },
+  { id: 'anatomy', label: 'تشريح طبي متحرك', suffix: 'clean medical anatomy animation, labeled organ cutaways in style, soft clinical lighting, educational healthcare visualization' },
+  { id: 'historical', label: 'إعادة بناء تاريخية', suffix: 'epic historical reconstruction, period-accurate costumes and sets, cinematic golden-hour light, reverent documentary mood' },
+  { id: 'cinematic-edu', label: 'سينمائي تعليمي', suffix: 'cinematic educational film lighting, shallow depth of field, warm practical lights, polished explainer cinematography' },
 ]
 
 export const WAN_TEMPLATES = [
@@ -35,6 +39,11 @@ export const WAN_TEMPLATES = [
   { id: 'future-city', label: 'مدينة مستقبلية', prompt: 'A futuristic city at dusk with flying vehicles, holographic billboards, people walking on glowing streets, rain reflections on the pavement, sweeping aerial camera flight' },
   { id: 'ocean-deep', label: 'أعماق المحيط', prompt: 'Deep ocean exploration, a scuba diver swimming among coral reefs and turtles, sun rays piercing blue water, schools of fish swirling around, serene underwater cinematography' },
   { id: 'geometry', label: 'أشكال هندسية', prompt: 'Colorful 3D geometric shapes rotating and assembling in space, triangles forming pyramids, circles becoming spheres, clean educational math animation on a dark background, smooth transformations' },
+  { id: 'experiment', label: 'تجربة علمية', prompt: 'A science experiment in a bright school laboratory: a student in safety goggles mixes liquids in beakers, bubbles and gentle vapor rise, thermometer readings change, step-by-step educational demonstration, clean bench and clear glassware' },
+  { id: 'history-scene', label: 'مشهد تاريخي', prompt: 'Ancient civilization scene at golden hour: scholars writing on scrolls in a grand library courtyard, people in period clothing walking between stone arches, dust motes in warm light shafts, epic historical reconstruction' },
+  { id: 'book-summary', label: 'كتاب في دقيقة', prompt: 'A fast-paced visual book summary: key scenes from a classic novel flowing one after another, characters evolving with the story, warm cinematic transitions, chapter-like progression from beginning to a satisfying final scene' },
+  { id: 'english-lesson', label: 'درس إنجليزية', prompt: 'A friendly English teacher in a bright modern classroom pointing at a whiteboard with simple drawings, students raising hands eagerly, speech-friendly educational scene, cheerful natural light' },
+  { id: 'earth-rotation', label: 'دوران الأرض', prompt: 'Planet Earth rotating in space with day and night terminator line moving across continents, sun rays hitting one hemisphere, clouds drifting, majestic educational astronomy visualization' },
 ]
 
 export const WAN_RESOLUTIONS = {
