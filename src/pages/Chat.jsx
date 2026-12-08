@@ -13,6 +13,7 @@ import {
 } from '../engine'
 import { storage } from '../lib/storage'
 import { wantsTimeInfo, fetchUrlText } from '../weblive'
+import { runLocalTool } from '../lib/chatTools'
 import { useRecognition, useSpeaking } from '../hooks/useSpeech'
 import { saveGeneratedImage, saveTextFile, saveBlobFile } from '../fileExport'
 
@@ -498,7 +499,13 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
     if (compareMode) typed = typed.replace(/^\/قارن\s+/, '').trim()
     if (!typed || busy) return
     try { rememberFromText(typed) } catch { /* ignore */ }
-    if (!navigator.onLine) {
+    /* أدوات المنصة المحلية مدمجة في المحادثة بصمت: تُنفَّذ فورًا من نص الرسالة
+       (كلمات مرور، تحويلات، حسابات…) دون نموذج أو اتصال أو أي واجهة إضافية */
+    let localToolText = null
+    if (!attachments.length) {
+      try { localToolText = await runLocalTool(typed) } catch { localToolText = null }
+    }
+    if (!navigator.onLine && !localToolText) {
       enqueueOffline(typed)
       setQueueCount(loadOfflineQueue().length)
       setDraft('')
@@ -509,7 +516,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
       || (settings.provider === 'cloudkey' && !settings.cloudModel)
       || (settings.provider === 'cloud' && !settings.cloudModel)
     const wantsWebAlone = !!settings.webSearch && (activeCaps.some((c) => c.id === 'web-search' || c.mode === 'web') || needsFreshInfo(typed) || wantsTimeInfo(typed) || /https?:\/\//.test(typed) || /^\s*\/(بحث|search)\b/.test(typed))
-    if (missingModel && !wantsWebAlone) {
+    if (missingModel && !wantsWebAlone && !localToolText) {
       pushToast(settings.provider === 'local' ? 'اختر نموذجاً محلياً أولاً' : settings.provider === 'cloudkey' ? 'اختر مزوّداً ونموذجاً سحابياً من الإعدادات أولاً' : 'اختر نموذج Manus من إعدادات النماذج أولاً', 'warn')
       return
     }
@@ -603,7 +610,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
       let notes = ''
       let sources = []
       let directResult = null
-      const wantWeb = !!settings.webSearch && !urlSources.length && (activeCaps.some((c) => c.id === 'web-search' || c.mode === 'web') || needsFreshInfo(typed) || wantsTimeInfo(typed) || /https?:\/\//.test(typed) || /^\s*\/(بحث|search)\b/.test(typed))
+      const wantWeb = !localToolText && !!settings.webSearch && !urlSources.length && (activeCaps.some((c) => c.id === 'web-search' || c.mode === 'web') || needsFreshInfo(typed) || wantsTimeInfo(typed) || /https?:\/\//.test(typed) || /^\s*\/(بحث|search)\b/.test(typed))
       if (wantWeb) {
         setStage(convId, assistantMsg.id, STAGE_LABEL.search, 'active')
         /* القدرة الخارقة «الباحث المعمّق» تُجري جولتي بحث حقيقيتين بزوايا مختلفة */
@@ -655,7 +662,10 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
       }
 
       throwIfStopped()
-      if (missingModel) {
+      if (localToolText) {
+        patchAssistant(convId, assistantMsg.id, { content: localToolText, streaming: false })
+        finalText = localToolText
+      } else if (missingModel) {
         setStage(convId, assistantMsg.id, STAGE_LABEL.search, notes ? 'done' : 'fail')
         finalText = notes
           ? `### نتائج بحث الويب\n\n**الموضوع:** ${typed}\n\n${notes}\n\n---\n_عُرضت نتائج البحث فقط لعدم اختيار نموذج بعد — اختر نموذجًا من الإعدادات للحصول على إجابة محلّلة من هذه النتائج._`
@@ -1048,7 +1058,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
         if (!txt) return
         const navMatch = txt.match(/^(?:اذهب إلى|انتقل إلى|افتح)\s+(.+)$/)
         if (navMatch) {
-          const routes = { 'لوحة القيادة': '/dashboard', 'الرئيسية': '/dashboard', 'المحادثة': '/chat', 'التطبيقات': '/builder', 'الاستوديو': '/builder', 'التعليم': '/education', 'الكمبيوتر': '/pc', 'الحاسوب': '/pc', 'النماذج': '/models', 'الأدوات': '/toolkit', 'الإعدادات': '/settings' }
+          const routes = { 'لوحة القيادة': '/dashboard', 'الرئيسية': '/dashboard', 'المحادثة': '/chat', 'التطبيقات': '/builder', 'الاستوديو': '/builder', 'التعليم': '/education', 'الكمبيوتر': '/pc', 'الحاسوب': '/pc', 'النماذج': '/models', 'الأدوات': '/chat', 'الإعدادات': '/settings' }
           const hit = Object.entries(routes).find(([k]) => navMatch[1].includes(k))
           if (hit) { navigate(hit[1]); pushToast(`انتقال صوتي: ${hit[0]}`, 'ok'); return }
         }

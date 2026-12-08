@@ -24,8 +24,8 @@ const HELP_ITEMS = [
   { q: 'كيف أعدّل مشروعاً مستورداً في الاستوديو؟', a: 'استورد مجلد المشروع أو ملفه، راجع قائمة الملفات والمعاينة، ثم اطلب تعديلات محددة. يحاول الاستوديو تعديل الملفات ذات الصلة بدلاً من إعادة إنشاء كل المشروع.', route: '/builder', tags: 'استيراد مجلد ملف builder' },
   { q: 'ماذا أفعل إذا فشل أمر الكمبيوتر؟', a: 'افتح حالة الخدمات للتأكد من اتصال الجسر. أعد مراجعة الخطوة الفاشلة، فالإيقاف يمنع الخطوات اللاحقة فقط؛ لا يضمن عكس ما نُفّذ بالفعل.', route: '/status', tags: 'كمبيوتر جسر shell خطأ' },
   { q: 'كيف أقارن نموذجين؟', a: 'افتح مختبر النماذج وشغّل المقارنة على نموذجين محليين مثبتين وبالسؤال نفسه. الزمن وعدد الأحرف ملاحظات تشغيل محلية وليست حكماً عاماً أو مقارنة أسعار سحابية.', route: '/lab', tags: 'نموذج سرعة مقارنة مختبر' },
-  { q: 'أين أجد أوامر جاهزة؟', a: 'المكتبة تضم قوالب وأوامر محفوظة. معرض الأمثلة يوفر حالات بداية إضافية ويضع النص في المحادثة أو يفتح الأداة المناسبة دون إرسال تلقائي.', route: '/library', tags: 'قالب مثال أمر مكتبة' },
-  { q: 'هل التذكيرات وسير العمل تنفذ تلقائياً؟', a: 'هذه الصفحة تحفظ وصفات عمل قابلة لإعادة الاستخدام داخل الجلسة فقط. تشغيلها يدوي؛ لا توجد جدولة تلقائية أو تنفيذ في الخلفية.', route: '/workflows', tags: 'تكرار أتمتة جدولة تلقائي' },
+  { q: 'أين أجد أدوات المنصة؟', a: 'أدوات المنصة (كلمات مرور، تحويلات، حسابات، تنسيق JSON…) مدمجة في المحادثة الذكية: اكتب طلبك بصيغة طبيعية مثل «أنشئ كلمة مرور بطول 20» وستُنفَّذ فورًا دون صفحة منفصلة.', route: '/chat', tags: 'أداة كلمة مرور تحويل حساب محادثة' },
+  { q: 'هل توجد وصفات عمل أو أمثلة جاهزة؟', a: 'لا — حُذف قسما الوصفات والأمثلة نهائيًا لتبسيط المنصة. يمكنك كتابة أي طلب مباشرة في المحادثة، وستتولى القدرات الصامتة اختيار الأداة المناسبة.', route: '/chat', tags: 'وصفة مثال قالب محادثة' },
 ]
 
 const WIZARD_STEPS = [
@@ -92,23 +92,14 @@ export default function ProductivityCenter() {
   }
 
   const titleMap = {
-    '/examples': ['Sparkles', 'معرض الأمثلة', 'أفكار جاهزة قابلة للتعديل. اختيار المثال يملأ مسودة أو يفتح القسم المناسب ولا يرسلها تلقائياً.'],
     '/help': ['CircleHelp', 'مركز المساعدة', 'إجابات قصيرة مع روابط إلى صفحات التشخيص والدليل؛ ابحث هنا دون إنشاء نسخة أخرى من أدوات الدعم.'],
     '/privacy': ['ShieldCheck', 'مركز الخصوصية والصلاحيات', 'عرض صريح لمسارات البيانات والتحكم في خيارات الإرسال الموجودة فعلياً في التطبيق.'],
     '/activity': ['History', 'سجل النشاط', 'سجل مؤقت لهذه الجلسة، يكتفي بنوع العملية وحالتها ولا يحفظ نص الرسالة أو محتوى الملفات.'],
-    '/workflows': ['Workflow', 'وصفات العمل المتكررة', 'احفظ خطوات أو طلبات تستخدمها يدوياً. لا يوجد تشغيل تلقائي أو جدولة خلفية في هذا المركز.'],
     '/setup': ['Compass', 'التهيئة الأولية', 'معالج قصير لإعداد الخيارات والتحقق؛ كل خطوة اختيارية ويمكنك تغييرها لاحقاً.'],
   }
   const header = titleMap[path] || titleMap['/help']
 
   return <div className="h-full overflow-y-auto scroll-thin"><div className="max-w-6xl mx-auto px-3 md:px-6 py-4 pb-[calc(env(safe-area-inset-bottom,0px)+34px)]"><Header icon={header[0]} title={header[1]} subtitle={header[2]} />
-
-    {path === '/examples' && <>
-      <div className="flex flex-wrap gap-1.5 mb-3" role="group" aria-label="تصفية أمثلة الاستخدام">{groups.map((item) => <button key={item} onClick={() => setGroup(item)} aria-pressed={group === item} className={`px-2.5 py-1 rounded-lg border text-[10px] ${group === item ? 'border-indigo-400/40 bg-indigo-500/15 text-indigo-200' : 'border-white/[0.08] text-slate-400'}`}>{item}</button>)}<label className="field flex items-center gap-1.5 px-2 py-1 rounded-lg ms-auto"><Icon name="Search" size={11} className="text-slate-500" /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ابحث في الأمثلة" className="bg-transparent outline-none text-[10.5px] w-36" aria-label="ابحث في الأمثلة" /></label></div>
-      <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-2.5">{examples.map((item) => <article key={item.id} className="rounded-2xl glass p-3.5 flex flex-col"><div className="flex items-center gap-2"><span className="w-7 h-7 rounded-lg bg-indigo-500/15 text-indigo-300 flex items-center justify-center"><Icon name={item.icon} size={13} /></span><h2 className="text-[11.5px] font-bold text-slate-100 flex-1">{item.title}</h2><span className="chip">{item.group}</span></div><p className="text-[10px] text-slate-400 mt-2 leading-relaxed">{item.desc}</p><pre className="mt-2 rounded-xl bg-black/25 border border-white/[0.06] p-2.5 text-[10px] text-slate-300 leading-relaxed whitespace-pre-wrap flex-1" dir="auto">{item.text}</pre><button onClick={() => item.route ? navigate(item.route) : putInChat(item.text, item.capabilityId)} className="mt-2 btn-primary text-white rounded-lg py-1.5 text-[10.5px] font-semibold flex justify-center items-center gap-1.5"><Icon name={item.route ? 'ArrowUpRight' : 'MessageSquare'} size={11} />{item.route ? 'افتح القسم المناسب' : 'ضعه في مسودة المحادثة'}</button></article>)}</div>
-      {!examples.length && <p className="text-center text-[11px] text-slate-500 py-8">لا أمثلة تطابق البحث.</p>}
-      <p className="text-[9.5px] text-slate-500 mt-3">بعض الطلبات تحتاج خدمة محلية أو موافقة نقل إلى مزود خارجي. راجع الطلب والموافقات قبل التنفيذ. قوالب المكتبة الحالية ما زالت متاحة في <PageLink to="/library">المكتبة</PageLink>.</p>
-    </>}
 
     {path === '/help' && <>
       <label className="field flex items-center gap-2 rounded-xl px-3 py-2 mb-3"><Icon name="Search" size={13} className="text-slate-500" /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="اكتب المشكلة أو القسم" aria-label="ابحث في المساعدة" className="bg-transparent outline-none flex-1 text-[11.5px]" />{query && <button onClick={() => setQuery('')} aria-label="مسح البحث"><Icon name="X" size={12} /></button>}</label>
@@ -139,22 +130,6 @@ export default function ProductivityCenter() {
       <div className="rounded-xl border border-sky-400/20 bg-sky-500/[0.05] p-2.5 mb-3 text-[9.5px] text-slate-400">السجل مؤقت ويُفقد عند تحديث الصفحة. لا تُسجل فيه نصوص الطلبات أو مخرجاتها أو مسارات الملفات أو أوامر الطرفية.</div>
       {activityLog.length ? <div className="space-y-1.5">{activityLog.map((item) => <article key={item.id} className="rounded-xl glass px-3 py-2.5 flex items-center gap-2"><span className={`w-2 h-2 rounded-full ${item.status === 'error' ? 'bg-rose-400' : item.status === 'success' ? 'bg-emerald-400' : 'bg-amber-400'}`} /><div className="min-w-0 flex-1"><p className="text-[10.5px] text-slate-200">{item.title}</p><p className="text-[9px] text-slate-500">{item.area}{item.detail ? ` · ${item.detail}` : ''}</p></div><time className="text-[9px] text-slate-500 shrink-0" dir="ltr">{new Date(item.at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</time></article>)}</div> : <div className="rounded-2xl glass p-8 text-center"><Icon name="History" size={23} className="mx-auto text-slate-600 mb-2" /><p className="text-[11px] text-slate-300 font-semibold">لا نشاط مسجل بعد في هذه الجلسة</p><p className="text-[10px] text-slate-500 mt-1">سيظهر هنا نوع التشغيل ونتيجته دون تسجيل محتوى الطلبات.</p></div>}
       <p className="text-[9.5px] text-slate-500 mt-3">عدد المحادثات المحملة: {conversations.length}. افتح الشريط الجانبي للعودة إلى محادثة محفوظة؛ سجل النشاط ليس نسخة من تاريخ المحادثة.</p>
-    </>}
-
-    {path === '/workflows' && <>
-      <section className="rounded-xl border border-amber-400/25 bg-amber-400/[0.06] p-3 mb-3"><p className="text-[10.5px] text-amber-100 font-semibold">تشغيل يدوي فقط</p><p className="text-[9.5px] text-amber-100/70 mt-1">هذه الوصفات تحفظ في ذاكرة الجلسة، ولا تُجدول ولا تنفذ في الخلفية. الضغط على «استخدام» ينقل النص إلى مسودة المحادثة لتراجعه وترسله بنفسك. خطط الكمبيوتر لا تُنفذ دون موافقة منفصلة.</p></section>
-      <div className="mb-3">
-        <h2 className="text-[11px] font-bold text-slate-200">وصفات جاهزة — نقرة واحدة تضيفها</h2>
-        <div className="mt-1.5 flex flex-wrap gap-1.5">
-          {WORKFLOW_RECIPES.map((r) => (
-            <button key={r.title} type="button" onClick={() => { if (addWorkflow(r)) pushToast(`أُضيفت وصفة: ${r.title}`, 'ok') }} className="inline-flex items-center gap-1.5 rounded-full border border-violet-300/25 bg-violet-400/[0.08] px-2.5 py-1 text-[10.5px] font-bold text-violet-100 hover:bg-violet-400/[0.16]">
-              <Icon name="Plus" size={11} /> {r.title} · {r.cadence}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="grid lg:grid-cols-3 gap-3"><div className="lg:col-span-2 space-y-2">{workflows.length ? workflows.map((item) => <article key={item.id} className="rounded-2xl glass p-3"><div className="flex items-center gap-2"><Icon name="Repeat" size={13} className="text-violet-300" /><h2 className="text-[11.5px] text-slate-100 font-bold flex-1">{item.title}</h2><span className="chip">{item.cadence}</span></div><p className="text-[10px] text-slate-400 mt-1.5 whitespace-pre-wrap" dir="auto">{item.prompt}</p><div className="flex gap-2 mt-2"><button onClick={() => putInChat(item.prompt)} className="btn-primary text-white rounded-lg px-2.5 py-1.5 text-[10px] flex items-center gap-1"><Icon name="MessageSquare" size={10} />استخدم يدوياً</button><button onClick={() => removeWorkflow(item.id)} className="text-[10px] text-rose-300 rounded-lg px-2 py-1.5 border border-rose-400/15">حذف</button></div></article>) : <div className="rounded-2xl glass p-6 text-center"><Icon name="Workflow" size={22} className="mx-auto text-slate-600 mb-2" /><p className="text-[11px] text-slate-300">لا توجد وصفات محفوظة في هذه الجلسة</p><p className="text-[9.5px] text-slate-500 mt-1">اكتب وصفة على اليمين لتعيد استخدامها يدوياً.</p></div>}</div>
-      <div className="rounded-2xl glass p-3.5 h-fit"><h2 className="text-[11.5px] font-bold text-slate-100 mb-2">وصفة قابلة لإعادة الاستخدام</h2><label className="block text-[9.5px] text-slate-400 mb-1">العنوان<input value={draft.title} onChange={(e) => setDraft((s) => ({ ...s, title: e.target.value }))} maxLength={80} className="field mt-1 rounded-lg w-full px-2 py-1.5 text-[10.5px]" placeholder="مثال: مراجعة أسبوعية" /></label><label className="block text-[9.5px] text-slate-400 mb-1.5">نص الطلب<textarea value={draft.prompt} onChange={(e) => setDraft((s) => ({ ...s, prompt: e.target.value }))} maxLength={3000} rows={5} className="field mt-1 rounded-lg w-full px-2 py-1.5 text-[10.5px] resize-y" placeholder="اكتب الخطوات أو الطلب…" /></label><label className="block text-[9.5px] text-slate-400">الإيقاع المقترح (تذكير وصفي فقط)<select value={draft.cadence} onChange={(e) => setDraft((s) => ({ ...s, cadence: e.target.value }))} className="field mt-1 rounded-lg w-full px-2 py-1.5 text-[10px] bg-[#080c16]"><option>عند الحاجة</option><option>يومي — تشغيل يدوي</option><option>أسبوعي — تشغيل يدوي</option><option>شهري — تشغيل يدوي</option></select></label><button onClick={saveWorkflow} className="w-full mt-2 btn-primary text-white rounded-lg py-2 text-[10.5px] font-semibold">حفظ في الجلسة</button><div className="mt-3 text-[9px] text-slate-500">إذا أردت جدولة خارجية لاحقاً، استخدم إعدادات الجدولة المتاحة مع مراجعة صلاحياتها؛ لا تربط هذه الوصفات بها تلقائياً.</div></div></div>
     </>}
 
     {path === '/setup' && <>

@@ -14,16 +14,12 @@ const PAGES = [
   { label: 'مركز التحكم بالكمبيوتر', to: '/pc', icon: 'Monitor' },
   { label: 'مركز النماذج المحلية', to: '/models', icon: 'HardDrive' },
   { label: 'مختبر النماذج والقياس', to: '/lab', icon: 'FlaskConical' },
-  { label: 'المكتبة والأوامر والمعرفة', to: '/library', icon: 'Bookmark' },
-  { label: 'صندوق أدوات المنصة (35 أداة)', to: '/toolkit', icon: 'Wrench' },
   { label: 'لوحة التحكم الإدارية', to: '/admin', icon: 'Crown' },
   { label: 'دليل المنصة', to: '/guide', icon: 'BookOpen' },
   { label: 'مركز الاتصال والتشخيص', to: '/status', icon: 'Plug' },
-  { label: 'معرض أمثلة الاستخدام', to: '/examples', icon: 'Sparkles' },
   { label: 'مركز المساعدة', to: '/help', icon: 'CircleHelp' },
   { label: 'مركز الخصوصية والصلاحيات', to: '/privacy', icon: 'ShieldCheck' },
   { label: 'سجل نشاط الجلسة', to: '/activity', icon: 'History' },
-  { label: 'وصفات العمل اليدوية', to: '/workflows', icon: 'Workflow' },
   { label: 'التهيئة الأولية', to: '/setup', icon: 'Compass' },
 ]
 
@@ -53,25 +49,25 @@ export default function CommandPalette({ open, onOpenChange }) {
       { kind: 'action', label: settings.autoRoute === false ? 'تفعيل اختيار الأداة تلقائياً' : 'إيقاف اختيار الأداة تلقائياً', icon: 'Wand2', run: () => setSettings({ autoRoute: settings.autoRoute === false }) },
       { kind: 'action', label: 'إيقاف كل عمليات الكمبيوتر فورًا', hint: 'طوارئ', icon: 'OctagonX', run: () => { window.dispatchEvent(new Event('aios-stop-all')); pushToast('أُوقفت كل عمليات الكمبيوتر', 'warn') } },
       { kind: 'action', label: 'فتح مركز الكمبيوتر (المهمة العملاقة)', icon: 'Rocket', run: () => navigate('/pc') },
-      { kind: 'action', label: 'أداة: كلمة مرور آمنة', icon: 'Key', run: () => navigate('/toolkit?tool=password') },
-      { kind: 'action', label: 'أداة: منسق JSON', icon: 'Braces', run: () => navigate('/toolkit?tool=json') },
-      { kind: 'action', label: 'أداة: بصمة SHA', icon: 'ShieldCheck', run: () => navigate('/toolkit?tool=hash') },
-      { kind: 'action', label: 'أداة: ألوان وتباين WCAG', icon: 'Palette', run: () => navigate('/toolkit?tool=color') },
-      { kind: 'action', label: 'أداة: أرقام رومانية', icon: 'Type', run: () => navigate('/toolkit?tool=roman') },
-      { kind: 'action', label: 'أداة: شفرة مورس', icon: 'Radio', run: () => navigate('/toolkit?tool=morse') },
-      { kind: 'action', label: 'أداة: شفرة سيزار', icon: 'Lock', run: () => navigate('/toolkit?tool=caesar') },
-      { kind: 'action', label: 'أداة: محول الأساس العددي', icon: 'Code2', run: () => navigate('/toolkit?tool=base-convert') },
-      { kind: 'action', label: 'أداة: عدّاد تنازلي', icon: 'Clock', run: () => navigate('/toolkit?tool=countdown') },
-      { kind: 'action', label: 'أداة: حاسبة BMI', icon: 'Heart', run: () => navigate('/toolkit?tool=bmi') },
-      { kind: 'action', label: 'أداة: حاسبة النسب', icon: 'Calculator', run: () => navigate('/toolkit?tool=percent') },
-      { kind: 'action', label: 'أداة: تقسيم الفاتورة', icon: 'Wallet', run: () => navigate('/toolkit?tool=bill') },
-      { kind: 'action', label: 'أداة: عبارة مرور', icon: 'Key', run: () => navigate('/toolkit?tool=passphrase') },
-      { kind: 'action', label: 'أداة: ترميز Base32', icon: 'FileCode2', run: () => navigate('/toolkit?tool=base32') },
-      { kind: 'action', label: 'أداة: مستخرج مسار JSON', icon: 'Search', run: () => navigate('/toolkit?tool=jsonpath') },
-      { kind: 'action', label: 'أداة: إحصائيات أعمدة CSV', icon: 'BarChart3', run: () => navigate('/toolkit?tool=csvstats') },
-      { kind: 'action', label: 'أداة: بيانات وهمية عربية', icon: 'Users', run: () => navigate('/toolkit?tool=fakedata') },
-      { kind: 'action', label: 'أداة: مولّد لوحات ألوان', icon: 'Palette', run: () => navigate('/toolkit?tool=palette-gen') },
-      { kind: 'action', label: 'أداة: روابط مشاركة واتساب وبريد', icon: 'Send', run: () => navigate('/toolkit?tool=sharelinks') },
+      { kind: 'action', label: 'أداة: كلمة مرور آمنة', icon: 'Key', run: () => { window.dispatchEvent(new CustomEvent('aios:prompt', { detail: { text: 'أنشئ كلمة مرور آمنة بطول 20 حرفًا' } })); navigate('/chat') } },
+      { kind: 'action', label: 'أداة: منسق JSON', icon: 'Braces', run: () => { window.dispatchEvent(new CustomEvent('aios:prompt', { detail: { text: 'نسّق هذا JSON:' } })); navigate('/chat') } },
+      { kind: 'action', label: 'أداة: بصمة SHA', icon: 'ShieldCheck', run: () => { window.dispatchEvent(new CustomEvent('aios:prompt', { detail: { text: 'احسب بصمة SHA-256 للنص:' } })); navigate('/chat') } },
+      { kind: 'action', label: 'أداة: ألوان وتباين WCAG', icon: 'Palette', run: () => { window.dispatchEvent(new CustomEvent('aios:prompt', { detail: { text: 'حوّل هذا اللون واعرض تباينه: #3B82F6' } })); navigate('/chat') } },
+      { kind: 'action', label: 'أداة: أرقام رومانية', icon: 'Type', run: () => { window.dispatchEvent(new CustomEvent('aios:prompt', { detail: { text: 'حوّل الرقم 2026 إلى روماني' } })); navigate('/chat') } },
+      { kind: 'action', label: 'أداة: شفرة مورس', icon: 'Radio', run: () => { window.dispatchEvent(new CustomEvent('aios:prompt', { detail: { text: 'حوّل هذا النص إلى مورس: Hello World' } })); navigate('/chat') } },
+      { kind: 'action', label: 'أداة: شفرة سيزار', icon: 'Lock', run: () => { window.dispatchEvent(new CustomEvent('aios:prompt', { detail: { text: 'شفّر هذا النص بسيزار إزاحة 3: Hello' } })); navigate('/chat') } },
+      { kind: 'action', label: 'أداة: محول الأساس العددي', icon: 'Code2', run: () => { window.dispatchEvent(new CustomEvent('aios:prompt', { detail: { text: 'حوّل العدد 255 من عشري إلى ثنائي وست عشري' } })); navigate('/chat') } },
+      { kind: 'action', label: 'أداة: عدّاد تنازلي', icon: 'Clock', run: () => { window.dispatchEvent(new CustomEvent('aios:prompt', { detail: { text: 'حوّل 3661 ثانية إلى عدّاد ساعات ودقائق وثوانٍ' } })); navigate('/chat') } },
+      { kind: 'action', label: 'أداة: حاسبة BMI', icon: 'Heart', run: () => { window.dispatchEvent(new CustomEvent('aios:prompt', { detail: { text: 'احسب BMI لوزن 70 كغ وطول 175 سم' } })); navigate('/chat') } },
+      { kind: 'action', label: 'أداة: حاسبة النسب', icon: 'Calculator', run: () => { window.dispatchEvent(new CustomEvent('aios:prompt', { detail: { text: 'ما نسبة 45 من 180؟' } })); navigate('/chat') } },
+      { kind: 'action', label: 'أداة: تقسيم الفاتورة', icon: 'Wallet', run: () => { window.dispatchEvent(new CustomEvent('aios:prompt', { detail: { text: 'قسّم فاتورة 120 على 4 أشخاص مع بقشيش 10%' } })); navigate('/chat') } },
+      { kind: 'action', label: 'أداة: عبارة مرور', icon: 'Key', run: () => { window.dispatchEvent(new CustomEvent('aios:prompt', { detail: { text: 'أنشئ عبارة مرور من 5 كلمات' } })); navigate('/chat') } },
+      { kind: 'action', label: 'أداة: ترميز Base32', icon: 'FileCode2', run: () => { window.dispatchEvent(new CustomEvent('aios:prompt', { detail: { text: 'رمّز هذا النص بـ Base32: مرحبا بالعالم' } })); navigate('/chat') } },
+      { kind: 'action', label: 'أداة: مستخرج مسار JSON', icon: 'Search', run: () => { window.dispatchEvent(new CustomEvent('aios:prompt', { detail: { text: 'استخرج قيمة JSONPath $.name من هذا JSON: {"name":"أحمد","age":30}' } })); navigate('/chat') } },
+      { kind: 'action', label: 'أداة: إحصائيات أعمدة CSV', icon: 'BarChart3', run: () => { window.dispatchEvent(new CustomEvent('aios:prompt', { detail: { text: 'إحصائيات أعمدة CSV التالية:\nالاسم,العمر\nأحمد,30\nسارة,25' } })); navigate('/chat') } },
+      { kind: 'action', label: 'أداة: بيانات وهمية عربية', icon: 'Users', run: () => { window.dispatchEvent(new CustomEvent('aios:prompt', { detail: { text: 'أنشئ 5 صفوف بيانات وهمية عربية' } })); navigate('/chat') } },
+      { kind: 'action', label: 'أداة: مولّد لوحات ألوان', icon: 'Palette', run: () => { window.dispatchEvent(new CustomEvent('aios:prompt', { detail: { text: 'اقترح لوحة ألوان متناسقة من 5 ألوان لمتجر عصري' } })); navigate('/chat') } },
+      { kind: 'action', label: 'أداة: روابط مشاركة واتساب وبريد', icon: 'Send', run: () => { window.dispatchEvent(new CustomEvent('aios:prompt', { detail: { text: 'اصنع رابط مشاركة واتساب لرقم 970599000000 ونص: مرحبًا' } })); navigate('/chat') } },
     ]
     for (const a of actions) {
       if (!q || a.label.toLowerCase().includes(q)) out.push(a)
@@ -108,14 +104,9 @@ export default function CommandPalette({ open, onOpenChange }) {
           run: () => { createConversation({ title: `قدرة: ${cap.title}`, capabilityId: cap.id }); navigate('/chat') },
         })
       }
-      for (const workflow of workflows) {
-        if (`${workflow.title} ${workflow.prompt} ${workflow.cadence}`.toLowerCase().includes(q)) {
-          out.push({ kind: 'workflow', label: workflow.title, sub: workflow.prompt.slice(0, 100), icon: 'Workflow', hint: 'وصفة جلسة', run: () => { window.dispatchEvent(new CustomEvent('aios:prompt', { detail: { text: workflow.prompt } })); navigate('/chat') } })
-        }
-      }
       for (const lesson of lessons) {
         if (`${lesson.lesson} ${lesson.mistake}`.toLowerCase().includes(q)) {
-          out.push({ kind: 'lesson', label: lesson.lesson, sub: 'درس محفوظ في المكتبة', icon: 'GraduationCap', hint: 'درس', run: () => navigate('/library') })
+          out.push({ kind: 'lesson', label: lesson.lesson, sub: 'درس محفوظ في التعليم', icon: 'GraduationCap', hint: 'درس', run: () => navigate('/education') })
         }
       }
     }

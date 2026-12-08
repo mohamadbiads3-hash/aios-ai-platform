@@ -73,7 +73,7 @@ const SHORTCUTS = [
 const SECTION_NAMES = {
   '/dashboard': 'لوحة القيادة', '/chat': 'المحادثة', '/builder': 'الاستوديو', '/education': 'التعليم',
   '/pc': 'التحكم بالكمبيوتر', '/models': 'النماذج', '/lab': 'مختبر النماذج', '/foundry': 'المسبك',
-  '/library': 'المكتبة', '/toolkit': 'الأدوات', '/settings': 'الإعدادات', '/admin': 'الإدارة', '/guide': 'الدليل', '/status': 'التشخيص',
+  '/settings': 'الإعدادات', '/admin': 'الإدارة', '/guide': 'الدليل', '/status': 'التشخيص',
 }
 
 function todayKey() {

@@ -237,12 +237,12 @@ function RssReader() {
 
 const SHORTCUT_ROUTES = [
   ['/dashboard', 'لوحة القيادة'], ['/chat', 'المحادثة'], ['/builder', 'استوديو التطبيقات'], ['/education', 'التعليم'],
-  ['/pc', 'التحكم بالكمبيوتر'], ['/models', 'النماذج المحلية'], ['/lab', 'مختبر النماذج'], ['/library', 'المكتبة'], ['/toolkit', 'صندوق الأدوات'], ['/settings', 'الإعدادات'],
+  ['/pc', 'التحكم بالكمبيوتر'], ['/models', 'النماذج المحلية'], ['/lab', 'مختبر النماذج'], ['/settings', 'الإعدادات'],
 ]
 
 function CustomQuickButtons() {
   const navigate = useNavigate()
-  const [items, setItems] = useState(() => { try { return JSON.parse(localStorage.getItem('aios_dash_shortcuts') || '[]') } catch { return [] } })
+  const [items, setItems] = useState(() => { try { return (JSON.parse(localStorage.getItem('aios_dash_shortcuts') || '[]') || []).filter((it) => !['/library', '/toolkit', '/examples', '/workflows'].includes(it.route)) } catch { return [] } })
   const [label, setLabel] = useState('')
   const [route, setRoute] = useState('/chat')
   const save = (next) => { setItems(next); try { localStorage.setItem('aios_dash_shortcuts', JSON.stringify(next)) } catch { /* quota */ } }
@@ -390,7 +390,7 @@ export default function Dashboard() {
     add(!!settings.webSearch, 10, 'بحث الويب الحقيقي مفعّل', '/chat', 'المحادثة')
     if (services.checked) add(services.pc === true, 14, 'جسر التحكم بالكمبيوتر متصل', '/pc', 'مركز الكمبيوتر')
     add(conversations.length > 0, 10, 'محادثات محفوظة', '/chat', 'المحادثة')
-    add(lessons.length > 0, 8, 'دروس مستفادة محفوظة', '/library', 'المكتبة')
+    add(lessons.length > 0, 8, 'دروس مستفادة محفوظة', '/education', 'التعليم')
     add(!!String(settings.userName || '').trim(), 6, 'اسم المستخدم معرّف', '/chat', 'المحادثة')
     if (!projectsLoading && !projectsError) add((projects?.length || 0) > 0, 8, 'مشروع مبني في الاستوديو', '/builder', 'استوديو التطبيقات')
     add(!!settings.preset && settings.preset !== 'balanced', 6, 'ضبط توليد مخصّص', '/chat', 'المحادثة')
@@ -410,7 +410,7 @@ export default function Dashboard() {
       rows.push({ icon: 'Terminal', text: summarizeCommand(c.command) || 'أمر على الكمبيوتر', sub: 'تحكم بالكمبيوتر', at: c.createdAt, to: '/pc' })
     }
     for (const l of lessons.slice(0, 4)) {
-      rows.push({ icon: 'GraduationCap', text: l.lesson, sub: 'درس مستفاد', at: l.createdAt, to: '/library' })
+      rows.push({ icon: 'GraduationCap', text: l.lesson, sub: 'درس مستفاد', at: l.createdAt, to: '/education' })
     }
     return rows
       .filter((r) => r.at)
@@ -444,7 +444,7 @@ export default function Dashboard() {
       out.push({
         icon: 'GraduationCap', tone: 'violet', title: 'المساعد لم يتعلّم منك بعد',
         desc: 'أضف أول درس (أو اضغط «لم يعجبني» تحت أي رد) ليُحقن في كل محادثة قادمة.',
-        cta: 'المكتبة', run: () => navigate('/library'),
+        cta: 'التعليم', run: () => navigate('/education'),
       })
     }
     if (!String(settings.userName || '').trim()) {
@@ -462,7 +462,7 @@ export default function Dashboard() {
     { icon: 'LayoutTemplate', label: 'ابنِ تطبيقاً', run: () => navigate('/builder') },
     { icon: 'Image', label: 'ولّد صورة', run: () => { window.dispatchEvent(new CustomEvent('aios:prompt', { detail: { text: 'ولّد صورة: ', capabilityId: 'image-gen' } })); navigate('/chat') } },
     { icon: 'Search', label: 'بحث ويب', run: () => { window.dispatchEvent(new CustomEvent('aios:prompt', { detail: { text: 'ابحث لي عن: ', capabilityId: 'web-search' } })); navigate('/chat') } },
-    { icon: 'Bookmark', label: 'مكتبة الأوامر', run: () => navigate('/library') },
+    { icon: 'Wrench', label: 'أدوات المحادثة', run: () => { window.dispatchEvent(new CustomEvent('aios:prompt', { detail: { text: 'ما الأدوات التي يمكنك تنفيذها هنا مباشرة؟ ' } })); navigate('/chat') } },
     { icon: 'FlaskConical', label: 'اختبر نموذجاً', run: () => navigate('/lab') },
   ]
 
@@ -537,15 +537,6 @@ export default function Dashboard() {
           <CalculatorWidget />
           <DailyReminderWidget />
         </div>
-
-        <section className="card p-3.5 mb-3 anim-fade-up flex flex-wrap items-center gap-2" aria-label="صندوق أدوات المنصة">
-          <span className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-400/20 flex items-center justify-center shrink-0"><Icon name="Wrench" size={16} className="text-emerald-200" /></span>
-          <div className="min-w-0 flex-1">
-            <h2 className="text-[12px] font-bold text-slate-100">صندوق أدوات المنصة — 35 أداة محلية</h2>
-            <p className="text-[10px] text-slate-500 leading-relaxed mt-0.5">نصوص وJSON وCSV وRegex وكلمات مرور وبصمات SHA وألوان وتباين ووحدات وحاسبات مالية وتواريخ ولوحة ألوان صور — تعمل في متصفحك دون خادم.</p>
-          </div>
-          <button type="button" onClick={() => navigate('/toolkit')} className="rounded-xl bg-emerald-400 px-3 py-2 text-[11px] font-extrabold text-[#052e22] hover:bg-emerald-300">افتح الصندوق</button>
-        </section>
 
         {/* الإجراءات السريعة */}
         <div className="grid grid-cols-3 md:grid-cols-6 gap-2 mb-3">

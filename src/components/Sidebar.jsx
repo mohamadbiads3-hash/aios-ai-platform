@@ -11,12 +11,8 @@ const WORKSPACES = [
   { to: '/pc', title: 'مركز التحكم بالكمبيوتر', short: 'الكمبيوتر', icon: 'Monitor' },
   { to: '/settings', title: 'الإعدادات المركزية', short: 'الإعدادات', icon: 'Settings' },
   { to: '/foundry', title: 'مختبر التصنيع السحابي للنماذج', short: 'مصنع النماذج', icon: 'FlaskConical' },
-  { to: '/library', title: 'المكتبة والأوامر والمعرفة', short: 'المكتبة', icon: 'Bookmark' },
-  { to: '/toolkit', title: 'صندوق أدوات المنصة — 35 أداة محلية', short: 'الأدوات', icon: 'Wrench' },
   { to: '/admin', title: 'لوحة التحكم الإدارية', short: 'الإدارة', icon: 'Crown' },
-  { to: '/examples', title: 'معرض أمثلة الاستخدام', short: 'الأمثلة', icon: 'Sparkles' },
   { to: '/activity', title: 'سجل نشاط الجلسة', short: 'النشاط', icon: 'History' },
-  { to: '/workflows', title: 'وصفات العمل اليدوية', short: 'الوصفات', icon: 'Workflow' },
   { to: '/setup', title: 'التهيئة الأولية', short: 'التهيئة', icon: 'Compass' },
 ]
 

@@ -25,12 +25,10 @@ const PcControl = lazy(() => import('./pages/PcControl'))
 const ModelHub = lazy(() => import('./pages/ModelHub'))
 const ModelLab = lazy(() => import('./pages/ModelLab'))
 const ModelFoundry = lazy(() => import('./pages/ModelFoundry'))
-const Library = lazy(() => import('./pages/Library'))
 const AdminPanel = lazy(() => import('./pages/AdminPanel'))
 const Diagnostics = lazy(() => import('./pages/Diagnostics'))
 const PlatformGuide = lazy(() => import('./pages/PlatformGuide'))
 const ProductivityCenter = lazy(() => import('./pages/ProductivityCenter'))
-const PlatformToolkit = lazy(() => import('./pages/PlatformToolkit'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 
 function PageLoading() {
@@ -48,7 +46,7 @@ function PageLoading() {
  * inactive, so long-running generation in the Builder/Chat (and any other
  * section) keeps running while the user moves around the app instead of
  * being aborted on navigation. */
-const KEPT_PATHS = ['/dashboard', '/chat', '/builder', '/education', '/owner', '/pc', '/settings', '/models', '/lab', '/foundry', '/library', '/guide', '/examples', '/admin', '/status', '/toolkit']
+const KEPT_PATHS = ['/dashboard', '/chat', '/builder', '/education', '/owner', '/pc', '/settings', '/models', '/lab', '/foundry', '/guide', '/admin', '/status']
 
 const MOBILE_NAV = [
   { to: '/dashboard', label: 'القيادة', icon: 'LayoutDashboard' },
@@ -198,11 +196,8 @@ function Shell() {
       case '/models': return <ModelHub />
       case '/lab': return <ModelLab />
       case '/foundry': return <ModelFoundry />
-      case '/library': return <Library />
       case '/guide': return <PlatformGuide />
-      case '/examples': return <ProductivityCenter />
       case '/admin': return <AdminPanel />
-      case '/toolkit': return <PlatformToolkit />
       case '/status': return <Diagnostics />
       case '/dashboard':
       default: return <Dashboard />
@@ -251,7 +246,7 @@ function Shell() {
         const m = /^Digit([1-9])$/.exec(e.code || '')
         if (m) {
           e.preventDefault()
-          const routes = ['/dashboard', '/chat', '/builder', '/education', '/pc', '/models', '/lab', '/library', '/settings']
+          const routes = ['/dashboard', '/chat', '/builder', '/education', '/pc', '/models', '/lab', '/status', '/settings']
           navigate(routes[Number(m[1]) - 1])
           return
         }
@@ -367,7 +362,6 @@ function Shell() {
               <Route path="/help" element={<ProductivityCenter />} />
               <Route path="/privacy" element={<ProductivityCenter />} />
               <Route path="/activity" element={<ProductivityCenter />} />
-              <Route path="/workflows" element={<ProductivityCenter />} />
               <Route path="/setup" element={<ProductivityCenter />} />
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>
