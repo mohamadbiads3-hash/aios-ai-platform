@@ -176,9 +176,11 @@ function cleanMessages(system, input) {
   const messages = []
   let totalChars = 0
   if (system != null && system !== '') {
-    if (typeof system !== 'string' || system.length > 14_000) throw new ProviderError('تعليمات النظام أكبر من الحد المسموح.', 'MESSAGE_LIMIT', 400)
-    messages.push({ role: 'system', content: system })
-    totalChars += system.length
+    if (typeof system !== 'string') throw new ProviderError('تعليمات النظام يجب أن تكون نصًا.', 'BAD_MESSAGES', 400)
+    // حد أعلى سخي للمنشئ (تعليمات + سياق ملفات) مع قصّ آمن بدل الرفض القاسي
+    const cappedSystem = system.length > 32_000 ? `${system.slice(0, 31_500)}\n[تم اقتطاع بقية تعليمات النظام لحد الحجم]`.slice(0, 32_000) : system
+    messages.push({ role: 'system', content: cappedSystem })
+    totalChars += cappedSystem.length
   }
   for (const item of input) {
     if (!item || !['user', 'assistant'].includes(item.role) || typeof item.content !== 'string') {
