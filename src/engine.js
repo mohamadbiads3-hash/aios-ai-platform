@@ -1112,12 +1112,13 @@ export function extractUrls(text) {
  * جلب معلومات حديثة فعلياً من الويب ثم إرجاعها كنص مرجعي.
  * يُستخدم مع النماذج المحلية التي لا تصل إلى الشبكة: النتائج تُضخّ في سياقها.
  */
-export async function webLookup(query, { signal, deep = false } = {}) {
+export async function webLookup(query, { signal, deep = false, groundingFallback = false } = {}) {
   let warning = ''
   if (signal?.aborted) throw new LocalError('أُلغي البحث', 'ABORTED')
-  /* بحث عميق متعدد المنصات أولًا: يخطّط الاستعلامات (أجزاء السؤال)، يبحث في
-   * ويكيبيديا/الأخبار/بحث الويب/المواقع الرسمية بالتوازي، يُقيّم الصلة والتغطية،
-   * ويُعيد الصياغة عند ضعف الصلة — ثم يُرجع حزمة مصادر مصنّفة بدل مصدر واحد. */
+  /* بحث عميق متعدد المنصات أولًا (SearXNG الأساسي عبر deepWebSearch): يخطّط
+   * الاستعلامات (أجزاء السؤال)، يبحث في SearXNG/ويكيبيديا/الأخبار/بحث الويب/
+   * المواقع الرسمية بالتوازي، يُقيّم الصلة والتغطية، ويُعيد الصياغة عند ضعف
+   * الصلة — ثم يُرجع حزمة مصادر مصنّفة بدل مصدر واحد. */
   try {
     const deepRes = await deepWebSearch(query, { signal, deep })
     if (deepRes?.notes) {
@@ -1125,6 +1126,11 @@ export async function webLookup(query, { signal, deep = false } = {}) {
       return { notes: deepRes.notes, sources: deepRes.sources || [], raw: deepRes.notes, via: deepRes.kind || 'web-deep', data: deepRes, warning: '', kind: deepRes.kind }
     }
   } catch { /* fall through to single-source research below */ }
+  // احتياطي Grounding: عند فشل البحث العميق وطلب العميل ذلك، يُعلَم المستدعي
+  // عبر kind='needs-grounding' ليرسل السؤال إلى Gemini بـ google_search.
+  if (groundingFallback && !signal?.aborted) {
+    return { notes: '', sources: [], raw: '', via: 'needs-grounding', data: null, warning: 'يتطلب احتياطي بحث جوجل (Gemini Grounding)', kind: 'needs-grounding' }
+  }
   if (signal?.aborted) throw new LocalError('أُلغي البحث', 'ABORTED')
   /* البحث العام (روابط صريحة عبر Jina ثم DuckDuckGo): احتياط عند فشل العميق. */
   try {

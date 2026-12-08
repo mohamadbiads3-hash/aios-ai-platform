@@ -673,12 +673,31 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
           : [typed]
         const collected = []
         const mergedSources = []
+        let lastGroundingText = ''
         let searchFailed = false
         for (let r = 0; r < queries.length; r += 1) {
           if (abortRef.current?.signal?.aborted) break
           try {
             // eslint-disable-next-line no-await-in-loop
-            const look = await webLookup(queries[r], { signal: abortRef.current.signal, deep })
+            const look = await webLookup(queries[r], { signal: abortRef.current.signal, deep, groundingFallback: !!settings.googleGrounding })
+            // احتياطي Gemini Grounding: عند ضعف/غياب نتائج SearXNG والبحث العميق
+            if (look.via === 'needs-grounding' && settings.googleGrounding && settings.cloudProvider === 'gemini' && settings.cloudModel) {
+              try {
+                const gText = await keyedCloudChat({
+                  provider: 'gemini',
+                  model: settings.cloudModel,
+                  system: buildSystem(activeCaps),
+                  messages: [{ role: 'user', content: queries[r] }],
+                  signal: abortRef.current.signal,
+                  grounding: true,
+                })
+                if (gText) {
+                  collected.push(`[احتياطي Gemini Grounding] ${gText}`)
+                  lastGroundingText = gText
+                  pushToast('تدخّل بحث جوجل الاحتياطي (Gemini Grounding)', 'ok')
+                }
+              } catch { /* يبقى الاحتياط الفاشل صامتًا وتُستخدم النتائج المتاحة */ }
+            }
             if (look.notes) collected.push(queries.length > 1 ? `[جولة ${r + 1}] ${look.notes}` : look.notes)
             if (['time', 'weather', 'currency'].includes(look.via)) directResult = look
             for (const s of look.sources) {

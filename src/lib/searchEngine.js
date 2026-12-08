@@ -238,6 +238,64 @@ function apiBase() {
   return globalThis.__AIOS_API_BASE__ ?? (typeof location !== 'undefined' ? location.origin : 'http://127.0.0.1:8787')
 }
 
+/* ───────────── SearXNG (الأساسي): عبر الخادم ثم مباشرة من المتصفح ───────────── */
+const SEARXNG_PUBLIC = [
+  'https://searx.be', 'https://baresearch.org', 'https://search.mdosch.de',
+  'https://priv.au', 'https://opnxng.com', 'https://search.petit.io',
+]
+
+async function searxngViaServer(q, { signal } = {}) {
+  const term = String(q || '').trim()
+  if (!term) return null
+  try {
+    const data = await http.getJSON(`${apiBase()}/api/search?q=${encodeURIComponent(term)}&engine=searxng&lang=ar`, { signal, timeoutMs: 15000 })
+    const items = Array.isArray(data?.items) ? data.items : []
+    if (!items.length) return null
+    const lines = items.map((it) => `- ${it.title}${it.snippet ? ` — ${it.snippet}` : ''}${it.engine ? ` [${it.engine}]` : ''} (${it.url})`)
+    return {
+      kind: 'searxng',
+      title: `نتائج SearXNG — ${term}`.slice(0, 120),
+      notes: lines.join('\n'),
+      sources: items.map((it) => {
+        let host = 'searxng'
+        try { host = new URL(it.url).hostname } catch { /* keep */ }
+        return { title: it.title, url: it.url, host }
+      }),
+    }
+  } catch { return null }
+}
+
+async function searxngDirect(q, { signal } = {}) {
+  const term = String(q || '').trim()
+  if (!term) return null
+  for (const base of SEARXNG_PUBLIC) {
+    if (signal?.aborted) return null
+    try {
+      const url = `${base}/search?q=${encodeURIComponent(term)}&format=json&language=ar&categories=general,news`
+      // eslint-disable-next-line no-await-in-loop
+      const res = await http.fetch(url, { signal, timeoutMs: 12000, headers: { Accept: 'application/json' } })
+      if (!/json/i.test(res.contentType || '')) continue
+      const data = JSON.parse(res.body)
+      const results = Array.isArray(data?.results) ? data.results : []
+      const items = results.filter((r) => /^https?:\/\//i.test(String(r.url || ''))).slice(0, 10)
+        .map((r) => ({ title: String(r.title || r.url), url: String(r.url), snippet: String(r.content || r.snippet || ''), engine: String(r.engine || '') }))
+      if (!items.length) continue
+      const lines = items.map((it) => `- ${it.title}${it.snippet ? ` — ${it.snippet}` : ''}${it.engine ? ` [${it.engine}]` : ''} (${it.url})`)
+      return {
+        kind: 'searxng',
+        title: `نتائج SearXNG — ${term}`.slice(0, 120),
+        notes: lines.join('\n'),
+        sources: items.map((it) => {
+          let host = base.replace(/^https?:\/\//, '')
+          try { host = new URL(it.url).hostname } catch { /* keep */ }
+          return { title: it.title, url: it.url, host }
+        }),
+      }
+    } catch { /* جرّب النسخة التالية */ }
+  }
+  return null
+}
+
 /** بحث DuckDuckGo عبر خادم التطبيق (/api/search) — تجاوز CORS عند الحاجة. */
 async function serverSearch(q, { signal } = {}) {
   const term = String(q || '').trim()
@@ -268,13 +326,21 @@ async function wikiViaServer(term, lang) {
       { timeoutMs: 15000 },
     )
     const pages = Array.isArray(data?.pages) ? data.pages : []
-    if (pages.length) {
-      const lines = pages.map((p) => `- [${p.title}] ${String(p.extract || '').slice(0, 560)}`)
+    // قبول مشروط: عنوان الصفحة يجب أن يطابق كلمة جوهرية من الاستعلام،
+    // وإلا فالمقال عام («زلزال») ويُرفض لصالح بحث أكثر تحديدًا أدناه.
+    const termTokens = tokensOf(term)
+    const accepted = pages.filter((p) => {
+      const tt = tokensOf(p.title || '')
+      return termTokens.some((t) => tt.includes(t))
+    })
+    const usePages = accepted.length ? accepted : pages
+    if (usePages.length) {
+      const lines = usePages.map((p) => `- [${p.title}] ${String(p.extract || '').slice(0, 560)}`)
       return {
         kind: 'encyclopedia',
         title: term,
         notes: lines.join('\n'),
-        sources: pages.map((p) => ({
+        sources: usePages.map((p) => ({
           title: `ويكيبيديا: ${p.title}`,
           url: p.url || `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(String(p.title).replace(/ /g, '_'))}`,
           host: `${lang}.wikipedia.org`,
@@ -366,6 +432,9 @@ export async function deepWebSearch(query, options = {}) {
     const variants = queryVariants(part).slice(0, deep ? 3 : 2)
     const jobs = variants.map(async (v) => {
       const tasks = []
+      // SearXNG أولًا (يجمع Google/Bing/DuckDuckGo وغيرها) — عبر الخادم ثم مباشرة
+      tasks.push(searxngViaServer(v, { signal }).catch(() => null))
+      tasks.push(searxngDirect(v, { signal }).catch(() => null))
       // ويكيبيديا عربي (عبر الخادم ثم مباشر) + إنجليزي عند غياب نية عربية واضحة أو ضعف التغطية لاحقًا
       tasks.push(wikiViaServer(v, 'ar').catch(() => null))
       tasks.push(wikiViaServer(v, 'en').catch(() => null))
@@ -383,10 +452,14 @@ export async function deepWebSearch(query, options = {}) {
     await Promise.all(jobs)
   }
 
-  // البحث الأساسي بالسؤال الكامل أولًا، ثم الأجزاء
+  // البحث الأساسي بالسؤال الكامل أولًا، ثم الأجزاء (لكل كيان استعلام مستقل)
   await searchPart(clean)
   if (signal?.aborted) return null
-  for (const part of parts) {
+  // في أسئلة المقارنة، لكل مدينة/كيان بحث منفرد بالاستعلام الكامل تقريبًا لضمان تغطيتها
+  const singleParts = intents.includes('compare')
+    ? parts.filter((p) => p.split(/\s+/).length <= 4 && normAr(p) !== normAr(clean))
+    : []
+  for (const part of [...new Set([...singleParts, ...parts])]) {
     if (signal?.aborted) break
     if (part.toLowerCase() === clean.toLowerCase()) continue
     // eslint-disable-next-line no-await-in-loop
@@ -448,6 +521,8 @@ export async function deepWebSearch(query, options = {}) {
       if (signal?.aborted) break
       // eslint-disable-next-line no-await-in-loop
       const jobs = await Promise.all([
+        searxngViaServer(v, { signal }).catch(() => null),
+        searxngDirect(v, { signal }).catch(() => null),
         ddgLookup(v, { signal }).catch(() => null),
         serverSearch(v, { signal }).catch(() => null),
         newsLookup(v, { signal }).catch(() => null),
@@ -482,14 +557,14 @@ export async function deepWebSearch(query, options = {}) {
   }
 
   const coverageText = partTokens.length
-    ? `تغطية أجزاء السؤال: ${coveredParts}/${partTokens.length} جزءًا مغطى بمصدر ذي صلة.`
+    ? `تغطية أجزاء السؤال: ${coveredParts}/${partTokens.length} جزءًا مغطى بمصدر ذي صلة.${coverage < 0.6 ? ' التغطية منخفضة — الاحتياطي (Gemini Grounding) سيتدخل عند الإجابة.' : ''}`
     : `أفضل مصدر يغطي ${Math.round((merged[0]?.score || 0) * 100)}% من كلمات السؤال.`
 
   return {
     kind: 'web-deep',
     title: `بحث شامل — ${clean}`.slice(0, 120),
     notes: lines.join('\n'),
-    sources: merged.map((m) => ({ title: m.title, url: m.url, host: m.host })).filter((s) => s.url),
+    sources: merged.map((m) => ({ title: m.title, url: m.url, host: m.host, kind: m.kind })).filter((s) => s.url),
     coverage,
     plans: plansUsed,
     intents,
