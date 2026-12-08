@@ -236,7 +236,7 @@ function RssReader() {
 }
 
 const SHORTCUT_ROUTES = [
-  ['/dashboard', 'لوحة القيادة'], ['/chat', 'المحادثة'], ['/builder', 'استوديو التطبيقات'], ['/education', 'التعليم'],
+  ['/dashboard', 'لوحة القيادة'], ['/chat', 'المحادثة'], ['/builder', 'استوديو التطبيقات'], 
   ['/pc', 'التحكم بالكمبيوتر'], ['/models', 'النماذج المحلية'], ['/lab', 'مختبر النماذج'], ['/settings', 'الإعدادات'],
 ]
 
@@ -390,7 +390,7 @@ export default function Dashboard() {
     add(!!settings.webSearch, 10, 'بحث الويب الحقيقي مفعّل', '/chat', 'المحادثة')
     if (services.checked) add(services.pc === true, 14, 'جسر التحكم بالكمبيوتر متصل', '/pc', 'مركز الكمبيوتر')
     add(conversations.length > 0, 10, 'محادثات محفوظة', '/chat', 'المحادثة')
-    add(lessons.length > 0, 8, 'دروس مستفادة محفوظة', '/education', 'التعليم')
+    add(lessons.length > 0, 8, 'دروس مستفادة محفوظة', '/chat', 'المحادثة')
     add(!!String(settings.userName || '').trim(), 6, 'اسم المستخدم معرّف', '/chat', 'المحادثة')
     if (!projectsLoading && !projectsError) add((projects?.length || 0) > 0, 8, 'مشروع مبني في الاستوديو', '/builder', 'استوديو التطبيقات')
     add(!!settings.preset && settings.preset !== 'balanced', 6, 'ضبط توليد مخصّص', '/chat', 'المحادثة')
@@ -410,7 +410,7 @@ export default function Dashboard() {
       rows.push({ icon: 'Terminal', text: summarizeCommand(c.command) || 'أمر على الكمبيوتر', sub: 'تحكم بالكمبيوتر', at: c.createdAt, to: '/pc' })
     }
     for (const l of lessons.slice(0, 4)) {
-      rows.push({ icon: 'GraduationCap', text: l.lesson, sub: 'درس مستفاد', at: l.createdAt, to: '/education' })
+      rows.push({ icon: 'GraduationCap', text: l.lesson, sub: 'درس مستفاد', at: l.createdAt, to: '/chat' })
     }
     return rows
       .filter((r) => r.at)
@@ -444,7 +444,7 @@ export default function Dashboard() {
       out.push({
         icon: 'GraduationCap', tone: 'violet', title: 'المساعد لم يتعلّم منك بعد',
         desc: 'أضف أول درس (أو اضغط «لم يعجبني» تحت أي رد) ليُحقن في كل محادثة قادمة.',
-        cta: 'التعليم', run: () => navigate('/education'),
+        cta: 'في المحادثة', run: () => { window.dispatchEvent(new CustomEvent('aios:prompt', { detail: { text: 'اعرض دروسي المستفادة وملخص أخطائي وكيف أراجعها' } })); navigate('/chat') },
       })
     }
     if (!String(settings.userName || '').trim()) {

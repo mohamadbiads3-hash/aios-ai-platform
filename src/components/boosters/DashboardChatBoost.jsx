@@ -71,7 +71,7 @@ const SHORTCUTS = [
 ]
 
 const SECTION_NAMES = {
-  '/dashboard': 'لوحة القيادة', '/chat': 'المحادثة', '/builder': 'الاستوديو', '/education': 'التعليم',
+  '/dashboard': 'لوحة القيادة', '/chat': 'المحادثة', '/builder': 'الاستوديو',
   '/pc': 'التحكم بالكمبيوتر', '/models': 'النماذج', '/lab': 'مختبر النماذج', '/foundry': 'المسبك',
   '/settings': 'الإعدادات', '/admin': 'الإدارة', '/guide': 'الدليل', '/status': 'التشخيص',
 }

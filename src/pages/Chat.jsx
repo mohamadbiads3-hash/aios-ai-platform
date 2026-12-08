@@ -14,6 +14,7 @@ import {
 import { storage } from '../lib/storage'
 import { wantsTimeInfo, fetchUrlText } from '../weblive'
 import { runLocalTool } from '../lib/chatTools'
+import { runEducationTool } from '../lib/chatEducation'
 import { useRecognition, useSpeaking } from '../hooks/useSpeech'
 import { saveGeneratedImage, saveTextFile, saveBlobFile } from '../fileExport'
 
@@ -167,6 +168,14 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
     }
     if (!settings.cloudModel) throw new Error('اختر نموذج Manus أولًا من الإعدادات')
     return await cloudChat({ model: settings.cloudModel, system, messages: [{ role: 'user', content: userText }], profile: settings.cloudProfile })
+  }
+
+  /* رؤية محلية لأدوات التعليم المدمجة في المحادثة (أسئلة من صورة/تصحيح إجابة مكتوبة) */
+  const askVisionChat = async (prompt, b64) => {
+    if (settings.provider === 'local' && settings.localModel) {
+      return await ollamaChat({ model: settings.localModel, messages: [{ role: 'user', content: prompt, images: [b64] }], temperature: 0.3, numCtx: Math.max(settings.numCtx || 8192, 16384) })
+    }
+    return cloudVision({ prompt, imageUrls: [`data:image/png;base64,${b64}`] })
   }
 
   useEffect(() => { draftRef.current = draft }, [draft])
@@ -504,6 +513,17 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
     let localToolText = null
     if (!attachments.length) {
       try { localToolText = await runLocalTool(typed) } catch { localToolText = null }
+    }
+    if (!localToolText) {
+      try {
+        localToolText = await runEducationTool(typed, {
+          ask: (sys, usr) => callCurrentModel(sys, usr),
+          askVision: askVisionChat,
+          settings,
+          attachments,
+          storage,
+        })
+      } catch { localToolText = null }
     }
     if (!navigator.onLine && !localToolText) {
       enqueueOffline(typed)
@@ -1058,7 +1078,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
         if (!txt) return
         const navMatch = txt.match(/^(?:اذهب إلى|انتقل إلى|افتح)\s+(.+)$/)
         if (navMatch) {
-          const routes = { 'لوحة القيادة': '/dashboard', 'الرئيسية': '/dashboard', 'المحادثة': '/chat', 'التطبيقات': '/builder', 'الاستوديو': '/builder', 'التعليم': '/education', 'الكمبيوتر': '/pc', 'الحاسوب': '/pc', 'النماذج': '/models', 'الأدوات': '/chat', 'الإعدادات': '/settings' }
+          const routes = { 'لوحة القيادة': '/dashboard', 'الرئيسية': '/dashboard', 'المحادثة': '/chat', 'التطبيقات': '/builder', 'الاستوديو': '/builder', 'التعليم': '/chat', 'الكمبيوتر': '/pc', 'الحاسوب': '/pc', 'النماذج': '/models', 'الأدوات': '/chat', 'الإعدادات': '/settings' }
           const hit = Object.entries(routes).find(([k]) => navMatch[1].includes(k))
           if (hit) { navigate(hit[1]); pushToast(`انتقال صوتي: ${hit[0]}`, 'ok'); return }
         }

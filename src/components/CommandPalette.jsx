@@ -10,7 +10,6 @@ const PAGES = [
   { label: 'لوحة القيادة', to: '/dashboard', icon: 'LayoutDashboard' },
   { label: 'المحادثة الذكية', to: '/chat', icon: 'MessageSquare' },
   { label: 'استوديو بناء التطبيقات', to: '/builder', icon: 'LayoutTemplate' },
-  { label: 'قسم التعليم', to: '/education', icon: 'GraduationCap' },
   { label: 'مركز التحكم بالكمبيوتر', to: '/pc', icon: 'Monitor' },
   { label: 'مركز النماذج المحلية', to: '/models', icon: 'HardDrive' },
   { label: 'مختبر النماذج والقياس', to: '/lab', icon: 'FlaskConical' },
@@ -106,7 +105,7 @@ export default function CommandPalette({ open, onOpenChange }) {
       }
       for (const lesson of lessons) {
         if (`${lesson.lesson} ${lesson.mistake}`.toLowerCase().includes(q)) {
-          out.push({ kind: 'lesson', label: lesson.lesson, sub: 'درس محفوظ في التعليم', icon: 'GraduationCap', hint: 'درس', run: () => navigate('/education') })
+          out.push({ kind: 'lesson', label: lesson.lesson, sub: 'درس محفوظ — اسأل عنه في المحادثة', icon: 'GraduationCap', hint: 'درس', run: () => { window.dispatchEvent(new CustomEvent('aios:prompt', { detail: { text: 'اعرض دروسي المستفادة وملخص أخطائي وكيف أراجعها' } })); navigate('/chat') } })
         }
       }
     }
