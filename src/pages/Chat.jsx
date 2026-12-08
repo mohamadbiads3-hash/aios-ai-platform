@@ -1434,7 +1434,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
                         </div>
                       )}
 
-                      {!!m.thinking && settings.showThinking === true && (
+                      {!!m.thinking && settings.showThinking !== false && (
                         <ThinkingPanel text={m.thinking} streaming={!!m.streaming} />
                       )}
 

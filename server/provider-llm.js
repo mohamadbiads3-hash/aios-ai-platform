@@ -23,6 +23,31 @@ const PROVIDERS = {
     family: 'openai',
     keyless: true,
   },
+  cerebras: {
+    name: 'Cerebras',
+    modelsUrl: 'https://api.cerebras.ai/v1/models',
+    chatUrl: 'https://api.cerebras.ai/v1/chat/completions',
+    family: 'openai',
+  },
+  puter: {
+    name: 'Puter',
+    modelsUrl: 'https://api.puter.com/drivers/call',
+    chatUrl: 'https://api.puter.com/drivers/call',
+    family: 'openai',
+    keyless: true,
+  },
+  sambanova: {
+    name: 'SambaNova',
+    modelsUrl: 'https://api.sambanova.ai/v1/models',
+    chatUrl: 'https://api.sambanova.ai/v1/chat/completions',
+    family: 'openai',
+  },
+  openai: {
+    name: 'OpenAI',
+    modelsUrl: 'https://api.openai.com/v1/models',
+    chatUrl: 'https://api.openai.com/v1/chat/completions',
+    family: 'openai',
+  },
 }
 
 const MAX_KEY_LENGTH = 4096

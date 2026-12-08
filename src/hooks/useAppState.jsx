@@ -15,7 +15,7 @@ const DEFAULT_SETTINGS = {
   webSearch: true,
   googleGrounding: false, // بحث جوجل الأصلي داخل Gemini (Grounding) — يبحث النموذج بنفسه
   autoSpeak: false,
-  showThinking: false,
+  showThinking: true, // تفكير النموذج والبحث ظاهر افتراضيًا — يُخفى فقط بطلب صريح
   autoRoute: true,
   userName: '',
   /* عناوين الخدمات المحلية ومسار التمرير */

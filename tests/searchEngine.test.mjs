@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   planSubQueries, queryVariants, classifyIntent, coverageScore, mergeSources, ensurePartCoverage,
+  passesRelevance, extractNumbersDates,
 } from '../src/lib/searchEngine.js'
 import { keywordTokens } from '../src/weblive.js'
 
@@ -67,6 +68,22 @@ test('ensurePartCoverage keeps the best source for every city part', () => {
   assert.ok(urls.some((u) => u.includes('القدس')), urls.join(','))
   assert.ok(urls.some((u) => u.includes('albawaba')), urls.join(','))
   assert.ok(urls.some((u) => u.includes('wafa')), urls.join(','))
+})
+
+test('passesRelevance rejects off-topic noise but keeps direct results', () => {
+  const tokens = keywordTokens('عدد سكان غزة')
+  const noise = { title: 'طقس اليوم', url: 'https://example.com/w', host: 'example.com', notes: 'مشمس وحار ورطوبة عالية ورياح قوية', kind: 'web' }
+  const good = { title: 'سكان غزة', url: 'https://example.com/g', host: 'example.com', notes: 'عدد سكان غزة انخفض بنحو 254 ألف نسمة', kind: 'web' }
+  const direct = { title: 'طقس غزة', url: 'https://open-meteo.com', host: 'open-meteo.com', notes: 'مشمس', kind: 'weather' }
+  assert.equal(passesRelevance(noise, tokens, ['stats']), false)
+  assert.equal(passesRelevance(good, tokens, ['stats']), true)
+  assert.equal(passesRelevance(direct, tokens, ['stats']), true)
+})
+
+test('extractNumbersDates pulls figures and dates from snippets', () => {
+  const out = extractNumbersDates('انخفض عدد السكان بنحو 254,000 نسمة في 6 فبراير 2023 وبلغ 1.98 مليون')
+  assert.ok(out.nums.length >= 1, JSON.stringify(out))
+  assert.ok(out.dates.length >= 1, JSON.stringify(out))
 })
 
 test('mergeSources dedupes by url and ranks relevant first', () => {

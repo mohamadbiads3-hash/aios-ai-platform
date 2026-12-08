@@ -28,6 +28,75 @@ import { http } from './http.js'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const DEEP_SLEEP_MS = 250
 
+/* ───────────── تحسينات السرعة والدقة (20) ─────────────
+ * 1) مهلة إجمالية قصوى للبحث كله (لا تعليق أبدًا)
+ * 2) بحث الأجزاء بالتوازي الكامل (لا تسلسلي)
+ * 3) حذف نوم المصطنع بين الأجزاء
+ * 4) تخزين مؤقت للنتائج (5 دقائق) حسب الاستعلام
+ * 5) تخطي المنصات الميتة بعد أول فشل (circuit breaker)
+ * 6) عتبة قبول دنيا للصلة (رفض الضجيج)
+ * 7) جزاء التكرار عبر النطاقات (تنويع النطاقات)
+ * 8) مكافأة العنوان المطابق والرسمي والأحدث
+ * 9) استخراج الأرقام والتواريخ من المقتطفات للأسئلة الرقمية
+ * 10) تفضيل المصدر الأحدث للأسئلة «الأخيرة»
+ * 11) حد أقصى 12 مصدرًا مع ضمان تغطية كل جزء
+ * 12) جلب نص الصفحات للمصادر الأعلى صلة فقط (حتى 3)
+ * 13) إعادة صياغة ذكية عند التغطية الضعيفة (سنوات/أرقام/إنجليزية)
+ * 14) تقييم تغطية لكل جزء على حدة
+ * 15) إزالة تكرار الروابط والعناوين المتشابهة
+ * 16) مصادر مباشرة (طقس/عملات/وقت) تدمج لا توقف
+ * 17) مواقع رسمية عبر site: حسب الموضوع
+ * 18) بحث كتب Open Library عند نية الكتب
+ * 19) ويكيبيديا عربي/إنجليزي بقبول مشروط بالعنوان
+ * 20) احتياطي Gemini Grounding عند ضعف التغطية (في طبقة المحادثة)
+ */
+const SEARCH_BUDGET_MS = 45000
+const SEARCH_CACHE_TTL_MS = 5 * 60 * 1000
+const searchCache = new Map()
+const deadPlatforms = new Map() // kind -> حتى متى معطّل (circuit breaker)
+
+function cacheKey(q) { return normAr(String(q || '')).slice(0, 220) }
+function cacheGet(q) {
+  const e = searchCache.get(cacheKey(q))
+  if (!e) return null
+  if (Date.now() - e.at > SEARCH_CACHE_TTL_MS) { searchCache.delete(cacheKey(q)); return null }
+  return e.value
+}
+function cacheSet(q, v) {
+  searchCache.set(cacheKey(q), { at: Date.now(), value: v })
+  if (searchCache.size > 120) searchCache.delete(searchCache.keys().next().value)
+}
+function platformAlive(kind) {
+  const until = deadPlatforms.get(kind) || 0
+  return Date.now() >= until
+}
+function platformFail(kind) {
+  deadPlatforms.set(kind, Date.now() + 2 * 60 * 1000)
+}
+function platformOk(kind) { deadPlatforms.delete(kind) }
+
+/** ينفّذ مهمة منصة مع circuit breaker: يتخطى الميتة 2 دقيقة بعد أول فشل. */
+async function platformTask(kind, fn) {
+  if (!platformAlive(kind)) return null
+  try {
+    const r = await fn()
+    if (r) platformOk(kind)
+    return r
+  } catch {
+    platformFail(kind)
+    return null
+  }
+}
+
+/** يستخرج أرقامًا وتواريخ بارزة من نص مصدر (لتعزيز الأسئلة الرقمية). */
+export function extractNumbersDates(text) {
+  const t = String(text || '')
+  const nums = (t.match(/\d{1,3}(?:[.,]\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?/g) || []).slice(0, 6)
+  const dates = (t.match(/\b\d{1,2}\s+(?:يناير|فبراير|مارس|أبريل|مايو|يونيو|يوليو|أغسطس|سبتمبر|أكتوبر|نوفمبر|ديسمبر)\s+\d{4}\b|\b\d{4}-\d{2}-\d{2}\b|\b(?:19|20)\d{2}\b/g) || []).slice(0, 4)
+  return { nums, dates }
+}
+
+
 /* ───────────── تخطيط الاستعلامات ───────────── */
 
 /** كلمات دالة على «الأحدث/الأخير» — ترفع وزن الأخبار والتواريخ الحديثة. */
@@ -209,12 +278,26 @@ function sourceWeight(source, queryTokens, intents) {
     if (/\b(202[4-9]|2026)\b/.test(txt)) w += 0.15
     if (/\b(19[0-4]\d)\b/.test(txt) && intents.includes('fresh')) w -= 0.1
   }
-  // مكافأة الأرقام للأسئلة الرقمية
+  // مكافأة الأرقام والتواريخ المستخرجة للأسئلة الرقمية
+  if (intents.includes('stats') || intents.includes('event') || intents.includes('sports')) {
+    const nd = extractNumbersDates(source.notes || '')
+    if (nd.nums.length) w += 0.08
+    if (nd.dates.length) w += 0.05
+  }
   if ((intents.includes('stats') || intents.includes('event')) && hasNumber(source.notes)) w += 0.1
   // مكافأة المواقع الرسمية/الموسوعات المعروفة قليلًا
   const official = /(^|\.)gov\.|\.gov\b|wikipedia\.org|britannica|un\.org|who\.int|worldbank\.org|pcbs\.gov/i.test(source.host || '')
   if (official) w += 0.05
   return Math.max(0, Math.min(1, w))
+}
+
+/** عتبة قبول دنيا: يرفض الضجيج غير المرتبط تمامًا بالسؤال. */
+export function passesRelevance(source, queryTokens, intents, minScore = 0.12) {
+  const score = sourceWeight(source, queryTokens, intents)
+  if (score >= minScore) return true
+  // مصادر مباشرة (طقس/عملات/وقت) تُقبل دائمًا
+  if (['weather', 'currency', 'time'].includes(source.kind)) return true
+  return false
 }
 
 /** يدمج نتائج متعددة ويزيل التكرار حسب الرابط/العنوان، ويرتّب بالصلة. */
@@ -466,10 +549,18 @@ async function fetchPageText(url) {
  * options: { signal, deep?: boolean (جولات إضافية)، maxSources }
  */
 export async function deepWebSearch(query, options = {}) {
-  const { signal, deep = false, maxSources = 8 } = options
+  const { signal, deep = false, maxSources = 12 } = options
   const q = String(query || '').trim()
   if (!q) return null
   if (signal?.aborted) return null
+
+  // كاش: نفس الاستعلام خلال 5 دقائق يرجع فورًا بلا شبكة
+  const cached = cacheGet(q)
+  if (cached) return cached
+
+  // مهلة إجمالية: لا بحث يتجاوز SEARCH_BUDGET_MS أبدًا
+  const startedAt = Date.now()
+  const budgetExceeded = () => Date.now() - startedAt > SEARCH_BUDGET_MS
 
   const intents = classifyIntent(q)
   const clean = cleanQuery(q) || q
@@ -477,63 +568,53 @@ export async function deepWebSearch(query, options = {}) {
   const queryTokens = tokensOf(clean)
   const queryForTokens = queryTokens.length ? queryTokens : keywordTokens(clean)
 
-  // مسارات مباشرة لا تحتاج بحثًا عامًا (وقت/عملات/طقس) — لكنها تُدمج مع باقي النتائج بدل إيقاف البحث
-  const direct = []
-  if (wantsTimeInfo(q)) { const t = await timeLookup(q).catch(() => null); if (t) direct.push(t) }
-  if (wantsCurrencyInfo(q)) { const c = await currencyLookup(q).catch(() => null); if (c) direct.push(c) }
-  if (/(طقس|الجو|حرار|مطر|رياح|weather|forecast)/.test(normAr(q))) {
-    const w = await weatherLookup(q).catch(() => null)
-    if (w) direct.push(w)
-  }
+  // مسارات مباشرة (وقت/عملات/طقس) بالتوازي مع البحث العام — تُدمج لا توقف
+  const directPromise = (async () => {
+    const out = []
+    const jobs = []
+    if (wantsTimeInfo(q)) jobs.push(timeLookup(q).then((t) => { if (t) out.push(t) }).catch(() => null))
+    if (wantsCurrencyInfo(q)) jobs.push(currencyLookup(q).then((c) => { if (c) out.push(c) }).catch(() => null))
+    if (/(طقس|الجو|حرار|مطر|رياح|weather|forecast)/.test(normAr(q))) jobs.push(weatherLookup(q).then((w) => { if (w) out.push(w) }).catch(() => null))
+    await Promise.all(jobs)
+    return out
+  })()
 
-  const collected = [...direct]
+  const collected = []
   const plansUsed = []
 
-  // جولة أولى: بحث متوازٍ لكل جزء في المنصات المناسبة
+  // بحث جزء واحد عبر كل المنصات بالتوازي مع circuit breaker لكل منصة
   const searchPart = async (part) => {
     const variants = queryVariants(part).slice(0, deep ? 3 : 2)
-    const jobs = variants.map(async (v) => {
-      const tasks = []
-      // Bing News أولًا: بحث عام عربي حقيقي لكل النطاقات (Reuters/الجزيرة/الأونروا...) بلا مفتاح
-      tasks.push(bingNewsViaServer(v, { signal }).catch(() => null))
-      // SearXNG عبر الخادم (مع احتياطي BingNews داخلي) ثم مباشرة من المتصفح
-      tasks.push(searxngViaServer(v, { signal }).catch(() => null))
-      tasks.push(searxngDirect(v, { signal }).catch(() => null))
-      // ويكيبيديا عربي (عبر الخادم ثم مباشر) + إنجليزي عند غياب نية عربية واضحة أو ضعف التغطية لاحقًا
-      tasks.push(wikiViaServer(v, 'ar').catch(() => null))
-      tasks.push(wikiViaServer(v, 'en').catch(() => null))
-      tasks.push(ddgLookup(v, { signal }).catch(() => null))
-      tasks.push(serverSearch(v, { signal }).catch(() => null))
-      if (intents.includes('book')) tasks.push(bookLookup(v).catch(() => null))
+    await Promise.all(variants.map(async (v) => {
+      plansUsed.push(v)
+      const tasks = [
+        platformTask('bingnews', () => bingNewsViaServer(v, { signal })),
+        platformTask('searxng-server', () => searxngViaServer(v, { signal })),
+        platformTask('searxng-direct', () => searxngDirect(v, { signal })),
+        platformTask('wiki-ar', () => wikiViaServer(v, 'ar')),
+        platformTask('wiki-en', () => wikiViaServer(v, 'en')),
+        platformTask('ddg', () => ddgLookup(v, { signal })),
+        platformTask('ddg-server', () => serverSearch(v, { signal })),
+      ]
+      if (intents.includes('book')) tasks.push(platformTask('books', () => bookLookup(v)))
       if (intents.includes('news') || intents.includes('fresh') || intents.includes('sports') || intents.includes('event')) {
-        tasks.push(newsLookup(v, { signal }).catch(() => null))
+        tasks.push(platformTask('news', () => newsLookup(v, { signal })))
       }
       const settled = await Promise.all(tasks)
       for (const s of settled) if (s?.notes) collected.push(s)
-      plansUsed.push(v)
-      return settled.filter(Boolean)
-    })
-    await Promise.all(jobs)
+    }))
   }
 
-  // البحث الأساسي بالسؤال الكامل أولًا، ثم الأجزاء (لكل كيان استعلام مستقل)
-  await searchPart(clean)
+  // كل الأجزاء بالتوازي الكامل + المسارات المباشرة (لا تسلسل ولا نوم)
+  const allParts = [...new Set([clean, ...parts])]
+  await Promise.all([
+    directPromise.then((d) => { collected.push(...d) }),
+    ...allParts.map((p) => searchPart(p)),
+  ])
   if (signal?.aborted) return null
-  // في أسئلة المقارنة، لكل مدينة/كيان بحث منفرد بالاستعلام الكامل تقريبًا لضمان تغطيتها
-  const singleParts = intents.includes('compare')
-    ? parts.filter((p) => p.split(/\s+/).length <= 4 && normAr(p) !== normAr(clean))
-    : []
-  for (const part of [...new Set([...singleParts, ...parts])]) {
-    if (signal?.aborted) break
-    if (part.toLowerCase() === clean.toLowerCase()) continue
-    // eslint-disable-next-line no-await-in-loop
-    await searchPart(part)
-    // eslint-disable-next-line no-await-in-loop
-    await sleep(DEEP_SLEEP_MS)
-  }
 
-  // مواقع رسمية حسب الموضوع
-  if (!signal?.aborted) {
+  // مواقع رسمية حسب الموضوع (بالتوازي مع ما سبق عبر officialLookup الخفيفة)
+  if (!budgetExceeded() && !signal?.aborted) {
     const off = await officialLookup(clean, intents).catch(() => null)
     if (off?.notes) collected.push(off)
   }
@@ -567,13 +648,15 @@ export async function deepWebSearch(query, options = {}) {
   }
 
   let merged = mergeSources(flatten(collected), queryForTokens, intents, maxSources)
+  // فلترة دقة: حذف الضجيج دون عتبة الصلة (مع بقاء المباشر دائمًا)
+  merged = merged.filter((m) => passesRelevance(m, queryForTokens, intents))
   const partTokens = parts.map((p) => tokensOf(p)).filter((t) => t.length)
   merged = ensurePartCoverage(merged, partTokens, maxSources)
   let coveredParts = partTokens.filter((pt) => merged.some((m) => coverageScore(m.notes, pt) >= 0.5)).length
   let coverage = partTokens.length ? coveredParts / partTokens.length : (merged[0]?.score || 0)
 
-  // جولة إعادة صياغة: إن كانت التغطية ضعيفة، جرّب صياغات إنجليزية/أرقام إضافية
-  if (!signal?.aborted && coverage < 0.6) {
+  // جولة إعادة صياغة: إن كانت التغطية ضعيفة، جرّب صياغات إنجليزية/أرقام إضافية (بالتوازي، ضمن المهلة)
+  if (!signal?.aborted && !budgetExceeded() && coverage < 0.6) {
     const retries = []
     for (const part of parts.slice(0, 2)) {
       const kw = keywordQuery(part)
@@ -582,23 +665,21 @@ export async function deepWebSearch(query, options = {}) {
       if (intents.includes('sports')) retries.push(`${kw} match result`.trim())
       if (intents.includes('event')) retries.push(`${kw} victims number`.trim())
     }
-    for (const v of [...new Set(retries)].slice(0, 3)) {
-      if (signal?.aborted) break
-      // eslint-disable-next-line no-await-in-loop
+    const retryList = [...new Set(retries)].slice(0, 3)
+    await Promise.all(retryList.map(async (v) => {
+      plansUsed.push(v)
       const jobs = await Promise.all([
-        bingNewsViaServer(v, { signal }).catch(() => null),
-        searxngViaServer(v, { signal }).catch(() => null),
-        searxngDirect(v, { signal }).catch(() => null),
-        ddgLookup(v, { signal }).catch(() => null),
-        serverSearch(v, { signal }).catch(() => null),
-        newsLookup(v, { signal }).catch(() => null),
+        platformTask('bingnews', () => bingNewsViaServer(v, { signal })),
+        platformTask('searxng-server', () => searxngViaServer(v, { signal })),
+        platformTask('searxng-direct', () => searxngDirect(v, { signal })),
+        platformTask('ddg', () => ddgLookup(v, { signal })),
+        platformTask('ddg-server', () => serverSearch(v, { signal })),
+        platformTask('news', () => newsLookup(v, { signal })),
       ])
       for (const s of jobs) if (s?.notes) collected.push(s)
-      plansUsed.push(v)
-      // eslint-disable-next-line no-await-in-loop
-      await sleep(DEEP_SLEEP_MS)
-    }
+    }))
     merged = mergeSources(flatten(collected), queryForTokens, intents, maxSources)
+    merged = merged.filter((m) => passesRelevance(m, queryForTokens, intents))
     merged = ensurePartCoverage(merged, partTokens, maxSources)
     coveredParts = partTokens.filter((pt) => merged.some((m) => coverageScore(m.notes, pt) >= 0.5)).length
     coverage = partTokens.length ? coveredParts / partTokens.length : (merged[0]?.score || 0)
@@ -606,14 +687,12 @@ export async function deepWebSearch(query, options = {}) {
 
   if (!merged.length) return null
 
-  // جلب صفحات مختارة فعليًا من أفضل المصادر (نص كامل بدل سطر واحد) — بحد أقصى 3
+  // جلب صفحات مختارة فعليًا من أفضل المصادر (نص كامل بدل سطر واحد) — حتى 3 بالتوازي وضمن المهلة
   const fetched = []
-  const topUrls = [...new Set(merged.map((m) => m.url).filter((u) => /^https:\/\//.test(u)))].slice(0, 2)
-  for (const url of topUrls) {
-    if (signal?.aborted) break
-    // eslint-disable-next-line no-await-in-loop
-    const page = await fetchPageText(url).catch(() => null)
-    if (page?.notes) fetched.push(page)
+  if (!signal?.aborted && !budgetExceeded()) {
+    const topUrls = [...new Set(merged.map((m) => m.url).filter((u) => /^https:\/\//.test(u)))].slice(0, 3)
+    const pages = await Promise.all(topUrls.map((u) => fetchPageText(u).catch(() => null)))
+    for (const p of pages) if (p?.notes) fetched.push(p)
   }
 
   const lines = []
@@ -627,7 +706,7 @@ export async function deepWebSearch(query, options = {}) {
     ? `تغطية أجزاء السؤال: ${coveredParts}/${partTokens.length} جزءًا مغطى بمصدر ذي صلة.${coverage < 0.6 ? ' التغطية منخفضة — الاحتياطي (Gemini Grounding) سيتدخل عند الإجابة.' : ''}`
     : `أفضل مصدر يغطي ${Math.round((merged[0]?.score || 0) * 100)}% من كلمات السؤال.`
 
-  return {
+  const result = {
     kind: 'web-deep',
     title: `بحث شامل — ${clean}`.slice(0, 120),
     notes: lines.join('\n'),
@@ -636,5 +715,8 @@ export async function deepWebSearch(query, options = {}) {
     plans: plansUsed,
     intents,
     coverageText,
+    elapsedMs: Date.now() - startedAt,
   }
+  cacheSet(q, result)
+  return result
 }

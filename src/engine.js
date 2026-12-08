@@ -1051,7 +1051,35 @@ export const CLOUD_PROVIDERS = [
     id: 'gemini',
     name: 'Google Gemini',
     keyHint: 'aistudio.google.com/apikey',
-    desc: 'نماذج Google التوليدية؛ قد تختلف الحصص والتسعير حسب المنطقة والحساب.',
+    desc: 'نماذج Google التوليدية؛ قد تختلف الحصص والتسعير حسب المنطقة والحساب. يدعم بحث جوجل Grounding.',
+    models: [],
+  },
+  {
+    id: 'cerebras',
+    name: 'Cerebras — سريع جدًا (مجاني)',
+    keyHint: 'cloud.cerebras.ai',
+    desc: 'استدلال فائق السرعة عبر Cerebras؛ طبقة مجانية بسقف طلبات، وتتوفر نماذج مفتوحة سريعة.',
+    models: [],
+  },
+  {
+    id: 'puter',
+    name: 'Puter — مجاني بلا مفتاح (+500 نموذج)',
+    keyHint: 'puter.com',
+    desc: 'وصول مجاني لأكثر من 500 نموذج عبر Puter دون مفتاح API؛ التوفر والحدود يحددها المزوّد وقد تتغير.',
+    models: [],
+  },
+  {
+    id: 'sambanova',
+    name: 'SambaNova — مجاني (بمفتاح)',
+    keyHint: 'cloud.sambanova.ai',
+    desc: 'نماذج مفتوحة سريعة عبر SambaNova؛ طبقة مجانية بمفتاح مجاني من المنصة.',
+    models: [],
+  },
+  {
+    id: 'openai',
+    name: 'OpenAI (بمفتاحك)',
+    keyHint: 'platform.openai.com/api-keys',
+    desc: 'نماذج OpenAI الرسمية بمفتاحك؛ التسعير والحصص حسب حسابك.',
     models: [],
   },
 ]
@@ -1068,7 +1096,7 @@ export async function keyedCloudChat({ provider, model, system, messages, signal
   // the browser) — in that case an empty user key is allowed through and
   // the server decides; Pollinations is keyless by design; other providers
   // always require the user's key.
-  if (!apiKey && p.id !== 'gemini' && p.id !== 'pollinations') throw new LocalError('أضف مفتاحك الشخصي في إعدادات النماذج أولاً.', 'KEY_REQUIRED')
+  if (!apiKey && p.id !== 'gemini' && p.id !== 'pollinations' && p.id !== 'puter') throw new LocalError('أضف مفتاحك الشخصي في إعدادات النماذج أولاً.', 'KEY_REQUIRED')
   if (signal?.aborted) throw new LocalError('أُلغي الطلب', 'ABORTED')
   const effectiveModel = p.id === 'pollinations' && !String(model || '').trim() ? 'openai-fast' : model
   if (onToken) return completeWithProviderStream({ providerId: p.id, apiKey, model: effectiveModel, system, messages, signal, onToken, grounding: grounding === true && p.id === 'gemini' })
@@ -1080,7 +1108,7 @@ export async function keyedCloudCheck(provider) {
   const p = findCloudProvider(provider)
   try {
     const apiKey = readProviderKey(p.id)
-    if (!apiKey && p.id !== 'pollinations') return { ok: false, models: [], code: 'KEY_REQUIRED', error: 'أدخل مفتاحك الشخصي في هذا المتصفح أولاً.' }
+    if (!apiKey && p.id !== 'pollinations' && p.id !== 'puter') return { ok: false, models: [], code: 'KEY_REQUIRED', error: 'أدخل مفتاحك الشخصي في هذا المتصفح أولاً.' }
     const models = await fetchProviderModels(p.id, apiKey)
     if (!models.length) return { ok: false, models: [], code: 'NO_CHAT_MODELS', error: 'لم يُرجع المزوّد نماذج متاحة للمحادثة النصية.' }
     return { ok: true, models: models.map((model) => model.id) }
