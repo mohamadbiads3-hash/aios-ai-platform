@@ -214,15 +214,43 @@ async function wikiSearch(q, lang) {
   }))
 }
 
+/** GDELT Doc API — أخبار عالمية لكل النطاقات (rate limit صارم: طلب واحد/٥ ثوانٍ). */
+let gdeltLastAt = 0
+async function gdeltSearch(q) {
+  const wait = Math.max(0, 5200 - (Date.now() - gdeltLastAt))
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait))
+  gdeltLastAt = Date.now()
+  const url = `https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(q)}&mode=artlist&maxrecords=10&format=json&timespan=3months&sort=datedesc`
+  const res = await fetch(url, {
+    headers: { 'User-Agent': UA, Accept: 'application/json' },
+    signal: AbortSignal.timeout(20000),
+  })
+  if (!res.ok) throw new Error(`GDELT ${res.status}`)
+  const data = await res.json().catch(() => null)
+  const arts = Array.isArray(data?.articles) ? data.articles : []
+  return arts
+    .filter((a) => a?.url && /^https?:\/\//i.test(a.url))
+    .map((a) => ({
+      title: decodeHtml(a.title || a.url).slice(0, 200),
+      url: String(a.url),
+      snippet: decodeHtml(a.domain ? `${a.domain} — ${a.seendate || ''}` : (a.seendate || '')).slice(0, 300),
+      engine: String(a.domain || 'gdelt'),
+      publishedDate: a.seendate ? String(a.seendate) : '',
+    }))
+    .slice(0, 10)
+}
+
 /**
- * بحث موحّد لكل النطاقات: يجمع SearXNG + Bing News RSS + Wikipedia + DDG
+ * بحث موحّد لكل النطاقات: يجمع SearXNG + Bing News RSS + GDELT + Wikipedia + DDG
  * بالتوازي في الخادم، يزيل التكرار بالرابط، ويرتّب مع جزاء سيطرة النطاق الواحد
  * (لا تهيمن ويكيبيديا وحدها). هذا هو المسار الأساسي الجديد للعميل.
+ * الفشل الجزئي مقبول: أي منصة فاشلة تُصفّر بلا إسقاط الباقي.
  */
 async function unifiedSearch(q, lang = 'ar') {
   const jobs = [
     searxngSearch(q, lang).then((r) => ({ items: r.items, via: 'searxng' })).catch(() => ({ items: [], via: 'searxng' })),
     bingNewsSearch(q, lang).then((items) => ({ items, via: 'bingnews' })).catch(() => ({ items: [], via: 'bingnews' })),
+    gdeltSearch(q).then((items) => ({ items, via: 'gdelt' })).catch(() => ({ items: [], via: 'gdelt' })),
     wikiSearch(q, lang).then((pages) => ({
       items: pages.map((p) => ({ title: p.title, url: p.url, snippet: String(p.extract || '').slice(0, 420), engine: 'wikipedia', publishedDate: '' })),
       via: 'wiki',
@@ -242,17 +270,20 @@ async function unifiedSearch(q, lang = 'ar') {
       merged.push({ ...it, via: job.via })
     }
   }
-  // ترتيب مع تنويع النطاقات: الأولوية لتنويع المضيفين لا لتكرار نطاق واحد
+  // تنويع قسري: أول 3 لكل مضيف أولًا، ثم الباقي — لا تهيمن ويكيبيديا وحدها
   const hostCount = new Map()
   for (const m of merged) {
     let host = ''
     try { host = new URL(m.url).hostname } catch { host = '' }
-    hostCount.set(host, (hostCount.get(host) || 0) + 1)
     m.host = host
   }
-  const domainPenalty = (m) => (hostCount.get(m.host) || 1) > 3 ? 0.35 : 1
-  merged.sort((a, b) => domainPenalty(b) - domainPenalty(a))
-  return merged.slice(0, 14)
+  const diverse = []
+  const rest = []
+  for (const m of merged) {
+    const c = hostCount.get(m.host) || 0
+    if (c < 3) { hostCount.set(m.host, c + 1); diverse.push(m) } else rest.push(m)
+  }
+  return [...diverse, ...rest].slice(0, 14)
 }
 
 export default async function searchApi(req, res) {
