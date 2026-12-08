@@ -34,20 +34,20 @@ NEGATIVE = ('Overexposure, static, blurred details, subtitles, paintings, pictur
 log('downloading/loading Wan2.1-1.3B...')
 t_load = time.time()
 pipe = WanPipeline.from_pretrained(MODEL_ID, torch_dtype=torch.float16, low_cpu_mem_usage=True)
-pipe.to('cuda')
-try:
-    pipe.enable_model_cpu_offload()
-except Exception as e:
-    log('cpu offload not used:', e)
+# لا ننقل النموذج كله إلى GPU: على T4 ‏(16GB) ‏pipe.to('cuda') يسبب CUDA OOM قبل أي توليد.
+# التفريغ التدريجي ينقل كل مكوّن للكرت عند الحاجة فقط.
+pipe.enable_model_cpu_offload()
+torch.cuda.empty_cache()
 log('loaded in', round(time.time() - t_load, 1), 's')
 
-log('generating video (832x480, 49 frames, 20 steps)...')
+log('generating video (384x640, 49 frames, 20 steps)...')
 t_gen = time.time()
 frames = pipe(
     prompt=PROMPT,
     negative_prompt=NEGATIVE,
-    height=480, width=832, num_frames=49, num_inference_steps=20,
-    guidance_scale=5.0, seed=1234,
+    height=384, width=640, num_frames=49, num_inference_steps=20,
+    guidance_scale=5.0,
+    generator=torch.Generator('cuda').manual_seed(1234),
 ).frames[0]
 gen_seconds = round(time.time() - t_gen, 1)
 log('generated in', gen_seconds, 's, frames:', len(frames))
