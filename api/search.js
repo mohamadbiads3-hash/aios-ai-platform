@@ -112,6 +112,60 @@ async function searxngSearch(q, lang = 'ar') {
   throw lastError || new Error('SearXNG unavailable')
 }
 
+/* ───────────── Bing News RSS (بحث عام لكل النطاقات، بلا مفتاح) ───────────── */
+// تحقق حي (2026-12-08): يرجع نتائج عربية حقيقية لكل موضوع عبر RSS،
+// بخلاف Bing HTML الذي يعيد نتائج غير مرتبطة حسب المنطقة. الروابط من نوع
+// apiclick.aspx?url= تُفك إلى الوجهة الحقيقية (Reuters/Al Arabiya/Youm7...).
+function decodeXmlText(s) {
+  return String(s || '')
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ').trim()
+}
+
+function unwrapBingLink(raw) {
+  const s = String(raw || '').replace(/&amp;/g, '&')
+  const m = s.match(/[?&](?:url|u|a1|rurl)=([^&]+)/i)
+  if (m) {
+    try {
+      const decoded = decodeURIComponent(m[1].replace(/\+/g, ' '))
+      if (/^https?:\/\//i.test(decoded)) return decoded
+    } catch { /* keep original */ }
+  }
+  return s
+}
+
+async function bingNewsSearch(q, lang = 'ar') {
+  const setlang = lang === 'en' ? 'en-US' : 'ar-EG'
+  const cc = lang === 'en' ? 'US' : 'EG'
+  const url = `https://www.bing.com/news/search?q=${encodeURIComponent(q)}&format=rss&setlang=${setlang}&cc=${cc}`
+  const res = await fetch(url, {
+    headers: { 'User-Agent': UA, Accept: 'application/rss+xml, application/xml, text/xml' },
+    signal: AbortSignal.timeout(15000),
+  })
+  if (!res.ok) throw new Error(`BingNews ${res.status}`)
+  const xml = await res.text()
+  const blocks = xml.match(/<item>[\s\S]*?<\/item>/gi) || []
+  const items = []
+  for (const b of blocks) {
+    const title = decodeXmlText((/<title>([\s\S]*?)<\/title>/i.exec(b) || [])[1] || '')
+    const linkRaw = decodeXmlText((/<link>([\s\S]*?)<\/link>/i.exec(b) || [])[1] || '')
+    const desc = decodeXmlText((/<description>([\s\S]*?)<\/description>/i.exec(b) || [])[1] || '')
+    const pub = decodeXmlText((/<pubDate>([\s\S]*?)<\/pubDate>/i.exec(b) || [])[1] || '')
+    const source = decodeXmlText((/<source[^>]*>([\s\S]*?)<\/source>/i.exec(b) || [])[1] || 'Bing News')
+    if (!title || !linkRaw) continue
+    items.push({
+      title: title.slice(0, 200),
+      url: unwrapBingLink(linkRaw),
+      snippet: desc.slice(0, 420),
+      engine: source || 'Bing News',
+      publishedDate: pub,
+    })
+    if (items.length >= 10) break
+  }
+  return items
+}
+
 async function ddgSearch(q) {
   const url = `https://api.duckduckgo.com/?q=${encodeURIComponent(q)}&format=json&no_html=1&skip_disambig=1`
   const res = await fetch(url, {
@@ -182,9 +236,23 @@ export default async function searchApi(req, res) {
     }
     if (engine === 'searxng') {
       const lang = url.searchParams.get('lang') === 'en' ? 'en' : 'ar'
-      const { items, instance } = await searxngSearch(q, lang)
+      // الأساسي: SearXNG؛ إن فشل (حظر/429) نرجع فورًا لبحث Bing News العام
+      // حتى لا يتعطل السؤال — العميل يرى engine:'bingnews' بوضوح في الرد.
+      try {
+        const { items, instance } = await searxngSearch(q, lang)
+        res.setHeader('Cache-Control', 'public, max-age=120, s-maxage=120')
+        return res.status(200).json({ items, engine: 'searxng', instance })
+      } catch {
+        const items = await bingNewsSearch(q, lang)
+        res.setHeader('Cache-Control', 'public, max-age=120, s-maxage=120')
+        return res.status(200).json({ items, engine: 'bingnews' })
+      }
+    }
+    if (engine === 'bingnews') {
+      const lang = url.searchParams.get('lang') === 'en' ? 'en' : 'ar'
+      const items = await bingNewsSearch(q, lang)
       res.setHeader('Cache-Control', 'public, max-age=120, s-maxage=120')
-      return res.status(200).json({ items, engine: 'searxng', instance })
+      return res.status(200).json({ items, engine: 'bingnews' })
     }
     const items = await ddgSearch(q)
     res.setHeader('Cache-Control', 'public, max-age=120, s-maxage=120')

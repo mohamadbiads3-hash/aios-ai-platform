@@ -246,6 +246,28 @@ const SEARXNG_PUBLIC = [
   'https://priv.au', 'https://opnxng.com',
 ]
 
+/** بحث Bing News العام عبر الخادم — نتائج عربية حقيقية لكل النطاقات، بلا مفتاح. */
+async function bingNewsViaServer(q, { signal } = {}) {
+  const term = String(q || '').trim()
+  if (!term) return null
+  try {
+    const data = await http.getJSON(`${apiBase()}/api/search?q=${encodeURIComponent(term)}&engine=bingnews&lang=ar`, { signal, timeoutMs: 15000 })
+    const items = Array.isArray(data?.items) ? data.items : []
+    if (!items.length) return null
+    const lines = items.map((it) => `- ${it.title}${it.snippet ? ` — ${it.snippet}` : ''}${it.publishedDate ? ` (${it.publishedDate})` : ''} (${it.url})`)
+    return {
+      kind: 'bingnews',
+      title: `نتائج Bing News — ${term}`.slice(0, 120),
+      notes: lines.join('\n'),
+      sources: items.map((it) => {
+        let host = 'bing.com'
+        try { host = new URL(it.url).hostname } catch { /* keep */ }
+        return { title: it.title, url: it.url, host }
+      }),
+    }
+  } catch { return null }
+}
+
 async function searxngViaServer(q, { signal } = {}) {
   const term = String(q || '').trim()
   if (!term) return null
@@ -434,7 +456,9 @@ export async function deepWebSearch(query, options = {}) {
     const variants = queryVariants(part).slice(0, deep ? 3 : 2)
     const jobs = variants.map(async (v) => {
       const tasks = []
-      // SearXNG أولًا (يجمع Google/Bing/DuckDuckGo وغيرها) — عبر الخادم ثم مباشرة
+      // Bing News أولًا: بحث عام عربي حقيقي لكل النطاقات (Reuters/الجزيرة/الأونروا...) بلا مفتاح
+      tasks.push(bingNewsViaServer(v, { signal }).catch(() => null))
+      // SearXNG عبر الخادم (مع احتياطي BingNews داخلي) ثم مباشرة من المتصفح
       tasks.push(searxngViaServer(v, { signal }).catch(() => null))
       tasks.push(searxngDirect(v, { signal }).catch(() => null))
       // ويكيبيديا عربي (عبر الخادم ثم مباشر) + إنجليزي عند غياب نية عربية واضحة أو ضعف التغطية لاحقًا
@@ -523,6 +547,7 @@ export async function deepWebSearch(query, options = {}) {
       if (signal?.aborted) break
       // eslint-disable-next-line no-await-in-loop
       const jobs = await Promise.all([
+        bingNewsViaServer(v, { signal }).catch(() => null),
         searxngViaServer(v, { signal }).catch(() => null),
         searxngDirect(v, { signal }).catch(() => null),
         ddgLookup(v, { signal }).catch(() => null),
