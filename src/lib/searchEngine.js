@@ -189,7 +189,8 @@ export function planSubQueries(query) {
   // 6) منتج/إصدار: «ويندوز» + «احدث اصدار»
   const tech = clean.match(/(ويندوز|اندرويد|ايفون|ios|windows|android|iphone)\b[^?؟]*/i)
   if (tech) add(tech[0].trim())
-  return [...parts].slice(0, 4)
+  // لا حد مصطنع ضيق: حتى 10 أجزاء (مدن/كيانات) بدل 4
+  return [...parts].slice(0, 10)
 }
 
 /** صياغات بحث بديلة لجزء واحد: أصلية، كلمات مفتاحية، رقم/سنة، إنجليزية تقريبية. */
@@ -219,7 +220,11 @@ export function queryVariants(part) {
   }
   // إصدار تقني → variant بتاريخ الإصدار
   if (TECH_RE.test(normAr(p))) push(`${kw} تاريخ الإصدار`.trim())
-  return out.slice(0, 3)
+  // صياغات إضافية عامة: رسمي/مصدر/أحدث — ترفع جودة النتائج للأسئلة العامة أيضًا
+  if (/رسمي|مصدر|موثوق|official|source/.test(normAr(p)) === false) push(`${kw} مصدر رسمي`.trim())
+  if (FRESH_WORDS.test(normAr(p))) push(`${kw} آخر تحديث`.trim())
+  // حتى 5 صياغات بدل 3
+  return out.slice(0, 5)
 }
 
 /** تصنيف نية السؤال لتوجيه المنصات. */
@@ -301,7 +306,7 @@ export function passesRelevance(source, queryTokens, intents, minScore = 0.12) {
 }
 
 /** يدمج نتائج متعددة ويزيل التكرار حسب الرابط/العنوان، ويرتّب بالصلة مع تنويع نطاقات قسري. */
-export function mergeSources(results, queryTokens, intents, limit = 8) {
+export function mergeSources(results, queryTokens, intents, limit = 16) {
   const seen = new Set()
   const merged = []
   for (const r of results || []) {
@@ -331,7 +336,7 @@ export function mergeSources(results, queryTokens, intents, limit = 8) {
  * تطغى مقالات الجزء الأول على الباقي. مثلًا «عدد سكان القدس / غزة / نابلس»
  * يبقى أفضل مصدر لغزة ونابلس ضمن النتيجة النهائية ولو كانا أضعف صلة عامة.
  */
-export function ensurePartCoverage(merged, partTokenLists, limit = 8) {
+export function ensurePartCoverage(merged, partTokenLists, limit = 16) {
   if (!Array.isArray(merged) || !merged.length) return merged || []
   const byScore = [...merged].sort((a, b) => (b.score || 0) - (a.score || 0))
   const picked = []
@@ -592,7 +597,7 @@ export async function planWithModel(query, askModel) {
   try {
     const text = await askModel(sys, usr)
     const lines = String(text || '').split(/\n+/).map((l) => l.replace(/^[-•\d.)\s]+/, '').trim()).filter((l) => l.length >= 4 && l.length <= 160)
-    return [...new Set(lines)].slice(0, 6)
+    return [...new Set(lines)].slice(0, 10)
   } catch { return [] }
 }
 
@@ -627,7 +632,7 @@ export function findUncoveredParts(merged, partTokenLists, intents) {
 }
 
 export async function deepWebSearch(query, options = {}) {
-  const { signal, deep = false, maxSources = 12, askModel } = options
+  const { signal, deep = false, maxSources = 16, askModel } = options
   const q = String(query || '').trim()
   if (!q) return null
   if (signal?.aborted) return null
@@ -775,7 +780,7 @@ export async function deepWebSearch(query, options = {}) {
       if (intents.includes('sports')) retries.push(`${kw} match result`.trim())
       if (intents.includes('event')) retries.push(`${kw} victims number`.trim())
     }
-    const retryList = [...new Set(retries)].slice(0, 3)
+    const retryList = [...new Set(retries)].slice(0, 6)
     await Promise.all(retryList.map(async (v) => {
       plansUsed.push(v)
       const jobs = await Promise.all([
@@ -801,7 +806,7 @@ export async function deepWebSearch(query, options = {}) {
   // جلب صفحات مختارة فعليًا من أفضل المصادر (نص كامل بدل سطر واحد) — حتى 3 بالتوازي وضمن المهلة
   const fetched = []
   if (!signal?.aborted && !budgetExceeded()) {
-    const topUrls = [...new Set(merged.map((m) => m.url).filter((u) => /^https:\/\//.test(u)))].slice(0, 3)
+    const topUrls = [...new Set(merged.map((m) => m.url).filter((u) => /^https:\/\//.test(u)))].slice(0, 5)
     const pages = await Promise.all(topUrls.map((u) => fetchPageText(u).catch(() => null)))
     for (const p of pages) if (p?.notes) fetched.push(p)
   }

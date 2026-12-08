@@ -625,26 +625,55 @@ export function qualityGate(files, html) {
 /** كلمات دالة على صفحات/أقسام متعددة تستحق ملفات منفصلة. */
 const MULTI_PAGE_RE = /(متجر|موقع|منصة|لوحة|نظام|إدارة|تجارة|عيادة|مدرسة|كورس|دورة|حجز|طلبات|منتجات|أسعار|تواصل|رئيسية|صفحات|أقسام|أكواد|لوحة تحكم|dashboard|store|shop|platform|admin|booking)/i
 
-/** يخمّن بنية الملفات الاحترافية من وصف الطلب (حتى 6 ملفات). */
-export function inferProjectStructure(prompt, { isEdit = false } = {}) {
+/**
+ * يخمّن بنية الملفات من وصف الطلب — **بلا أي حد على العدد**: كل ما يحتاجه
+ * الطلب يُبنى (حتى 24 ملفًا كحد أمان تقني ضد الانفجار، لا حد منتج).
+ * الألوان والتصميم: حر تمامًا حسب الطلب — لا لوحة مفروضة ولا أسلوب إلزامي.
+ */
+export function inferProjectStructure(prompt, { isEdit = false, paletteId = null } = {}) {
   const p = String(prompt || '')
   const multi = MULTI_PAGE_RE.test(p)
   const game = /(لعبة|game|ثعبان|snake|سباق|مغامرة)/i.test(p)
-  const files = ['index.html']
-  files.push('style.css')
-  if (multi || p.length > 120) files.push('app.js')
-  if (multi) files.push('data.js')
-  if (game) files.push('game.js')
-  if (/(بيانات|منتجات|أسعار|كتالوج|catalog|pricing)/i.test(p) && !files.includes('data.js')) files.push('data.js')
-  if (/(تواصل|اتصال|حجز|نموذج|form|contact|booking)/i.test(p) && !files.includes('app.js')) files.push('app.js')
-  const manifest = files.filter((f) => f.endsWith('.js') || f.endsWith('.css'))
+  const has = (re) => re.test(p)
+  const files = ['index.html', 'style.css']
+  const add = (f) => { if (!files.includes(f)) files.push(f) }
+  if (multi || p.length > 120) add('app.js')
+  if (multi) add('data.js')
+  if (game) add('game.js')
+  if (has(/(بيانات|منتجات|أسعار|كتالوج|catalog|pricing)/i)) add('data.js')
+  if (has(/(تواصل|اتصال|حجز|نموذج|form|contact|booking)/i)) add('app.js')
+  if (has(/(بحث|تصفية|فلتر|filter|search)/i)) add('search.js')
+  if (has(/(دخول|حساب|تسجيل|user|account|profile|ملف شخصي)/i)) add('auth.js')
+  if (has(/(دفع|طلبات|checkout|payment|فاتورة|invoice)/i)) add('checkout.js')
+  if (has(/(رسم|مخطط|بيانات|تحليلات|chart|analytics|dashboard)/i)) add('charts.js')
+  if (has(/(صور|معرض|gallery|image)/i)) add('gallery.js')
+  if (has(/(صوت|موسيقى|audio|music|تشغيل)/i)) add('audio.js')
+  if (has(/(خرائط|موقع|location|map)/i)) add('map.js')
+  if (has(/(إشعارات|تنبيه|notification|alert)/i)) add('notify.js')
+  if (has(/(إعدادات|settings|تفضيلات)/i)) add('settings.js')
+  if (has(/(اختبار|أسئلة|quiz|exam)/i)) add('quiz.js')
+  if (has(/(حجز|مواعيد|booking|appointment)/i)) add('booking.js')
+  if (has(/(رسائل|محادثة|chat|message)/i)) add('chat.js')
+  if (has(/(تقويم|calendar|مواعيد)/i)) add('calendar.js')
+  if (has(/(فواتير|invoice|receipt)/i)) add('invoice.js')
+  const pages = []
+  if (multi) pages.push('الرئيسية')
+  if (has(/(منتجات|كتالوج|store|shop)/i)) pages.push('المنتجات/الكتالوج')
+  if (has(/(حجز|مواعيد|booking)/i)) pages.push('الحجز')
+  if (has(/(تواصل|اتصال|contact)/i)) pages.push('تواصل')
+  if (has(/(حساب|ملف شخصي|profile|account)/i)) pages.push('الحساب')
+  if (has(/(إعدادات|settings)/i)) pages.push('الإعدادات')
+  if (game) pages.push('اللعبة')
+  if (!pages.length) pages.push(multi ? 'أقسام متعددة حسب الطلب' : 'صفحة واحدة متكاملة حسب الطلب')
   return {
-    files: [...new Set(files)].slice(0, 6),
-    pages: multi ? ['الرئيسية', 'المنتجات/المحتوى', 'التفاصيل', 'السلة/الحجز', 'تواصل'] : ['صفحة واحدة متكاملة'],
+    // لا قصّ عند 6 — السقف التقني 24 ملفًا يحمي من انفجار الإخراج فقط
+    files: [...new Set(files)].slice(0, 24),
+    pages,
     isEdit,
     multiPage: multi,
     hasGame: game,
-    assets: manifest,
+    paletteId: paletteId || null,
+    assets: files.filter((f) => f.endsWith('.js') || f.endsWith('.css')),
     seo: true,
     pwa: true,
     rtl: /[\u0600-\u06FF]/.test(p),
@@ -658,6 +687,7 @@ export function professionalBuildInstructions(structure) {
     'توجيهات بناء احترافية إضافية:',
     `- البنية المتوقعة: ${s.files.join('، ')} — ابنِ كل ملف كاملًا بوسوم <<<FILE>>>.`,
     `- الصفحات/الأقسام: ${(s.pages || []).join('، ')}.`,
+    '- لا حد على عدد الملفات ولا على الألوان: أنشئ كل ملف يحتاجه الطلب، واختر الألوان والهوية بحرية كاملة حسب موضوع التطبيق وذوق المستخدم — لا لوحة مفروضة.',
     '- ابنِ تنقّلًا حقيقيًا بين الأقسام (SPA بأقسام تُبدّل بالحدث أو روابط صفحات منفصلة)، وكل زر/رابط يجب أن يغيّر الشاشة أو ينفّذ إجراءً حقيقيًا.',
     '- أضف <meta> للوصف وOpen Graph وtheme-color، ووسم <title> واضحًا بالعربية.',
     '- أضف manifest.webmanifest وfavicon.svg وservice worker بسيطًا (sw.js) يعمل في المعاينة دون أخطاء.',
@@ -666,7 +696,14 @@ export function professionalBuildInstructions(structure) {
     '- أضف بحثًا/تصفية فورية حيث توجد قوائم، وترتيبًا عند الحاجة.',
     '- التخزين المحلي بمفتاح واحد واضح (JSON) مع استعادة عند الفتح.',
     '- اجعل الأزرار ≥44px، والتنقل بلوحة المفاتيح ممكنًا، واحترم prefers-reduced-motion.',
+    '- كل مفتاح/نموذج يُنشأ يجب أن يكون مضمّنًا في index.html (روابط style/script) — لا ملفات يتيمة لا تُستدعى.',
   ]
+  if (s.paletteId) {
+    const pal = DESIGN_PALETTES.find((x) => x.id === s.paletteId)
+    if (pal) {
+      lines.push(`- لوحة ألوان مقترحة (قابلة للتعديل): خلفية ${pal.bg}، سطح ${pal.surface}، أساسي ${pal.primary}، مميز ${pal.accent}، نص ${pal.text}.`)
+    }
+  }
   return lines.join('\n')
 }
 
