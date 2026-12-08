@@ -1,6 +1,6 @@
 import { test, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { cleanQuery, currencyLookup, fetchUrlText, newsLookup, placeCandidates, timeLookup, wantsCurrencyInfo, wantsNewsInfo, wantsTimeInfo, webResearch, wikiLookup } from '../src/weblive.js'
+import { cleanQuery, currencyLookup, fetchUrlText, newsLookup, placeCandidates, timeLookup, wantsCurrencyInfo, wantsNewsInfo, wantsTimeInfo, webResearch, wikiLookup, weatherLookup } from '../src/weblive.js'
 import { parseNewsRss } from '../server/news.js'
 
 const originalFetch = globalThis.fetch
@@ -22,6 +22,35 @@ function fakeResponse(body, contentType = 'application/json', status = 200) {
 
 afterEach(() => {
   globalThis.fetch = originalFetch
+})
+
+test('placeCandidates ignores source-request words (لا يلتقط «المصدر» كمكان)', () => {
+  const candidates = placeCandidates('ما حالة الطقس اليوم في القدس؟ واذكر المصدر.')
+  assert.ok(candidates[0].includes('القدس'), `first candidate should be القدس, got: ${candidates[0]}`)
+  assert.ok(!candidates.some((c) => /\bالمصدر\b/.test(c) && !c.includes('القدس')), JSON.stringify(candidates))
+})
+
+test('weatherLookup resolves القدس (not المصدر) via geocoding order', async () => {
+  const calls = []
+  globalThis.fetch = async (url) => {
+    const u = String(url)
+    calls.push(u)
+    if (u.includes('geocoding-api.open-meteo.com')) {
+      const name = new URL(u).searchParams.get('name') || ''
+      if (name.includes('القدس')) {
+        return fakeResponse(JSON.stringify({ results: [{ name: 'القدس', admin1: 'منطقة القدس', country: 'إسرائيل', timezone: 'Asia/Jerusalem', latitude: 31.77, longitude: 35.21 }] }))
+      }
+      return fakeResponse(JSON.stringify({ results: [{ name: 'مدينة أخرى', latitude: 0, longitude: 0 }] }))
+    }
+    if (u.includes('api.open-meteo.com')) {
+      return fakeResponse(JSON.stringify({ timezone: 'Asia/Jerusalem', current: { temperature_2m: 18, apparent_temperature: 17, relative_humidity_2m: 60, weather_code: 1, wind_speed_10m: 12, time: '2026-12-08T12:00' }, daily: { time: ['2026-12-08'], temperature_2m_max: [21], temperature_2m_min: [13], precipitation_probability_max: [10] } }))
+    }
+    throw new Error('unexpected url ' + u)
+  }
+  const result = await weatherLookup('ما حالة الطقس اليوم في القدس؟ واذكر المصدر.')
+  assert.ok(result, 'expected weather result')
+  assert.match(result.notes, /القدس/)
+  assert.match(result.notes, /18°م/)
 })
 
 test('placeCandidates keeps the user-written place name first (القدس لا تصبح قدس)', () => {

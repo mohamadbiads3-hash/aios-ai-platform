@@ -1159,7 +1159,8 @@ export async function webLookup(query, { signal, deep = false, groundingFallback
     const deepRes = await deepWebSearch(query, { signal, deep, askModel })
     if (deepRes?.notes) {
       // تمرير kind لتصنيف النتائج المباشرة (طقس/عملات/وقت) كإجابات فورية في المحادثة
-      return { notes: deepRes.notes, sources: deepRes.sources || [], raw: deepRes.notes, via: deepRes.kind || 'web-deep', data: deepRes, warning: '', kind: deepRes.kind }
+      const via = ['weather', 'time', 'currency'].includes(deepRes.kind) ? deepRes.kind : deepRes.kind || 'web-deep'
+      return { notes: deepRes.notes, sources: deepRes.sources || [], raw: deepRes.notes, via, data: deepRes, warning: '', kind: deepRes.kind }
     }
   } catch { /* fall through to single-source research below */ }
   // احتياطي Grounding: عند فشل البحث العميق وطلب العميل ذلك، يُعلَم المستدعي
