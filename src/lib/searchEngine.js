@@ -548,8 +548,53 @@ async function fetchPageText(url) {
  * يعيد { kind:'web-deep', title, notes, sources, coverage, plans } أو null.
  * options: { signal, deep?: boolean (جولات إضافية)، maxSources }
  */
+/**
+ * مخطّط الاستعلامات الذاتي: يسأل النموذج الحالي عن أفضل استعلامات بحث لكل جزء
+ * من السؤال (مدينة/حدث/رقم). يعيد [] عند غياب النموذج أو أي خطأ — لا يعطّل البحث.
+ */
+export async function planWithModel(query, askModel) {
+  if (typeof askModel !== 'function') return []
+  const sys = 'أنت مخطّط بحث. أجب فقط بسطور استعلامات بحث قصيرة (واحد لكل سطر) بالعربية والإنجليزية معًا عند الحاجة، دون شرح ولا ترقيم. كل سطر استعلام مستقل لجزء واحد من السؤال.'
+  const usr = `السؤال: ${String(query || '').slice(0, 400)}\n\nاكتب حتى 6 استعلامات بحث منفصلة تغطي كل جزء (كل مدينة/رقم/حدث على حدة).`
+  try {
+    const text = await askModel(sys, usr)
+    const lines = String(text || '').split(/\n+/).map((l) => l.replace(/^[-•\d.)\s]+/, '').trim()).filter((l) => l.length >= 4 && l.length <= 160)
+    return [...new Set(lines)].slice(0, 6)
+  } catch { return [] }
+}
+
+/**
+ * ناقد التغطية: يقارن المصادر المجمعة بأجزاء السؤال ويعيد الأجزاء غير المغطاة
+ * (التي لا يوجد مصدر يذكر كلماتها الجوهرية مع رقم/سنة عند الحاجة الرقمية).
+ */
+export function findUncoveredParts(merged, partTokenLists, intents) {
+  const needNumber = intents?.includes('stats') || intents?.includes('event')
+  // الكلمات العامة وحدها («عدد سكان») لا تُعد تغطية: يجب ذكر الكيان نفسه
+  // (آخر رمز مميز للجزء، غالبًا اسم المدينة) في عنوان المصدر أو نصّه.
+  const GENERIC = new Set(['عدد', 'سكان', 'كم', 'ما', 'هو', 'هي', 'في', 'من', 'على', 'عن', 'بين', 'قارن'])
+  const uncovered = []
+  ;(partTokenLists || []).forEach((pt, idx) => {
+    if (!pt?.length) return
+    const entityTokens = pt.filter((t) => !GENERIC.has(t))
+    const hit = (merged || []).some((m) => {
+      const text = `${m.title || ''} ${m.notes || ''}`
+      const base = coverageScore(text, pt) >= 0.5
+      if (!base) return false
+      if (entityTokens.length) {
+        const nt = normAr(text)
+        const hasEntity = entityTokens.some((t) => nt.includes(t))
+        if (!hasEntity) return false
+      }
+      if (needNumber) return hasNumber(m.notes) || extractNumbersDates(m.notes).dates.length > 0
+      return true
+    })
+    if (!hit) uncovered.push(idx)
+  })
+  return uncovered
+}
+
 export async function deepWebSearch(query, options = {}) {
-  const { signal, deep = false, maxSources = 12 } = options
+  const { signal, deep = false, maxSources = 12, askModel } = options
   const q = String(query || '').trim()
   if (!q) return null
   if (signal?.aborted) return null
@@ -605,8 +650,12 @@ export async function deepWebSearch(query, options = {}) {
     }))
   }
 
-  // كل الأجزاء بالتوازي الكامل + المسارات المباشرة (لا تسلسل ولا نوم)
-  const allParts = [...new Set([clean, ...parts])]
+  // مخطّط النموذج الذاتي: استعلامات إضافية يكتبها الذكاء بنفسه لكل جزء
+  const modelPlans = await planWithModel(q, askModel)
+  for (const mp of modelPlans) plansUsed.push(mp)
+
+  // كل الأجزاء (+خطط النموذج) بالتوازي الكامل + المسارات المباشرة (لا تسلسل ولا نوم)
+  const allParts = [...new Set([clean, ...parts, ...modelPlans])]
   await Promise.all([
     directPromise.then((d) => { collected.push(...d) }),
     ...allParts.map((p) => searchPart(p)),
@@ -654,6 +703,32 @@ export async function deepWebSearch(query, options = {}) {
   merged = ensurePartCoverage(merged, partTokens, maxSources)
   let coveredParts = partTokens.filter((pt) => merged.some((m) => coverageScore(m.notes, pt) >= 0.5)).length
   let coverage = partTokens.length ? coveredParts / partTokens.length : (merged[0]?.score || 0)
+
+  // حلقة الناقد الذاتية: الأجزاء غير المغطاة (مثل نابلس) تُبحث من جديد باستعلامات موجّهة
+  const uncoveredIdx = findUncoveredParts(merged, partTokens, intents)
+  if (!signal?.aborted && !budgetExceeded() && uncoveredIdx.length) {
+    const targeted = uncoveredIdx.map((i) => parts[i]).filter(Boolean)
+    const extraQueries = [...new Set([
+      ...targeted.flatMap((p) => queryVariants(p).slice(0, 2)),
+      ...targeted.map((p) => `${keywordQuery(p)} إحصاء رسمي`.trim()),
+      ...targeted.map((p) => `${keywordQuery(p)} إحصاءات عام 2017 2021 2023`.trim()),
+    ])].slice(0, 6)
+    await Promise.all(extraQueries.map(async (v) => {
+      plansUsed.push(v)
+      const jobs = await Promise.all([
+        platformTask('bingnews', () => bingNewsViaServer(v, { signal })),
+        platformTask('wiki-ar', () => wikiViaServer(v, 'ar')),
+        platformTask('news', () => newsLookup(v, { signal })),
+        platformTask('searxng-server', () => searxngViaServer(v, { signal })),
+      ])
+      for (const s of jobs) if (s?.notes) collected.push(s)
+    }))
+    merged = mergeSources(flatten(collected), queryForTokens, intents, maxSources)
+    merged = merged.filter((m) => passesRelevance(m, queryForTokens, intents))
+    merged = ensurePartCoverage(merged, partTokens, maxSources)
+    coveredParts = partTokens.filter((pt) => merged.some((m) => coverageScore(m.notes, pt) >= 0.5)).length
+    coverage = partTokens.length ? coveredParts / partTokens.length : (merged[0]?.score || 0)
+  }
 
   // جولة إعادة صياغة: إن كانت التغطية ضعيفة، جرّب صياغات إنجليزية/أرقام إضافية (بالتوازي، ضمن المهلة)
   if (!signal?.aborted && !budgetExceeded() && coverage < 0.6) {

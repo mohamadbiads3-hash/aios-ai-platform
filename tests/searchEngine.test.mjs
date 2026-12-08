@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   planSubQueries, queryVariants, classifyIntent, coverageScore, mergeSources, ensurePartCoverage,
-  passesRelevance, extractNumbersDates,
+  passesRelevance, extractNumbersDates, findUncoveredParts, planWithModel,
 } from '../src/lib/searchEngine.js'
 import { keywordTokens } from '../src/weblive.js'
 
@@ -84,6 +84,27 @@ test('extractNumbersDates pulls figures and dates from snippets', () => {
   const out = extractNumbersDates('انخفض عدد السكان بنحو 254,000 نسمة في 6 فبراير 2023 وبلغ 1.98 مليون')
   assert.ok(out.nums.length >= 1, JSON.stringify(out))
   assert.ok(out.dates.length >= 1, JSON.stringify(out))
+})
+
+test('findUncoveredParts flags a city with no numeric source (Nablus case)', () => {
+  const merged = [
+    { title: 'القدس', url: 'https://ar.wikipedia.org/wiki/القدس', host: 'ar.wikipedia.org', notes: 'عدد سكان القدس الشرقية 595000 نسمة سنة 2020', score: 0.9 },
+    { title: 'غزة', url: 'https://example.com/gaza', host: 'example.com', notes: 'عدد سكان غزة انخفض بنحو 254 ألف نسمة', score: 0.6 },
+  ]
+  const parts = [keywordTokens('عدد سكان القدس'), keywordTokens('عدد سكان غزة'), keywordTokens('عدد سكان نابلس')]
+  const uncovered = findUncoveredParts(merged, parts, ['stats'])
+  assert.deepEqual(uncovered, [2])
+  // عند توفر رقم نابلس تنتهي الفجوة
+  const withNablus = [...merged, { title: 'نابلس', url: 'https://ar.wikipedia.org/wiki/نابلس', host: 'ar.wikipedia.org', notes: 'يُقدّر عدد سكانها بقرابة 388,321 نسمة حسب إحصاءات عام 2017', score: 0.8 }]
+  assert.deepEqual(findUncoveredParts(withNablus, parts, ['stats']), [])
+})
+
+test('planWithModel parses model-written search queries', async () => {
+  const ask = async () => 'عدد سكان القدس 2020\nعدد سكان غزة إحصاء رسمي\n- عدد سكان نابلس 2017\n'
+  const plans = await planWithModel('قارن سكان القدس وغزة ونابلس', ask)
+  assert.ok(plans.length >= 3, JSON.stringify(plans))
+  assert.ok(plans.some((p) => /نابلس/.test(p)))
+  assert.deepEqual(await planWithModel('x', async () => { throw new Error('down') }), [])
 })
 
 test('mergeSources dedupes by url and ranks relevant first', () => {

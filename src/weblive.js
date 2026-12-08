@@ -452,15 +452,18 @@ function relevantSentences(text, keywords, queryNorm = '') {
     for (const k of keywords || []) { if (ns.includes(k) || (stripArticle(k).length >= 3 && nsStripped.includes(stripArticle(k)))) score += 2 }
     // قصد السؤال يقود اختيار الجملة الحاسمة (عاصمة/سكان/إصدار…)
     if (/عاصم/.test(q) && /عاصم/.test(ns)) score += 6
-    if (/(سكان|سكاني)/.test(q) && /(نسمة|سكان|مليون|الف )/ .test(ns)) score += 6
+    if (/(سكان|سكاني)/.test(q) && /(نسمة|سكان|مليون|الف )/.test(ns)) score += 6
     if (/(احدث|اخر).*(اصدار|نسخه)/.test(q) && /(اصدار|نسخه|version)/.test(ns)) score += 5
     if (/متى تاسس|تاسيس|تأسس/.test(q) && /(تاسس|اسس|انشئ|عام \d)/.test(ns)) score += 5
     if (/عاصم|سكان|نسمة|تأسس|ولد|اشتهر|يقع|تقع|عدد/.test(ns)) score += 1
+    // جملة رقمية بسنة («388,321 نسمة حسب إحصاءات عام 2017») حاسمة للأسئلة الرقمية
+    const hasPopNumber = /(نسمة|سكان)/.test(ns) && /\d[\d.,]*\s*(نسمة|نس|مليون|ألف|الف)?/.test(s) && /\b\d{3,}\b/.test(s.replace(/\s/g, ''))
+    if (hasPopNumber) score += 5
     return { s, score, idx }
   }).sort((a, b) => (b.score - a.score) || (a.idx - b.idx))
-  const chosen = scored.filter((x) => x.score > 0).slice(0, 2)
+  const chosen = scored.filter((x) => x.score > 0).slice(0, 3)
   const picked = (chosen.length ? chosen : [{ s: sentences[0], idx: 0 }]).sort((a, b) => a.idx - b.idx).map((x) => x.s).join(' ')
-  return picked.slice(0, 560)
+  return picked.slice(0, 800)
 }
 
 /** يفكّك سؤالًا مركّبًا («قارن بين X وY»، «ما عاصمة X ولماذا…») إلى عبارات بحث فرعية. */
