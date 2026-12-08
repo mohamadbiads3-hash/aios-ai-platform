@@ -30,12 +30,17 @@ const PROVIDERS = {
     family: 'openai',
   },
   puter: {
-    // Puter ليس بلا مفتاح: api.puter.com يرجع 401 token_missing دون جلسة Puter.
-    // أبقيناه مزوّدًا بمفتاح (توكن Puter) حتى لا يُدّعى أنه يعمل بلا حساب.
+    // Puter: مسار drivers/call الحقيقي (تحقق حي 2026-12-08):
+    //   POST https://api.puter.com/drivers/call
+    //   Authorization: Bearer <auth_token_v2>
+    //   { interface: 'puter-chat-completion', method: 'complete', version: 'v1',
+    //     args: { model, messages } }
+    // الرد: { success, result: { message: { content } } }
+    // list-models غير موجود على هذا الدرايفر — قائمة النماذج ثابتة معروفة أدناه.
     name: 'Puter',
     modelsUrl: 'https://api.puter.com/drivers/call',
     chatUrl: 'https://api.puter.com/drivers/call',
-    family: 'openai',
+    family: 'puter',
   },
   sambanova: {
     name: 'SambaNova',
@@ -116,8 +121,25 @@ async function requestJson(url, init, provider, timeoutMs = 20_000) {
   }
 }
 
+/** نماذج Puter المتاحة عبر درايفر المحادثة (لا يوجد list-models على الدرايفر). */
+const PUTER_MODELS = [
+  { id: 'gpt-4o-mini', name: 'GPT-4o Mini (Puter)' },
+  { id: 'gpt-4o', name: 'GPT-4o (Puter)' },
+  { id: 'claude-3-5-sonnet-20241022', name: 'Claude 3.5 Sonnet (Puter)' },
+  { id: 'gemini-2.0-flash', name: 'Gemini 2.0 Flash (Puter)' },
+]
+
 export async function listUserKeyModels({ provider: providerId, apiKey, origin = '' }) {
   const { provider, key } = credentials(providerId, apiKey)
+  if (provider.family === 'puter') {
+    // تحقق صامت بالتوكن عبر أصغر محادثة ممكنة ثم أعد القائمة الثابتة
+    await requestJson(provider.chatUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}`, Accept: 'application/json' },
+      body: JSON.stringify({ interface: 'puter-chat-completion', method: 'complete', version: 'v1', args: { model: 'gpt-4o-mini', messages: [{ role: 'user', content: 'hi' }] } }),
+    }, provider.name, 30_000)
+    return PUTER_MODELS
+  }
   const headers = provider.family === 'gemini'
     ? { 'x-goog-api-key': key, Accept: 'application/json' }
     : provider.keyless
@@ -283,6 +305,24 @@ export async function* streamWithUserKey({ provider: providerId, apiKey, model, 
       return
     }
 
+    if (provider.family === 'puter') {
+      // الدرايفر لا يبث SSE — نطلب الرد الكامل ونمرّره كقطعة واحدة
+      const pdata = await requestJson(provider.chatUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}`, Accept: 'application/json' },
+        body: JSON.stringify({
+          interface: 'puter-chat-completion',
+          method: 'complete',
+          version: 'v1',
+          args: { model: model || 'gpt-4o-mini', messages: clean },
+        }),
+      }, provider.name, 90_000)
+      const ptext = extractPuterText(pdata)
+      if (!ptext.trim()) throw new ProviderError('لم يُرجع Puter إجابة نصية.', 'EMPTY_REPLY', 502)
+      yield ptext
+      return
+    }
+
     const headers = { ...(provider.keyless ? {} : { Authorization: `Bearer ${key}` }), 'Content-Type': 'application/json', Accept: 'text/event-stream' }
     if (providerId === 'openrouter' && origin) {
       headers['HTTP-Referer'] = origin
@@ -318,6 +358,17 @@ function extractOpenAIText(data) {
   return ''
 }
 
+/** نص رد Puter: { success, result: { message: { content } } } (تحقق حي). */
+function extractPuterText(data) {
+  const content =
+    data?.result?.message?.content ??
+    data?.choices?.[0]?.message?.content ??
+    data?.message?.content
+  if (typeof content === 'string') return content
+  if (Array.isArray(content)) return content.map((part) => part?.text || '').join('')
+  return ''
+}
+
 export async function completeWithUserKey({ provider: providerId, apiKey, model, system, messages, origin = '', grounding = false }) {
   const { provider, key } = credentials(providerId, apiKey)
   if (typeof model !== 'string' || !model.trim() || model.length > 250) throw new ProviderError('اختر نموذجاً صالحاً.', 'MODEL_REQUIRED', 400)
@@ -347,6 +398,22 @@ export async function completeWithUserKey({ provider: providerId, apiKey, model,
     if (!text.trim()) throw new ProviderError('لم يُرجع المزوّد إجابة نصية.', 'EMPTY_REPLY', 502)
     const { sources, queries } = extractGroundingSources(data)
     return { text, sources, queries }
+  }
+
+  if (provider.family === 'puter') {
+    const pdata = await requestJson(provider.chatUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}`, Accept: 'application/json' },
+      body: JSON.stringify({
+        interface: 'puter-chat-completion',
+        method: 'complete',
+        version: 'v1',
+        args: { model: model || 'gpt-4o-mini', messages: clean },
+      }),
+    }, provider.name, 90_000)
+    const ptext = extractPuterText(pdata)
+    if (!ptext.trim()) throw new ProviderError('لم يُرجع Puter إجابة نصية.', 'EMPTY_REPLY', 502)
+    return { text: ptext }
   }
 
   const headers = { ...(provider.keyless ? {} : { Authorization: `Bearer ${key}` }), 'Content-Type': 'application/json', Accept: 'application/json' }
