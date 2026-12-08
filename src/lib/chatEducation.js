@@ -111,7 +111,7 @@ async function askJson(deps, system, user) {
   try { return JSON.parse(sStr.slice(s, e + 1)) } catch { return null }
 }
 
-async function generateWanFromChat(prompt, deps) {
+export async function generateWanFromChat(prompt, deps) {
   const comfyBase = String(deps.settings?.comfyHost || 'http://127.0.0.1:8188').replace(/\/+$/, '')
   const info = await fetch(`${comfyBase}/object_info/UNETLoader`)
   if (!info.ok) throw new Error(`ComfyUI غير متاح (${info.status})`)

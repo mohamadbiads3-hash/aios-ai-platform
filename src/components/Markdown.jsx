@@ -102,7 +102,7 @@ function CodeBlock({ lang, code, streaming }) {
 
 /* ── التنسيق داخل السطر ────────────────────────────────────── */
 
-const INLINE_RE = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*\n]+\*|\[[^\]]+\]\([^)]+\)|~~[^~]+~~)/g
+const INLINE_RE = /(!\[[^\]]*\]\([^)]+\)|`[^`]+`|\*\*[^*]+\*\*|\*[^*\n]+\*|\[[^\]]+\]\([^)]+\)|~~[^~]+~~)/g
 
 function inlineNodes(text, keyBase = 'i') {
   const parts = String(text).split(INLINE_RE).filter((p) => p !== undefined && p !== '')
@@ -119,6 +119,17 @@ function inlineNodes(text, keyBase = 'i') {
     }
     if (p.startsWith('*') && p.endsWith('*') && p.length > 2) {
       return <em key={key}>{p.slice(1, -1)}</em>
+    }
+    if (p.startsWith('![')) {
+      const img = p.match(/^!\[([^\]]*)\]\(([^)]+)\)$/)
+      if (img && /^(https?:|data:image\/)/i.test(img[2])) {
+        return (
+          <span key={key} className="my-2 block">
+            <img src={img[2]} alt={img[1] || ''} loading="lazy" className="max-h-64 w-auto max-w-full rounded-xl border border-white/10 object-cover" />
+            {img[1] && <span className="mt-1 block text-center text-[10px] text-slate-500">{img[1]}</span>}
+          </span>
+        )
+      }
     }
     const link = p.match(/^\[([^\]]+)\]\(([^)]+)\)$/)
     if (link) {

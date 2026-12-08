@@ -15,6 +15,8 @@ import { storage } from '../lib/storage'
 import { wantsTimeInfo, fetchUrlText } from '../weblive'
 import { runLocalTool } from '../lib/chatTools'
 import { runEducationTool } from '../lib/chatEducation'
+import { runPowerTool, getPersonalStylePrompt } from '../lib/chatPower'
+import { fetchTopicImages, extractImageTopic, shouldShowImages } from '../lib/webImages'
 import LoginRequiredModal from '../components/LoginRequiredModal'
 import { useRecognition, useSpeaking } from '../hooks/useSpeech'
 import { saveGeneratedImage, saveTextFile, saveBlobFile } from '../fileExport'
@@ -65,7 +67,7 @@ const SLASH_COMMANDS = [
 
 export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDroppedHandled }) {
   const {
-    settings, ollama, conversations, activeId, setActiveId, createConversation, updateConversation,
+    settings, setSettings, ollama, conversations, activeId, setActiveId, createConversation, updateConversation,
     pushToast, localReady, lessons, addLesson, recordActivity, user,
   } = useApp()
 
@@ -165,16 +167,17 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
       setLoginOpen(true)
       throw new Error('تسجيل الدخول بواسطة Google مطلوب لاستخدام الذكاء الاصطناعي')
     }
+    const styledSystem = system + getPersonalStylePrompt()
     if (settings.provider === 'local') {
       if (!settings.localModel) throw new Error('اختر نموذجًا محليًا أولًا')
-      return await ollamaChat({ model: settings.localModel, messages: [{ role: 'system', content: system }, { role: 'user', content: userText }], temperature: 0.4, numCtx: Math.max(settings.numCtx || 8192, 8192) })
+      return await ollamaChat({ model: settings.localModel, messages: [{ role: 'system', content: styledSystem }, { role: 'user', content: userText }], temperature: 0.4, numCtx: Math.max(settings.numCtx || 8192, 8192) })
     }
     if (settings.provider === 'cloudkey') {
       if (!settings.cloudModel) throw new Error('اختر نموذج المزود أولًا من الإعدادات')
-      return await keyedCloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system, messages: [{ role: 'user', content: userText }] })
+      return await keyedCloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: styledSystem, messages: [{ role: 'user', content: userText }] })
     }
     if (!settings.cloudModel) throw new Error('اختر نموذجًا سحابيًا أولًا من الإعدادات')
-    return await cloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system, messages: [{ role: 'user', content: userText }], profile: settings.cloudProfile })
+    return await cloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: styledSystem, messages: [{ role: 'user', content: userText }], profile: settings.cloudProfile })
   }
 
   /* رؤية محلية لأدوات التعليم المدمجة في المحادثة (أسئلة من صورة/تصحيح إجابة مكتوبة) */
@@ -442,6 +445,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
     if (who) base += `\n\nاسم المستخدم الذي تخاطبه الآن: ${who}. خاطبه باسمه عند المناسبة ولا تسأله عن اسمه مرة أخرى.`
     const memoryBlock = formatMemoryBlock(loadMemories())
     if (memoryBlock) base += `\n\n${memoryBlock}`
+    try { const room = JSON.parse(localStorage.getItem('aios_active_room_v1') || 'null'); if (room?.title) base += `\n\n[مساحة فريق نشطة: ${room.title} — المستخدم يعمل ضمن فريق؛ حافظ على سياق هذا المشروع في ردودك]` } catch { /* ignore */ }
     if (cap) base += `\n\n${capabilitySystem(cap)}`
     if (settings.webSearch) base += `\n\nعندما تُرفق معلومات حديثة من الويب في الرسالة، اعتمدها أولاً واذكر مصدرها وتاريخها.`
     const learned = (lessons || []).slice(0, 6).filter((l) => l.lesson)
@@ -531,6 +535,18 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
           ask: (sys, usr) => callCurrentModel(sys, usr),
           askVision: askVisionChat,
           settings,
+          attachments,
+          storage,
+        })
+      } catch { localToolText = null }
+    }
+    if (!localToolText) {
+      try {
+        localToolText = await runPowerTool(typed, {
+          ask: (sys, usr) => callCurrentModel(sys, usr),
+          askVision: askVisionChat,
+          settings,
+          setSettings,
           attachments,
           storage,
         })
@@ -877,6 +893,19 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
           : (settings.cloudModel || 'cloud'),
         provider: settings.provider,
       })
+      /* إثراء بصري: صور حقيقية من الويب عن موضوع السؤال (لا كلام فقط) */
+      if (!localToolText && !directResult && !isImageMode && !atts.length && finalText && !cancelRef.current && shouldShowImages(typed)) {
+        try {
+          const topic = extractImageTopic(typed)
+          if (topic) {
+            const imgs = await fetchTopicImages(topic, 3)
+            if (imgs.length && !finalText.includes('![')) {
+              finalText = `${finalText}\n\n### 📷 صور توضيحية عن «${topic}» من الويب\n\n${imgs.map((im) => `![${im.title || topic}](${im.url})`).join('\n')}`
+              patchAssistant(convId, assistantMsg.id, { content: finalText, streaming: false })
+            }
+          }
+        } catch { /* الإثراء البصري اختياري */ }
+      }
       if (settings.autoSpeak && finalText && !isImageMode && !cancelRef.current) say(finalText)
     } catch (err) {
       activityStatus = 'error'
