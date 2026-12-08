@@ -587,6 +587,96 @@ export function qualityGate(files, html) {
   return { rows, ok: okCount === rows.length, okCount, total: rows.length }
 }
 
+/* ─── تطوير ضخم للمنشئ: خطة احترافية + بوابة جودة موسعة + SEO/PWA ─── */
+
+/** كلمات دالة على صفحات/أقسام متعددة تستحق ملفات منفصلة. */
+const MULTI_PAGE_RE = /(متجر|موقع|منصة|لوحة|نظام|إدارة|تجارة|عيادة|مدرسة|كورس|دورة|حجز|طلبات|منتجات|أسعار|تواصل|رئيسية|صفحات|أقسام|أكواد|لوحة تحكم|dashboard|store|shop|platform|admin|booking)/i
+
+/** يخمّن بنية الملفات الاحترافية من وصف الطلب (حتى 6 ملفات). */
+export function inferProjectStructure(prompt, { isEdit = false } = {}) {
+  const p = String(prompt || '')
+  const multi = MULTI_PAGE_RE.test(p)
+  const game = /(لعبة|game|ثعبان|snake|سباق|مغامرة)/i.test(p)
+  const files = ['index.html']
+  files.push('style.css')
+  if (multi || p.length > 120) files.push('app.js')
+  if (multi) files.push('data.js')
+  if (game) files.push('game.js')
+  if (/(بيانات|منتجات|أسعار|كتالوج|catalog|pricing)/i.test(p) && !files.includes('data.js')) files.push('data.js')
+  if (/(تواصل|اتصال|حجز|نموذج|form|contact|booking)/i.test(p) && !files.includes('app.js')) files.push('app.js')
+  const manifest = files.filter((f) => f.endsWith('.js') || f.endsWith('.css'))
+  return {
+    files: [...new Set(files)].slice(0, 6),
+    pages: multi ? ['الرئيسية', 'المنتجات/المحتوى', 'التفاصيل', 'السلة/الحجز', 'تواصل'] : ['صفحة واحدة متكاملة'],
+    isEdit,
+    multiPage: multi,
+    hasGame: game,
+    assets: manifest,
+    seo: true,
+    pwa: true,
+    rtl: /[\u0600-\u06FF]/.test(p),
+  }
+}
+
+/** توجيهات بناء احترافية تُحقن في System Prompt (تُستخدم من Builder.jsx). */
+export function professionalBuildInstructions(structure) {
+  const s = structure || inferProjectStructure('')
+  const lines = [
+    'توجيهات بناء احترافية إضافية:',
+    `- البنية المتوقعة: ${s.files.join('، ')} — ابنِ كل ملف كاملًا بوسوم <<<FILE>>>.`,
+    `- الصفحات/الأقسام: ${(s.pages || []).join('، ')}.`,
+    '- ابنِ تنقّلًا حقيقيًا بين الأقسام (SPA بأقسام تُبدّل بالحدث أو روابط صفحات منفصلة)، وكل زر/رابط يجب أن يغيّر الشاشة أو ينفّذ إجراءً حقيقيًا.',
+    '- أضف <meta> للوصف وOpen Graph وtheme-color، ووسم <title> واضحًا بالعربية.',
+    '- أضف manifest.webmanifest وfavicon.svg وservice worker بسيطًا (sw.js) يعمل في المعاينة دون أخطاء.',
+    '- البيانات الأولية (منتجات/أسعار/محتوى) ضعها في data.js ككائنات واضحة، واربط الواجهة بها — لا تكتب بيانات مختلقة داخل HTML متناثرة.',
+    '- أضف حالات: تحميل، فارغ، خطأ، نجاح لكل قائمة ونموذج.',
+    '- أضف بحثًا/تصفية فورية حيث توجد قوائم، وترتيبًا عند الحاجة.',
+    '- التخزين المحلي بمفتاح واحد واضح (JSON) مع استعادة عند الفتح.',
+    '- اجعل الأزرار ≥44px، والتنقل بلوحة المفاتيح ممكنًا، واحترم prefers-reduced-motion.',
+  ]
+  return lines.join('\n')
+}
+
+/** فحوص جودة موسعة: SEO/PWA/أداء/إتاحة فوق الحارس الأساسي. */
+export function extendedQualityGate(files, html) {
+  const base = qualityGate(files, html)
+  const rows = [...base.rows]
+  const push = (id, label, ok, detail) => rows.push({ id, label, ok: Boolean(ok), detail })
+  const allText = (files || []).map((f) => String(f.content || '')).join('\n')
+  const names = new Set((files || []).map((f) => String(f.name || '').toLowerCase()))
+  push('title-meta', 'وسم عنوان ووصف SEO', /<title>[^<]{3,}<\/title>/i.test(allText) && /name=["']description["']/i.test(allText), /<title>/i.test(allText) ? 'العنوان موجود؛ أضف وصف meta.description' : 'أضف <title> و meta description')
+  push('og-tags', 'وسوم Open Graph للمشاركة', /property=["']og:title["']/i.test(allText), /og:title/i.test(allText) ? 'موجودة' : 'أضف og:title و og:description')
+  push('pwa-manifest', 'جاهزية PWA (manifest + أيقونة)', names.has('manifest.webmanifest') && names.has('favicon.svg'), names.has('manifest.webmanifest') ? 'البيان موجود' : 'أضف manifest.webmanifest و favicon.svg')
+  push('viewport', 'منفذ عرض جوال viewport', /name=["']viewport["']/i.test(allText), /viewport/i.test(allText) ? 'موجود' : 'أضف meta viewport')
+  push('semantic', 'وسوم دلالية (header/main/nav/footer)', /<(header|main|nav|footer)[\s>]/i.test(allText), /<(header|main|nav)[\s>]/i.test(allText) ? 'موجودة' : 'استخدم header/main/nav دلالية')
+  push('alt-text', 'نص بديل للصور (alt)', !/<img(?![^>]*\balt=)[^>]*>/i.test(allText) || !/<img/i.test(allText), /<img/i.test(allText) ? 'تحقق من alt لكل صورة' : 'لا صور — ارسم بـ SVG/CSS')
+  push('data-layer', 'طبقة بيانات منفصلة (data.js) عند الحاجة', !/(منتجات|أسعار|catalog|pricing)/i.test(allText) || names.has('data.js'), names.has('data.js') ? 'data.js موجود' : 'انقل البيانات الثابتة إلى data.js')
+  push('no-external-secrets', 'لا مفاتيح سرية في الواجهة', !/service_role|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}/.test(allText), 'تحقق: لا مفاتيح في ملفات المشروع')
+  push('touch-targets', 'أهداف لمس ≥44px', /44px|min-height:\s*4[4-9]px|min-height:\s*[5-9]\dpx/.test(allText), /44px/.test(allText) ? 'مضبوطة' : 'اضبط min-height للأزرار على 44px على الأقل')
+  const okCount = rows.filter((r) => r.ok).length
+  return { rows, ok: okCount === rows.length, okCount, total: rows.length }
+}
+
+/** يضيف ملفات SEO/PWA الناقصة تلقائيًا دون لمس ملفات المستخدم. */
+export function ensureSeoPwaFiles(files, { name = 'تطبيق AIOS' } = {}) {
+  const safe = (Array.isArray(files) ? files : []).map((f) => ({ name: String(f.name || ''), content: String(f.content || '') })).filter((f) => f.name)
+  const existing = new Set(safe.map((f) => f.name.toLowerCase()))
+  const out = [...safe]
+  const cleanName = String(name || 'تطبيق AIOS').replace(/\s+/g, ' ').trim().slice(0, 60) || 'تطبيق AIOS'
+  if (!existing.has('manifest.webmanifest')) {
+    out.push({ name: 'manifest.webmanifest', content: `${JSON.stringify({ name: cleanName, short_name: cleanName.slice(0, 12), start_url: '.', scope: '.', display: 'standalone', background_color: '#070A12', theme_color: '#2563eb', lang: 'ar', dir: 'rtl', icons: [{ src: 'favicon.svg', sizes: 'any', type: 'image/svg+xml' }] }, null, 2)}\n` })
+  }
+  if (!existing.has('favicon.svg')) {
+    const initials = (cleanName.replace(/[^A-Za-z0-9\u0600-\u06FF ]/g, '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('') || 'A').toUpperCase()
+    out.push({ name: 'favicon.svg', content: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#2563eb"/><text x="32" y="42" font-family="Arial,sans-serif" font-size="24" font-weight="700" fill="#fff" text-anchor="middle">${initials}</text></svg>\n` })
+  }
+  if (!existing.has('sw.js')) {
+    out.push({ name: 'sw.js', content: `// AIOS service worker — تخزين مؤقت أساسي آمن للمعاينة والنشر\nconst CACHE = 'aios-app-v1';\nself.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html']).catch(() => {}))); self.skipWaiting(); });\nself.addEventListener('activate', (e) => { e.waitUntil(self.clients.claim()); });\nself.addEventListener('fetch', (e) => { if (e.request.method !== 'GET') return; e.respondWith(fetch(e.request).catch(() => caches.match(e.request))); });\n` })
+  }
+  if (!existing.has('robots.txt')) out.push({ name: 'robots.txt', content: 'User-agent: *\nAllow: /\n' })
+  return out
+}
+
 /* ─── تقوية منشئ التطبيقات: لوحات تصميم + قوالب كاملة + اختيار النموذج الأقوى ─── */
 
 export const DESIGN_PALETTES = [

@@ -10,7 +10,7 @@ import { db } from '../lib/db'
 import { ollamaChat, cloudChat, webLookup, keyedCloudChat } from '../engine'
 import { saveTextFile, saveBlobFile } from '../fileExport'
 import { storage, AIOS_GAME_ASSET_BUCKET } from '../lib/storage'
-import { parseFiles, composeHtml, mergeProjectFiles, validateImportedProject, getBoundaryWarnings, extractPlan, validateProjectFiles, findMissingPlannedFiles, findIncompleteFiles, qualityGate, auditProject, buildDeploymentBundle, sanitizeFileName } from '../lib/builder-protocol'
+import { parseFiles, composeHtml, mergeProjectFiles, validateImportedProject, getBoundaryWarnings, extractPlan, validateProjectFiles, findMissingPlannedFiles, findIncompleteFiles, qualityGate, auditProject, buildDeploymentBundle, sanitizeFileName, inferProjectStructure, professionalBuildInstructions, extendedQualityGate, ensureSeoPwaFiles } from '../lib/builder-protocol'
 import { fetchUrlText } from '../weblive'
 import { needsFreshInfo } from '../capabilities'
 import PlanPanel from './builder/PlanPanel'
@@ -19,6 +19,12 @@ import BuildLogPanel from './builder/BuildLogPanel'
 import HomeView from './builder/HomeView'
 
 export { parseFiles, composeHtml, mergeProjectFiles }
+
+function typedNameFromFiles(files) {
+  const idx = (files || []).find((f) => /^index\.html?$/i.test(f.name))
+  const m = idx?.content?.match(/<title[^>]*>([^<]{2,60})<\/title>/i)
+  return m ? m[1].trim() : 'تطبيق AIOS'
+}
 
 const SYSTEM = `أنت مهندس واجهات أمامية محترف داخل استوديو بناء التطبيقات.
 مهمتك: تحويل طلب المستخدم إلى تطبيق ويب عامل بالكامل، مقسّماً إلى ملفات.
@@ -293,7 +299,7 @@ export default function Builder() {
   const previewChannel = useMemo(() => `preview_${Date.now()}_${Math.random().toString(16).slice(2)}`, [html, previewKey])
   const previewDoc = useMemo(() => withCapture(html, previewChannel, window.location.origin, previewStorageRef.current, previewAssets(files)), [html, previewChannel])
   const warnings = useMemo(() => validateProjectFiles(files, html), [files, html])
-  const gate = useMemo(() => qualityGate(files, html), [files, html])
+  const gate = useMemo(() => extendedQualityGate(files, html), [files, html])
   const audit = useMemo(() => auditProject(files, html), [files, html])
   const boundaryWarnings = useMemo(() => getBoundaryWarnings(files), [files])
   const current = files.find((f) => f.name === activeFile) || files[0] || null
@@ -672,7 +678,11 @@ export default function Builder() {
     if (!parsed.length) return
     const mapped = parsed.map((f) => ({ name: f.name, content: f.content }))
     const currentFiles = planCtx.current.baseFiles || []
-    const nextFiles = planCtx.current.preserveExisting ? mergeProjectFiles(currentFiles, mapped) : mapped
+    let nextFiles = planCtx.current.preserveExisting ? mergeProjectFiles(currentFiles, mapped) : mapped
+    // ملفات SEO/PWA تلقائيًا عند اكتمال البناء (لا تلمس ملفات المستخدم الموجودة)
+    if (force && nextFiles.some((f) => /^index\.html?$/i.test(f.name))) {
+      nextFiles = ensureSeoPwaFiles(nextFiles, { name: typedNameFromFiles(nextFiles) })
+    }
     filesRef.current = nextFiles
     setFiles(nextFiles)
     for (const f of parsed) {
@@ -766,6 +776,11 @@ ${fileContext}`
 
 [معلومات ومحتوى مرجعي حقيقي من الويب — اعتمد الحقائق والبنية والوظائف، واذكر مصدرها في شرحك، ولا تنسخ نصوصاً طويلة حرفياً من صفحة مرجعية]
 ${research.notes}`
+    }
+    // بنية احترافية مقترحة من وصف الطلب (صفحات/ملفات/بيانات/SEO/PWA) — تُحقن دائمًا عند الإنشاء الجديد
+    if (!planCtx.current.preserveExisting) {
+      const structure = inferProjectStructure(`${typed}\n${p?.title || ''}`, { isEdit: !!p?.isEdit })
+      extra += `\n\n${professionalBuildInstructions(structure)}`
     }
     return `${SYSTEM}
 
@@ -988,7 +1003,7 @@ ${research.notes}`
           issues.push({ tone: 'warn', text: `ملفات بدأها النموذج ولم يكملها فاستُبعدت: ${incompleteNames.join('، ')} — أكملها كاملة بوسوم <<<FILE>>>` })
         }
         const needsCompletion = missingPlanned.length > 0 || incompleteNames.length > 0
-        const gateNow = qualityGate(mappedNow, composeHtml(mappedNow))
+        const gateNow = extendedQualityGate(mappedNow, composeHtml(mappedNow))
         for (const row of gateNow.rows) {
           if (!row.ok && row.id !== 'structure') issues.push({ tone: 'warn', text: `حارس الجودة [${row.label}]: ${row.detail}` })
         }
@@ -1154,7 +1169,7 @@ ${research.notes}`
       })
       if (!wide) setMobileView('preview')
       if (settings.autoFix !== false && accumulated.length) {
-        const gateNow = qualityGate(accumulated, composeHtml(accumulated))
+        const gateNow = extendedQualityGate(accumulated, composeHtml(accumulated))
         const missing = findMissingPlannedFiles(fileNames, accumulated.map((f) => f.name))
         const gateIssues = gateNow.rows.filter((r) => !r.ok && r.id !== 'structure').map((r) => `حارس الجودة [${r.label}]: ${r.detail}`)
         const structural = validateProjectFiles(accumulated, composeHtml(accumulated))
