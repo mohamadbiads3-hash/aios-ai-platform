@@ -578,7 +578,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
     if (activeCaps.some((c) => c.mode === 'image')) {
       try { comfyReadyEarly = await comfyPing() } catch { comfyReadyEarly = false }
     }
-    if (settings.provider !== 'local' && !comfyReadyEarly && !confirmCloudTransfer(atts, false, activeCaps.some((c) => c.mode === 'image'))) return
+    if (!localToolText && settings.provider !== 'local' && !comfyReadyEarly && !confirmCloudTransfer(atts, false, activeCaps.some((c) => c.mode === 'image'))) return
     const imageAtts = atts.filter((a) => a.kind === 'image')
     const textAtts = atts.filter((a) => a.kind === 'text')
 
