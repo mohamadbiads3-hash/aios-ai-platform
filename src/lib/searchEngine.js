@@ -64,18 +64,37 @@ export function planSubQueries(query) {
   add(clean)
   // 1) فواصل صريحة: «،» و«؛» و«و» بين أسماء
   for (const seg of clean.split(/،|؛|;/)) add(seg)
-  // 2) صيغ المقارنة: «بين X وY وZ» — تُفكَّك إلى كيان مستقل لكل مدينة/اسم
-  // cleanQuery يحذف «قارن بين» من البداية؛ نعيد تركيبه من السؤال الأصلي
+  // 2) صيغ المقارنة: «بين X وY وZ» — تُفكَّك إلى كيان مستقل لكل مدينة/اسم.
+  // «و» العربية تلتصق بالاسم التالي («وغزة»، «ونابلس») فلا يكفي التقسيم على « و » المنفصلة؛
+  // نفكّك بالكلمات: كل كلمة تبدأ بـ«و» (وليست كلمة مفتاحية مثل «وفيات») تبدأ كيانًا جديدًا.
   const rawNorm = normAr(q).replace(/^(ابحث\s*(في الويب|لي|عن)?\s*)+/, '').replace(/\s+/g, ' ').trim()
   const cmp = `بين ${rawNorm}`.match(/(?:بين|قارن بين)\s+(.+)/) || clean.match(/(?:بين|قارن بين)\s+(.+)/)
   if (cmp) {
-    const rest = cmp[1]
-    const tail = rest.replace(/\s+مع ذكر.*$/, '').trim()
-    const segs = tail.split(/\s+و\s+/)
-    for (const seg of segs) { if (seg.trim().length >= 3) add(seg) }
-    // «عدد سكان القدس» + مدينة لاحقة → «عدد سكان غزة» للبحث المفرد بالمدينة
-    const headM = segs[0]?.match(/(عدد سكان|سكان)\s+(.+)/)
-    if (headM) for (const seg of segs.slice(1)) { if (seg.trim().length >= 3) add(`${headM[1]} ${seg.trim()}`) }
+    const tail = cmp[1]
+      .replace(/\s+مع\s+(ذكر|بيان|توضيح).*$/, '')
+      .replace(/\s+لكل\s+(مدينه|مدينة).*$/, '')
+      .trim()
+    const CONJ_EXCEPT = new Set(['وفيات', 'ومتابعه', 'ومتابعة', 'ومتي', 'وما', 'وقع', 'وقعت', 'وسوريا'])
+    const entities = []
+    let cur = []
+    for (const tok of tail.split(/\s+/).filter(Boolean)) {
+      const attached = /^و[\u0600-\u06FF]{2,}$/.test(tok) && !CONJ_EXCEPT.has(tok)
+      if (tok === 'و' || attached) {
+        if (cur.length) entities.push(cur.join(' '))
+        cur = tok === 'و' ? [] : [tok.slice(1)]
+      } else {
+        cur.push(tok)
+      }
+    }
+    if (cur.length) entities.push(cur.join(' '))
+    const cleanEntities = entities.map((e) => e.trim()).filter((e) => e.length >= 3)
+    for (const e of cleanEntities) add(e)
+    // بادئة مشتركة («عدد سكان») تُعاد إضافتها لكل كيان لاحق: «عدد سكان غزة»
+    const headM = cleanEntities[0]?.match(/^(عدد سكان|سكان)\s+(.+)/)
+    if (headM) {
+      add(headM[2])
+      for (const e of cleanEntities.slice(1)) add(`${headM[1]} ${e}`)
+    }
   }
   // 3) «و» بين أسماء علم في سياق سكان/عدد/مقارنة — يُفكَّك السؤال الأصلي كاملًا أيضًا
   if (COMPARE_RE.test(normAr(clean)) || /(سكان|عدد)/.test(normAr(clean))) {
@@ -179,6 +198,11 @@ export function coverageScore(text, queryTokens) {
 /** درجة مصدر مرجّحة بالنوع والحداثة والسنة. */
 function sourceWeight(source, queryTokens, intents) {
   let w = coverageScore(`${source.title || ''} ${source.notes || ''}`, queryTokens)
+  // عنوان مطابق تمامًا لاسم الكيان («زلزال قهرمان مرعش 2023») يتفوّق على مقال عام («زلزال»)
+  const titleTokens = tokensOf(source.title || '')
+  const titleHit = queryTokens?.filter((t) => titleTokens.includes(t)).length || 0
+  if (titleHit >= Math.max(2, Math.ceil((queryTokens?.length || 0) * 0.5))) w += 0.25
+  else if (titleHit >= 2) w += 0.12
   const txt = normAr(`${source.title || ''} ${source.notes || ''}`)
   // مكافأة السنة الحديثة للأسئلة «الأخيرة»
   if (intents.includes('fresh') || intents.includes('sports') || intents.includes('news')) {
@@ -342,8 +366,9 @@ export async function deepWebSearch(query, options = {}) {
     const variants = queryVariants(part).slice(0, deep ? 3 : 2)
     const jobs = variants.map(async (v) => {
       const tasks = []
-      // ويكيبيديا عربي ثم إنجليزي (عبر الخادم ثم مباشر)
+      // ويكيبيديا عربي (عبر الخادم ثم مباشر) + إنجليزي عند غياب نية عربية واضحة أو ضعف التغطية لاحقًا
       tasks.push(wikiViaServer(v, 'ar').catch(() => null))
+      tasks.push(wikiViaServer(v, 'en').catch(() => null))
       tasks.push(ddgLookup(v, { signal }).catch(() => null))
       tasks.push(serverSearch(v, { signal }).catch(() => null))
       if (intents.includes('book')) tasks.push(bookLookup(v).catch(() => null))
@@ -377,29 +402,37 @@ export async function deepWebSearch(query, options = {}) {
   }
 
   // تقييم الصلة: هل تغطي النتائج كل أجزاء السؤال؟
+  // كل سطر نتيجة يُربط برابطه الخاص: نضغط الرابط الظاهر داخل السطر نفسه («(https://...)»)
+  // وإلا نطابق عنوان السطر [العنوان] مع sources النتيجة، وإلا نأخذ أول مصدر —
+  // وإلا انهار كل سطور النتيجة على رابط واحد وحُذفت البقية كتكرار.
   const flatten = (list) => {
     const out = []
     for (const r of list) {
       const noteLines = String(r.notes || '').split('\n').filter(Boolean)
-      // كل سطر مصدر مستقل بتقييمه
+      const srcs = Array.isArray(r.sources) ? r.sources : []
       for (const line of noteLines) {
+        const cleanLine = line.replace(/^-\s*/, '')
+        const urlInLine = cleanLine.match(/\((https?:\/\/[^)\s]+)\)/)?.[1] || ''
+        const bracketTitle = cleanLine.match(/^\[([^\]]+)\]/)?.[1] || ''
+        const matched = bracketTitle ? srcs.find((s) => normAr(s.title).includes(normAr(bracketTitle).replace(/^ويكيبيديا:\s*/, '')) || normAr(bracketTitle).includes(normAr(s.title).replace(/^ويكيبيديا:\s*/, ''))) : null
+        const src = matched || srcs[0] || {}
         out.push({
-          title: r.title,
-          url: (r.sources?.[0]?.url) || '',
-          host: (r.sources?.[0]?.host) || '',
-          notes: line.replace(/^-\s*/, ''),
+          title: bracketTitle ? `ويكيبيديا: ${bracketTitle}` : r.title,
+          url: urlInLine || src.url || '',
+          host: src.host || (urlInLine ? (() => { try { return new URL(urlInLine).hostname } catch { return '' } })() : ''),
+          notes: cleanLine,
           kind: r.kind,
         })
       }
-      if (!noteLines.length && r.notes) out.push({ title: r.title, url: r.sources?.[0]?.url || '', host: r.sources?.[0]?.host || '', notes: r.notes, kind: r.kind })
+      if (!noteLines.length && r.notes) out.push({ title: r.title, url: srcs[0]?.url || '', host: srcs[0]?.host || '', notes: r.notes, kind: r.kind })
     }
     return out
   }
 
   let merged = mergeSources(flatten(collected), queryForTokens, intents, maxSources)
   const partTokens = parts.map((p) => tokensOf(p)).filter((t) => t.length)
-  const coveredParts = partTokens.filter((pt) => merged.some((m) => coverageScore(m.notes, pt) >= 0.5)).length
-  const coverage = partTokens.length ? coveredParts / partTokens.length : (merged[0]?.score || 0)
+  let coveredParts = partTokens.filter((pt) => merged.some((m) => coverageScore(m.notes, pt) >= 0.5)).length
+  let coverage = partTokens.length ? coveredParts / partTokens.length : (merged[0]?.score || 0)
 
   // جولة إعادة صياغة: إن كانت التغطية ضعيفة، جرّب صياغات إنجليزية/أرقام إضافية
   if (!signal?.aborted && coverage < 0.6) {
@@ -425,6 +458,8 @@ export async function deepWebSearch(query, options = {}) {
       await sleep(DEEP_SLEEP_MS)
     }
     merged = mergeSources(flatten(collected), queryForTokens, intents, maxSources)
+    coveredParts = partTokens.filter((pt) => merged.some((m) => coverageScore(m.notes, pt) >= 0.5)).length
+    coverage = partTokens.length ? coveredParts / partTokens.length : (merged[0]?.score || 0)
   }
 
   if (!merged.length) return null

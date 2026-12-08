@@ -21,6 +21,14 @@ test('planSubQueries keeps event phrases whole and single questions intact', () 
   assert.ok(single.length >= 1)
 })
 
+test('planSubQueries splits attached-waw city lists (وغزة، ونابلس)', () => {
+  const parts = planSubQueries('ابحث في الويب عن: قارن بين عدد سكان القدس وعدد سكان غزة ونابلس')
+  const joined = parts.join(' | ')
+  assert.match(joined, /عدد سكان غزه/)
+  assert.match(joined, /نابلس/)
+  assert.ok(parts.some((p) => p.trim() === 'نابلس' || p.includes('نابلس')), joined)
+})
+
 test('queryVariants adds numeric/year/retry forms', () => {
   const stats = queryVariants('كم عدد سكان مدينة القدس اليوم؟')
   assert.ok(stats.some((v) => /عدد|سكان/.test(v)), JSON.stringify(stats))
