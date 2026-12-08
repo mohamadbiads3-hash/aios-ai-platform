@@ -731,7 +731,7 @@ export async function deepWebSearch(query, options = {}) {
 
   // كل الأجزاء (+خطط النموذج) بالتوازي الكامل + المسارات المباشرة (لا تسلسل ولا نوم)
   const allParts = [...new Set([clean, ...parts, ...modelPlans])]
-  // سؤال طقس خالص: النتيجة المباشرة وحدها تكفي (لا نلوثها بمقالات عامة)
+  // سؤال مباشر خالص (طقس/وقت/عملات): النتيجة المباشرة وحدها تكفي — لا موسوعات ولا جولة ثانية
   const directOnly = isWeatherQ || wantsTimeInfo(q) || wantsCurrencyInfo(q)
   if (directOnly) {
     const direct = await directPromise
@@ -739,8 +739,11 @@ export async function deepWebSearch(query, options = {}) {
       for (const d of direct) collected.push(d)
       const flat = flatten(collected)
       const mergedDirect = mergeSources(flat, queryForTokens, intents, maxSources)
+      const topKind = mergedDirect.find((m) => ['weather', 'time', 'currency'].includes(m.kind))?.kind
+        || direct.find((d) => ['weather', 'time', 'currency'].includes(d.kind))?.kind
+        || 'web-deep'
       const result = {
-        kind: mergedDirect[0]?.kind === 'weather' ? 'weather' : 'web-deep',
+        kind: topKind,
         title: `بحث مباشر — ${clean}`.slice(0, 120),
         // النص الكامل كما أرجعه lookup المباشر (لا سطور مفككة)
         notes: direct.map((d) => String(d.notes || '')).join('\n'),
@@ -837,7 +840,20 @@ export async function deepWebSearch(query, options = {}) {
 
   if (!merged.length) return null
 
-  // جلب صفحات مختارة فعليًا من أفضل المصادر (نص كامل بدل سطر واحد) — حتى 3 بالتوازي وضمن المهلة
+  // تنويع نهائي قسري: نطاق واحد بحد أقصى مرتين في الحزمة النهائية (والأفضل لكل جزء يبقى)
+  {
+    const counts = new Map()
+    const kept = []
+    const overflow = []
+    for (const m of merged) {
+      const h = (m.host || 'unknown').toLowerCase()
+      const c = counts.get(h) || 0
+      if (c < 2) { counts.set(h, c + 1); kept.push(m) } else overflow.push(m)
+    }
+    merged = [...kept, ...overflow].slice(0, maxSources)
+  }
+
+  // جلب صفحات مختارة فعليًا من أفضل المصادر (نص كامل بدل سطر واحد) — حتى 5 بالتوازي وضمن المهلة
   const fetched = []
   if (!signal?.aborted && !budgetExceeded()) {
     const topUrls = [...new Set(merged.map((m) => m.url).filter((u) => /^https:\/\//.test(u)))].slice(0, 5)
