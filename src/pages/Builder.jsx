@@ -779,7 +779,8 @@ ${research.notes}`
     }
     // بنية احترافية مقترحة من وصف الطلب (صفحات/ملفات/بيانات/SEO/PWA) — تُحقن دائمًا عند الإنشاء الجديد
     if (!planCtx.current.preserveExisting) {
-      const structure = inferProjectStructure(`${typed}\n${p?.title || ''}`, { isEdit: !!p?.isEdit })
+      const requestText = `${p?.request || p?.title || ''}\n${(planCtx.current.baseFiles || []).map((f) => f.name).join(' ')}`
+      const structure = inferProjectStructure(requestText, { isEdit: !!p?.isEdit })
       extra += `\n\n${professionalBuildInstructions(structure)}`
     }
     return `${SYSTEM}
