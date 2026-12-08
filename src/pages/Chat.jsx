@@ -428,6 +428,17 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
     mutate((prev) => prev.map((m) => (m.id === msgId ? { ...m, thinking: (m.thinking || '') + piece } : m)))
   }, [mutate])
 
+  /* تفكير البحث: سطر لكل خطوة مع مصدرها — يُعرض حيًّا ويبقى كملخص بعد الاكتمال */
+  const appendSearchThought = useCallback((convId, msgId, line) => {
+    if (convIdRef.current !== convId || !line) return
+    mutate((prev) => prev.map((m) => {
+      if (m.id !== msgId) return m
+      const thoughts = [...(m.searchThoughts || [])]
+      if (!thoughts.includes(line)) thoughts.push(line)
+      return { ...m, searchThoughts: thoughts }
+    }))
+  }, [mutate])
+
   const setStage = useCallback((convId, msgId, label, status) => {
     if (convIdRef.current !== convId) return
     mutate((prev) => prev.map((m) => {
@@ -699,6 +710,11 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
               } catch { /* يبقى الاحتياط الفاشل صامتًا وتُستخدم النتائج المتاحة */ }
             }
             if (look.notes) collected.push(queries.length > 1 ? `[جولة ${r + 1}] ${look.notes}` : look.notes)
+            /* تفكير البحث الحي: لكل مصدر سطر «بحثت في X — وجدت Y» */
+            for (const s of (look.sources || []).slice(0, 6)) {
+              appendSearchThought(convId, assistantMsg.id, `بحثت في ${s.host} — ${s.title}`)
+            }
+            if (look.data?.coverageText) appendSearchThought(convId, assistantMsg.id, look.data.coverageText)
             if (['time', 'weather', 'currency'].includes(look.via)) directResult = look
             for (const s of look.sources) {
               if (!mergedSources.some((x) => x.host === s.host)) mergedSources.push(s)
@@ -1420,6 +1436,24 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
 
                       {!!m.thinking && settings.showThinking === true && (
                         <ThinkingPanel text={m.thinking} streaming={!!m.streaming} />
+                      )}
+
+                      {!!m.searchThoughts?.length && settings.showThinking !== false && (
+                        <div className="mb-2 rounded-xl border border-sky-400/20 bg-sky-500/[0.06] overflow-hidden">
+                          <div className="flex items-center gap-1.5 px-2.5 py-1.5">
+                            <Icon name="Search" size={12} className="text-sky-300" />
+                            <span className="text-[10.5px] font-semibold text-sky-200">تفكير البحث</span>
+                            <span className="text-[9px] text-sky-300/60">{m.searchThoughts.length} خطوة</span>
+                          </div>
+                          <ul className="px-2.5 pb-2 space-y-0.5">
+                            {m.searchThoughts.slice(-8).map((t, i) => (
+                              <li key={i} className="text-[10px] leading-relaxed text-sky-100/80 flex items-start gap-1.5">
+                                <span className="text-sky-400/70 mt-0.5">•</span>
+                                <span dir="auto" className="min-w-0 break-words">{t}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
                       )}
 
                       {!!m.searchWarning && (
