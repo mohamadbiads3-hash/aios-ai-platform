@@ -684,8 +684,10 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
       const wantWeb = !localToolText && !!settings.webSearch && !urlSources.length && (activeCaps.some((c) => c.id === 'web-search' || c.mode === 'web') || needsFreshInfo(typed) || wantsTimeInfo(typed) || /https?:\/\//.test(typed) || /^\s*\/(بحث|search)\b/.test(typed))
       if (wantWeb) {
         setStage(convId, assistantMsg.id, STAGE_LABEL.search, 'active')
-        /* البحث العميق: القدرة الخارقة، أو سؤال مركّب/«الأخير» يحتاج تعدد مصادر */
-        const deep = activeCap?.pipeline === 'deep-research' || /(قارن|مقارنه|بين .+ و|اخر|أخير|احدث|أحدث|اليوم|نتيجه|عدد الوفيات|عدد سكان)/.test(typed)
+        /* البحث العميق: القدرة الخارقة، أو سؤال مركّب/«الأخير» يحتاج تعدد مصادر.
+           أسئلة الطقس/الوقت/العملات الخالصة: جولة واحدة مباشرة فقط — لا جولة ثانية تلتقط مدينة خاطئة. */
+        const isDirectOnlyQ = /(طقس|الجو|حرار|مطر|رياح|weather|forecast)/i.test(typed) || wantsTimeInfo(typed)
+        const deep = !isDirectOnlyQ && (activeCap?.pipeline === 'deep-research' || /(قارن|مقارنه|بين .+ و|اخر|أخير|احدث|أحدث|اليوم|نتيجه|عدد الوفيات|عدد سكان)/.test(typed))
         const queries = deep
           ? [typed, `${typed} — أرقام وتفاصيل رسمية وأحدث التطورات ووجهات نظر متعارضة`]
           : [typed]
