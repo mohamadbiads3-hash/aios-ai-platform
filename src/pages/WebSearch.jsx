@@ -693,7 +693,6 @@ export default function WebSearch() {
                   title={`نتائج Google عن ${activeQuery}`}
                   src={`https://www.google.com/search?q=${encodeURIComponent(activeQuery)}&igu=1&hl=ar&gl=EG`}
                   className="w-full h-[72vh] rounded-2xl bg-white border border-white/10"
-                  sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
                   loading="lazy"
                 />
                 <p className="mt-2 text-[11px] text-slate-500 leading-relaxed">
