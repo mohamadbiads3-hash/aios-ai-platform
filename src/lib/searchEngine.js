@@ -260,7 +260,7 @@ function textHasConcept(text, key) {
  */
 export function conceptCoverageScore(text, queryTokens) {
   const allKeys = conceptKeysForTokens(queryTokens)
-  const distinctive = allKeys.filter((k) => !GENERIC_CONCEPTS.has(k) && !GENERIC_intent_TOKENS.has(k) && !GENERIC_intent_TOKENS.has(baseToken(k)))
+  const distinctive = allKeys.filter((k) => !GENERIC_CONCEPTS.has(k) && !GENERIC_intent_TOKENS.has(k) && !GENERIC_intent_TOKENS.has(baseToken(k)) && !GENERIC_intent_TOKENS.has(`ال${k}`))
   const keys = distinctive.length ? distinctive : allKeys
   if (!keys.length) return 0
   let hit = 0
@@ -490,6 +490,11 @@ const GENERIC_intent_TOKENS = new Set([
 ])
 
 const GENERIC_CONCEPTS = new Set(['latest', 'release', 'date', 'population', 'price', 'death', 'result'])
+
+/** المفاهيم المميزة في الاستعلام (بلد/مدينة/منتج/اسم) دون مفاهيم النية العامة. */
+export function distinctiveConceptKeys(tokens) {
+  return conceptKeysForTokens(tokens || []).filter((k) => !GENERIC_CONCEPTS.has(k) && !GENERIC_intent_TOKENS.has(k) && !GENERIC_intent_TOKENS.has(baseToken(k)) && !GENERIC_intent_TOKENS.has(`ال${k}`))
+}
 
 /**
  * عتبة قبول دلالية: يشترط أن يذكر المصدر مفهومًا مميزًا من السؤال الفعلي

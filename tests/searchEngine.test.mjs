@@ -4,7 +4,7 @@ import {
   planSubQueries, queryVariants, classifyIntent, coverageScore, mergeSources, ensurePartCoverage,
   passesRelevance, extractNumbersDates, findUncoveredParts, planWithModel, deepWebSearch,
   sanitizeSearchQuery, flattenCollectedResults, conceptCoverageScore, selectBestFiveSources,
-  ddgLiteDirect, wikiExternalLinksLookup,
+  ddgLiteDirect, wikiExternalLinksLookup, distinctiveConceptKeys,
 } from '../src/lib/searchEngine.js'
 import { keywordTokens } from '../src/weblive.js'
 
@@ -114,6 +114,13 @@ test('passesRelevance requires a distinctive entity token, not generic words onl
   const cityTokens = keywordTokens('عدد سكان نابلس')
   const otherCity = { title: 'عدد سكان القاهرة اليوم', url: 'https://example.com/cairo', host: 'example.com', notes: 'عدد سكان المدينة وفق آخر إحصاء رسمي', kind: 'web' }
   assert.equal(passesRelevance(otherCity, cityTokens, ['stats']), false)
+})
+
+test('distinctiveConceptKeys isolates place/product concepts from generic intent words', () => {
+  assert.deepEqual(distinctiveConceptKeys(keywordTokens('عدد سكان نابلس')), ['geo-nablus'])
+  assert.deepEqual(distinctiveConceptKeys(keywordTokens('ما أحدث إصدار من ويندوز وتاريخ إصداره؟')), ['windows'])
+  assert.deepEqual(distinctiveConceptKeys(keywordTokens('أخبار اليوم')), [])
+  assert.deepEqual(distinctiveConceptKeys(keywordTokens('زلزال تركيا وسوريا وعدد الوفيات')).sort(), ['geo-syria', 'geo-turkey'])
 })
 
 test('conceptCoverageScore matches meaning across languages/synonyms, not letters', () => {

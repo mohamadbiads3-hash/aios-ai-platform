@@ -233,8 +233,11 @@ async function bingNewsSearch(q, lang = 'ar') {
 async function bingWebSearch(q, lang = 'ar') {
   const query = stripDomainRestrictions(q)
   const latin = /[a-z]/i.test(query) && !/[\u0600-\u06FF]/.test(query)
-  const setlang = latin || lang === 'en' ? 'en-US' : 'ar-EG'
-  const cc = latin || lang === 'en' ? 'US' : 'EG'
+  // العربية عبر Bing RSS (ar-EG) تعيد قمامة موضعية (محولات/مطاعم) — تُصفّر هنا
+  // ولا تُلوّث الحوض؛ البحث العربي تعتمد محركاته الأخرى الدلالية.
+  if (!latin && lang !== 'en') return []
+  const setlang = 'en-US'
+  const cc = 'US'
   const url = `https://www.bing.com/search?q=${encodeURIComponent(query)}&format=rss&setlang=${setlang}&cc=${cc}`
   const res = await fetch(url, {
     headers: { 'User-Agent': UA, Accept: 'application/rss+xml, application/xml, text/xml' },

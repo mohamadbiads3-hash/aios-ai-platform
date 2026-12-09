@@ -3,10 +3,13 @@ import { useSearchParams } from 'react-router-dom'
 import Icon from '../components/Icon'
 import { http } from '../lib/http'
 import {
-  weatherLookup, timeLookup, currencyLookup, wikiLookup,
-  wantsTimeInfo, wantsCurrencyInfo, normAr,
+  weatherLookup, timeLookup, currencyLookup, wikiLookup, newsLookup,
+  wantsTimeInfo, wantsCurrencyInfo, wantsNewsInfo, keywordTokens, normAr,
 } from '../weblive'
-import { deepWebSearch, ddgLiteDirect, searxngDirect } from '../lib/searchEngine'
+import {
+  deepWebSearch, ddgLiteDirect, searxngDirect, wikiExternalLinksLookup,
+  conceptCoverageScore, distinctiveConceptKeys,
+} from '../lib/searchEngine'
 
 const HISTORY_KEY = 'aios_websearch_history'
 const SUGGESTIONS = [
@@ -26,7 +29,7 @@ const TABS = [
 const ENGINE_LABELS = {
   searxng: 'SearXNG', ddglite: 'DuckDuckGo', ddg: 'DuckDuckGo', marginalia: 'Marginalia',
   bingnews: 'Bing News', bingweb: 'Bing', brave: 'Brave', googlecse: 'Google',
-  gdelt: 'GDELT', wiki: 'ويكيبيديا', news: 'أخبار Google', 'ddglite-direct': 'DuckDuckGo',
+  gdelt: 'GDELT', wiki: 'ويكيبيديا', 'wiki-ext': 'رابط رسمي', news: 'أخبار Google', 'ddglite-direct': 'DuckDuckGo',
 }
 
 function apiBase() {
@@ -103,6 +106,41 @@ function itemsFromPlatform(res, via) {
     if (item) items.push(item)
   }
   return items
+}
+
+/** عناصر أخبار Google من newsLookup: روابطها في sources وتفاصيلها (مصدر/تاريخ) في notes. */
+function itemsFromNews(res) {
+  if (!res) return []
+  const lines = String(res.notes || '').split('\n').filter(Boolean)
+  const lineFor = (title) => lines.find((l) => l.includes(title)) || ''
+  return (Array.isArray(res.sources) ? res.sources : [])
+    .map((s) => {
+      const line = lineFor(s.title).replace(/^-\s*/, '')
+      const rest = line.startsWith(s.title) ? line.slice(s.title.length).replace(/^\s*—\s*/, '').trim() : ''
+      return normalizeItem({ title: s.title, url: s.url, host: s.host, snippet: rest }, 'news')
+    })
+    .filter(Boolean)
+}
+
+/**
+ * ترتيب/فلترة دلالية لنتائج الصفحة: عند وجود مفهوم مميز في السؤال (مدينة/منتج)
+ * تُسقط النتائج التي لا تذكره بأي مرادف، وتُقدَّم الأخبار عند القصد الإخباري.
+ * الاستعلامات العامة الخالصة («أخبار اليوم») تبقى بترتيب المحركات الزمني.
+ */
+function rankSerpItems(items, q) {
+  const tokens = keywordTokens(q)
+  const distinctive = distinctiveConceptKeys(tokens)
+  const newsy = wantsNewsInfo(q)
+  const scored = (items || []).map((it, i) => {
+    let score = conceptCoverageScore(`${it.title} ${it.snippet}`, tokens)
+    if (newsy && (it.via === 'news' || it.via === 'bingnews' || it.via === 'gdelt')) score += 0.2
+    if (newsy && it.via === 'wiki') score -= 0.1
+    return { ...it, _score: score, _i: i }
+  })
+  const filtered = distinctive.length ? scored.filter((it) => it._score > 0) : scored
+  return filtered
+    .sort((a, b) => (b._score - a._score) || (a._i - b._i))
+    .map(({ _score, _i, ...rest }) => rest)
 }
 
 async function serverSearchItems(q, engine, signal) {
@@ -237,20 +275,27 @@ export default function WebSearch() {
           directWiki.status === 'fulfilled' ? itemsFromPlatform(directWiki.value, 'wiki') : [],
         ])
       } else {
-        const settled = await Promise.allSettled([
-          serverSearchItems(q, 'all', signal),
-          ddgLiteDirect(q, { signal }),
-          searxngDirect(q, { signal }),
-        ])
+        const newsy = wantsNewsInfo(q) || /اخبار|احدث|اخر/.test(normAr(q))
+        const jobs = [
+          { p: serverSearchItems(q, 'all', signal), via: 'server' },
+          { p: ddgLiteDirect(q, { signal }), via: 'ddglite-direct' },
+          { p: searxngDirect(q, { signal }), via: 'searxng' },
+          { p: wikiExternalLinksLookup(q, 'ar').catch(() => null), via: 'wiki-ext' },
+        ]
+        if (newsy) jobs.push({ p: newsLookup(q, { signal }).catch(() => null), via: 'news' })
+        const settled = await Promise.allSettled(jobs.map((j) => j.p))
         const lists = settled.map((s, i) => {
           if (s.status !== 'fulfilled') return []
-          return i === 0 ? s.value : itemsFromPlatform(s.value, i === 1 ? 'ddglite-direct' : 'searxng')
+          if (jobs[i].via === 'server') return s.value
+          if (jobs[i].via === 'news') return itemsFromNews(s.value)
+          return itemsFromPlatform(s.value, jobs[i].via)
         })
         items = mergeItems(lists)
       }
       if (signal.aborted) return
       const card = await cardPromise
       if (signal.aborted) return
+      if (useMode !== 'news') items = rankSerpItems(items, q)
       setResults(items)
       setDirectCard(card || null)
       setElapsed((Date.now() - startedAt) / 1000)

@@ -226,6 +226,21 @@ test('bingweb handler parses web RSS results with US locale for Latin queries', 
   } finally { globalThis.fetch = origFetch }
 })
 
+test('bingweb handler returns [] for Arabic queries without calling Bing (localized garbage)', async () => {
+  const { default: searchApi } = await import('../api/search.js')
+  const origFetch = globalThis.fetch
+  let called = false
+  globalThis.fetch = async () => { called = true; throw new Error('must not be called for Arabic bingweb') }
+  try {
+    const res = mockRes()
+    const q = encodeURIComponent('عدد سكان نابلس')
+    await searchApi({ method: 'GET', url: `/api/search?q=${q}&engine=bingweb&lang=ar` }, res)
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body))
+    assert.deepEqual(res.body.items, [])
+    assert.equal(called, false)
+  } finally { globalThis.fetch = origFetch }
+})
+
 test('brave handler uses the server env key when configured and returns [] without one', async () => {
   const { default: searchApi } = await import('../api/search.js')
   const origFetch = globalThis.fetch
