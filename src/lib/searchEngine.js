@@ -144,6 +144,139 @@ const BOOK_RE = /(روايه|كتاب|مؤلف|author|book|novel)/
 /** كلمات دالة على زلازل/كوارث/أحداث تاريخية بأعداد. */
 const EVENT_RE = /(زلزال|اعصار|فيضان|حريق|تفجير|earthquake|hurricane|flood)/
 
+/* ───────────── مطابقة دلالية بالمفاهيم (لا مطابقة حروف) ─────────────
+ * البحث الحرفي يرفض مصادر صحيحة بصياغة مرادفة/إنجليزية («Gaza population»
+ * لسؤال «عدد سكان غزة») ويقبل مصادر تحوي الكلمات دون المعنى. لذلك تُحوَّل
+ * كلمات السؤال إلى مفاهيم لها مرادفات عربية/إنجليزية، وتُقيَّم المصادر
+ * ونيّة التغطية على مستوى المفهوم لا الحرف. مخطّط النموذج يضيف مرادفات
+ * وترجمات ديناميكية لأي موضوع خارج هذه القوائم الشائعة. */
+const CONCEPT_GROUPS = [
+  { id: 'windows', aliases: ['ويندوز', 'وندوز', 'windows', 'windows 11', 'windows 10', 'win11'] },
+  { id: 'android', aliases: ['اندرويد', 'android'] },
+  { id: 'iphone', aliases: ['ايفون', 'iphone', 'ios'] },
+  { id: 'population', aliases: ['سكان', 'نسمة', 'نسمات', 'تعداد', 'إحصاء', 'إحصاءات', 'ديموغرافي', 'ديمغرافي', 'population', 'demographic', 'demographics', 'inhabitants', 'residents', 'census'] },
+  { id: 'death', aliases: ['وفيات', 'وفاة', 'ضحايا', 'قتلى', 'قتيل', 'مصابين', 'إصابات', 'جرحى', 'deaths', 'death', 'death toll', 'fatalities', 'victims', 'killed', 'casualties', 'injured'] },
+  { id: 'earthquake', aliases: ['زلزال', 'زلازل', 'earthquake', 'earthquakes', 'seismic', 'quake', 'tremor'] },
+  { id: 'hurricane', aliases: ['إعصار', 'اعاصير', 'hurricane', 'cyclone', 'typhoon', 'storm'] },
+  { id: 'latest', aliases: ['أحدث', 'آخر', 'أخير', 'حديث', 'جديد', 'latest', 'newest', 'recent', 'current'] },
+  { id: 'release', aliases: ['إصدار', 'إصداره', 'نسخة', 'تحديث', 'إطلاق', 'release', 'released', 'version', 'launch', 'update'] },
+  { id: 'date', aliases: ['تاريخ', 'متى', 'when', 'date'] },
+  { id: 'price', aliases: ['سعر', 'أسعار', 'ثمن', 'price', 'cost', 'pricing', 'rate', 'rates'] },
+  { id: 'gold', aliases: ['ذهب', 'الذهب', 'gold'] },
+  { id: 'result', aliases: ['نتيجة', 'مباراة', 'نتيجة المباراة', 'result', 'score', 'match'] },
+  { id: 'winner', aliases: ['فاز', 'فوز', 'بطولة', 'لقب', 'متوج', 'won', 'winner', 'champion', 'title', 'victory'] },
+  { id: 'capital', aliases: ['عاصمة', 'عاصمتها', 'capital'] },
+  { id: 'founded', aliases: ['تأسس', 'تأسست', 'أُسس', 'أنشئ', 'انشئ', 'founded', 'established', 'created'] },
+  { id: 'geo-jerusalem', aliases: ['القدس', 'قدس', 'jerusalem'] },
+  { id: 'geo-gaza', aliases: ['غزة', 'غزه', 'gaza'] },
+  { id: 'geo-nablus', aliases: ['نابلس', 'nablus'] },
+  { id: 'geo-hebron', aliases: ['الخليل', 'خليل', 'hebron'] },
+  { id: 'geo-jenin', aliases: ['جنين', 'jenin'] },
+  { id: 'geo-tulkarm', aliases: ['طولكرم', 'tulkarm'] },
+  { id: 'geo-bethlehem', aliases: ['بيت لحم', 'bethlehem'] },
+  { id: 'geo-palestine', aliases: ['فلسطين', 'فلسطيني', 'palestine', 'palestinian'] },
+  { id: 'geo-egypt', aliases: ['مصر', 'مصري', 'egypt', 'egyptian'] },
+  { id: 'geo-cairo', aliases: ['القاهرة', 'قاهره', 'cairo'] },
+  { id: 'geo-turkey', aliases: ['تركيا', 'تركي', 'turkey', 'turkiye', 'turkish'] },
+  { id: 'geo-syria', aliases: ['سوريا', 'سوري', 'syria', 'syrian'] },
+  { id: 'geo-damascus', aliases: ['دمشق', 'damascus'] },
+  { id: 'geo-jordan', aliases: ['الأردن', 'اردن', 'jordan', 'jordanian'] },
+  { id: 'geo-amman', aliases: ['عمان', 'amman'] },
+  { id: 'geo-lebanon', aliases: ['لبنان', 'لبناني', 'lebanon', 'lebanese'] },
+  { id: 'geo-beirut', aliases: ['بيروت', 'beirut'] },
+  { id: 'geo-saudi', aliases: ['السعودية', 'سعودي', 'saudi arabia', 'saudi'] },
+  { id: 'geo-riyadh', aliases: ['الرياض', 'riyadh'] },
+  { id: 'geo-emirates', aliases: ['الإمارات', 'امارات', 'uae', 'emirates'] },
+  { id: 'geo-dubai', aliases: ['دبي', 'dubai'] },
+  { id: 'geo-qatar', aliases: ['قطر', 'قطري', 'qatar', 'qatari'] },
+  { id: 'geo-doha', aliases: ['الدوحة', 'دوحه', 'doha'] },
+  { id: 'geo-kuwait', aliases: ['الكويت', 'كويت', 'kuwait'] },
+  { id: 'geo-iraq', aliases: ['العراق', 'عراقي', 'iraq', 'iraqi'] },
+  { id: 'geo-baghdad', aliases: ['بغداد', 'baghdad'] },
+  { id: 'geo-yemen', aliases: ['اليمن', 'يمني', 'yemen', 'yemeni'] },
+  { id: 'geo-iran', aliases: ['إيران', 'ايران', 'iran', 'iranian'] },
+  { id: 'geo-america', aliases: ['أمريكا', 'امريكا', 'امريكي', 'america', 'usa', 'american'] },
+  { id: 'geo-europe', aliases: ['أوروبا', 'اوروبا', 'europe', 'european'] },
+  { id: 'geo-china', aliases: ['الصين', 'صيني', 'china', 'chinese'] },
+  { id: 'geo-russia', aliases: ['روسيا', 'روسي', 'russia', 'russian'] },
+  { id: 'geo-britain', aliases: ['بريطانيا', 'بريطاني', 'britain', 'uk', 'british'] },
+  { id: 'geo-france', aliases: ['فرنسا', 'فرنسي', 'france', 'french'] },
+  { id: 'geo-germany', aliases: ['ألمانيا', 'المانيا', 'germany', 'german'] },
+  { id: 'geo-japan', aliases: ['اليابان', 'ياباني', 'japan', 'japanese'] },
+  { id: 'geo-india', aliases: ['الهند', 'هندي', 'india', 'indian'] },
+  { id: 'geo-pakistan', aliases: ['باكستان', 'باكستاني', 'pakistan', 'pakistani'] },
+  { id: 'geo-morocco', aliases: ['المغرب', 'مغربي', 'morocco', 'moroccan'] },
+  { id: 'geo-algeria', aliases: ['الجزائر', 'جزائري', 'algeria', 'algerian'] },
+  { id: 'geo-tunisia', aliases: ['تونس', 'تونسي', 'tunisia', 'tunisian'] },
+  { id: 'geo-libya', aliases: ['ليبيا', 'ليبي', 'libya', 'libyan'] },
+  { id: 'geo-sudan', aliases: ['السودان', 'سوداني', 'sudan', 'sudanese'] },
+]
+
+function baseToken(t) {
+  const s = String(t || '')
+  return s.replace(/^(وال|فال|بال|كال|ال|و)/, '') || s
+}
+
+const CONCEPT_TOKEN_TO_ID = new Map()
+const CONCEPT_TERMS = new Map()
+for (const g of CONCEPT_GROUPS) {
+  const terms = [...new Set((g.aliases || []).map((a) => normAr(String(a).trim())).filter(Boolean))]
+  CONCEPT_TERMS.set(g.id, terms)
+  for (const term of terms) {
+    if (!term.includes(' ')) CONCEPT_TOKEN_TO_ID.set(baseToken(term), g.id)
+  }
+}
+
+/** مفتاح مفهوم لكلمة: مرادفاتها كلها تعود لنفس المفهوم. */
+function conceptKeyForToken(t) {
+  const b = baseToken(String(t || ''))
+  return CONCEPT_TOKEN_TO_ID.get(b) || b
+}
+
+function conceptKeysForTokens(tokens) {
+  return [...new Set((tokens || []).map((t) => conceptKeyForToken(t)).filter((k) => k && k.length >= 2))]
+}
+
+/** هل يذكر النص هذا المفهوم بأي مرادف عربي/إنجليزي له؟ */
+function textHasConcept(text, key) {
+  const nt = normAr(text)
+  if (!nt || !key) return false
+  const stripped = nt.replace(/(^|\s)(وال|فال|بال|كال|ال)/g, '$1')
+  const aliases = CONCEPT_TERMS.get(key) || [key]
+  return aliases.some((a) => {
+    const aa = normAr(a)
+    return nt.includes(aa) || stripped.includes(aa) || (aa.length >= 4 && nt.includes(baseToken(aa)))
+  })
+}
+
+/** تغطية دلالية: نسبة مفاهيم السؤال التي يذكرها النص بأي مرادف لها. */
+export function conceptCoverageScore(text, queryTokens) {
+  const keys = conceptKeysForTokens(queryTokens)
+  if (!keys.length) return 0
+  let hit = 0
+  for (const k of keys) if (textHasConcept(text, k)) hit += 1
+  return hit / keys.length
+}
+
+/** توسعات دلالية إنجليزية جاهزة تُحقن في الصياغات الأولى حتى تعمل المنصات بلا نموذج. */
+function semanticExpansionTerms(part) {
+  const keys = new Set(conceptKeysForTokens(tokensOf(part)))
+  const out = []
+  const add = (s) => { if (s && !out.includes(s)) out.push(s) }
+  if (keys.has('population')) add('population statistics census official')
+  if (keys.has('windows')) add('Windows latest version release date official')
+  if (keys.has('android')) add('Android latest version release date official')
+  if (keys.has('iphone')) add('iPhone latest version release date official')
+  if (keys.has('earthquake')) add('earthquake death toll casualties date')
+  else if (keys.has('hurricane')) add('hurricane deaths casualties date')
+  if (keys.has('death')) add('death toll victims injured')
+  if (keys.has('gold')) add('gold price today')
+  else if (keys.has('price')) add('price today official')
+  if (keys.has('result')) add('match result score')
+  if (keys.has('latest') && (keys.has('release') || keys.has('windows') || keys.has('android') || keys.has('iphone'))) add('latest release date')
+  return out
+}
+
 /** يفكّك السؤال إلى أجزاء قابلة للبحث المنفصل (مدن/كيانات/أحداث). */
 export function planSubQueries(query) {
   const q = String(query || '').trim()
@@ -227,6 +360,8 @@ export function queryVariants(part) {
   }
   push(p)
   const kw = keywordQuery(p)
+  // صياغات دلالية مرادفة/إنجليزية أولًا: المنصات تفهم المعنى لا حروف السؤال فقط
+  for (const exp of semanticExpansionTerms(p)) push(`${kw} ${exp}`.trim())
   if (kw && kw !== p) push(kw)
   // سنة مذكورة في السؤال → variant بالسنة
   const year = p.match(/\b(19|20)\d{2}\b/)
@@ -250,8 +385,8 @@ export function queryVariants(part) {
   // صياغات إضافية عامة: رسمي/مصدر/أحدث — ترفع جودة النتائج للأسئلة العامة أيضًا
   if (/رسمي|مصدر|موثوق|official|source/.test(normAr(p)) === false) push(`${kw} مصدر رسمي`.trim())
   if (FRESH_WORDS.test(normAr(p))) push(`${kw} آخر تحديث`.trim())
-  // حتى 5 صياغات بدل 3
-  return out.slice(0, 5)
+  // حتى 6 صياغات: أصلية + دلالية إنجليزية + عربية (تُستخدم الأولى في البحث العادي)
+  return out.slice(0, 6)
 }
 
 /** تصنيف نية السؤال لتوجيه المنصات. */
@@ -296,13 +431,13 @@ export function coverageScore(text, queryTokens) {
   return hit / queryTokens.length
 }
 
-/** درجة مصدر مرجّحة بالنوع والحداثة والسنة. */
+/** درجة مصدر مرجّحة بالنوع والحداثة والسنة — بالمفاهيم ومرادفاتها لا بالحروف. */
 function sourceWeight(source, queryTokens, intents) {
-  let w = coverageScore(`${source.title || ''} ${source.notes || ''}`, queryTokens)
-  // عنوان مطابق تمامًا لاسم الكيان («زلزال قهرمان مرعش 2023») يتفوّق على مقال عام («زلزال»)
-  const titleTokens = tokensOf(source.title || '')
-  const titleHit = queryTokens?.filter((t) => titleTokens.includes(t)).length || 0
-  if (titleHit >= Math.max(2, Math.ceil((queryTokens?.length || 0) * 0.5))) w += 0.25
+  let w = conceptCoverageScore(`${source.title || ''} ${source.notes || ''}`, queryTokens)
+  // عنوان يذكر مفاهيم السؤال (بأي لغة/مرادف) يتفوّق على مقال عام («زلزال»)
+  const queryKeys = conceptKeysForTokens(queryTokens || [])
+  const titleHit = queryKeys.filter((k) => textHasConcept(source.title || '', k)).length
+  if (titleHit >= Math.max(2, Math.ceil(queryKeys.length * 0.5))) w += 0.25
   else if (titleHit >= 2) w += 0.12
   const txt = normAr(`${source.title || ''} ${source.notes || ''}`)
   // مكافأة السنة الحديثة للأسئلة «الأخيرة»
@@ -333,19 +468,25 @@ const GENERIC_intent_TOKENS = new Set([
   'قارن', 'ما', 'هو', 'هي', 'من', 'في', 'علي', 'عن', 'الي', 'سبب', 'اسباب', 'تعريف', 'اهميه', 'انواع', 'خصائص', 'معلومات', 'بحث',
 ])
 
+const GENERIC_CONCEPTS = new Set(['latest', 'release', 'date', 'population', 'price', 'death', 'result'])
+
 /**
- * عتبة قبول: يرفض الضجيج غير المرتبط بالسؤال، ويشترط ذكر كيان مميز من السؤال
- * نفسه (مدينة/منتج/اسم) لا كلمات عامة فقط — «أحدث إصدار» وحدها تمرّر أخبار
- * iOS لمسألة ويندوز، و«عدد سكان» وحدها تمرّر أي خبر عن مدينة أخرى.
+ * عتبة قبول دلالية: يشترط أن يذكر المصدر مفهومًا مميزًا من السؤال الفعلي
+ * (مدينة/منتج/اسم) **بأي مرادف أو ترجمة له** — لا الحروف نفسها. «Gaza
+ * population» تفي سؤال «عدد سكان غزة»، و«Windows release» تفي «أحدث إصدار
+ * ويندوز»، بينما أخبار iOS (بلا مفهوم ويندوز) ومدينة أخرى (بلا مفهوم نابلس)
+ * تُرفض. `gateTokens` (افتراضيًا queryTokens) هي كلمات السؤال الأصلي التي
+ * تُبنى عليها البوابة، بينما تُقيَّم الدرجة بـqueryTokens الموسّعة دلاليًا.
  */
-export function passesRelevance(source, queryTokens, intents, minScore = 0.12) {
+export function passesRelevance(source, queryTokens, intents, minScore = 0.12, gateTokens) {
   // مصادر مباشرة (طقس/عملات/وقت) تُقبل دائمًا
   if (['weather', 'currency', 'time'].includes(source.kind)) return true
   const text = `${source.title || ''} ${source.notes || ''}`
-  const entityTokens = (queryTokens || [])
-    .map((t) => String(t || '').replace(/^(وال|فال|بال|كال|ال|و)/, '') || String(t || ''))
-    .filter((t) => t.length >= 3 && !GENERIC_intent_TOKENS.has(t))
-  if (entityTokens.length && !entityTokens.some((t) => coverageScore(text, [t]) > 0)) return false
+  const gateKeys = conceptKeysForTokens(gateTokens || queryTokens || [])
+  const namedKeys = gateKeys.filter((k) => k.startsWith('geo-') || (!CONCEPT_TERMS.has(k) && !GENERIC_intent_TOKENS.has(k)))
+  const topicKeys = gateKeys.filter((k) => CONCEPT_TERMS.has(k) && !GENERIC_CONCEPTS.has(k))
+  const requiredKeys = namedKeys.length ? namedKeys : topicKeys
+  if (requiredKeys.length && !requiredKeys.some((k) => textHasConcept(text, k))) return false
   const score = sourceWeight(source, queryTokens, intents)
   return score >= minScore
 }
@@ -396,11 +537,11 @@ export function ensurePartCoverage(merged, partTokenLists, limit = 16) {
   }
   for (const pt of partTokenLists || []) {
     if (!pt?.length) continue
-    // أفضل مصدر يغطي هذا الجزء تحديدًا (عنوانه أو نصّه يحوي كلمات الجزء)
+    // أفضل مصدر يغطي هذا الجزء تحديدًا بمفاهيمه ومرادفاتها (عنوانه أو نصّه)
     let best = null
     let bestScore = -1
     for (const m of byScore) {
-      const s = coverageScore(`${m.title || ''} ${m.notes || ''}`, pt)
+      const s = conceptCoverageScore(`${m.title || ''} ${m.notes || ''}`, pt)
       const total = s + (m.score || 0) * 0.3
       if (total > bestScore) { bestScore = total; best = m }
     }
@@ -602,7 +743,8 @@ async function wikiViaServer(rawTerm, lang) {
     const termTokens = tokensOf(term)
     accepted = pages.filter((p) => {
       const tt = tokensOf(p.title || '')
-      return termTokens.some((t) => tt.includes(t) || tt.some((x) => x.includes(t) || t.includes(x)))
+      // مطابقة مفاهيم: عنوان إنجليزي («Gaza») يفي كلمة عربية («غزة») والعكس
+      return termTokens.some((t) => textHasConcept(p.title || '', conceptKeyForToken(t)) || tt.includes(t) || tt.some((x) => x.includes(t) || t.includes(x)))
     })
   } catch { /* مباشر بالأسفل */ }
   if (accepted.length >= 2) return toResult(accepted)
@@ -706,11 +848,11 @@ export function findUncoveredParts(merged, partTokenLists, intents) {
     const entityTokens = pt.filter((t) => !GENERIC.has(t))
     const hit = (merged || []).some((m) => {
       const text = `${m.title || ''} ${m.notes || ''}`
-      const base = coverageScore(text, pt) >= 0.5
+      const base = conceptCoverageScore(text, pt) >= 0.5
       if (!base) return false
       if (entityTokens.length) {
-        const nt = normAr(text)
-        const hasEntity = entityTokens.some((t) => nt.includes(t))
+        // الكيان بمفهومه ومرادفاته/ترجمته لا بحروفه: Nablus تفي «نابلس»
+        const hasEntity = entityTokens.some((t) => textHasConcept(text, conceptKeyForToken(t)))
         if (!hasEntity) return false
       }
       if (needNumber) return hasNumber(m.notes) || extractNumbersDates(m.notes).dates.length > 0
@@ -893,6 +1035,15 @@ export async function deepWebSearch(query, options = {}) {
   }
   if (signal?.aborted) return null
 
+  // التقييم الدلالي: كلمات السؤال الأصلي + أجزائه + استعلامات النموذج (مرادفات/
+  // ترجمات ديناميكية) — تُقيَّم بها الدرجة، وتبقى البوابة على كلمات السؤال الأصلي
+  // بمفاهيمها حتى لا تمرّر كلمات مخطط عامة مصدرًا لا علاقة له بالسؤال.
+  const semanticTokens = [...new Set([
+    ...queryForTokens,
+    ...parts.flatMap((p) => tokensOf(p)),
+    ...modelPlans.flatMap((p) => tokensOf(p)),
+  ])]
+
   // مواقع رسمية حسب الموضوع (بالتوازي مع ما سبق عبر officialLookup الخفيفة)
   if (!budgetExceeded() && !signal?.aborted) {
     const off = await officialLookup(clean, intents).catch(() => null)
@@ -901,12 +1052,12 @@ export async function deepWebSearch(query, options = {}) {
 
   // تقييم الصلة: هل تغطي النتائج كل أجزاء السؤال؟ (flatten معرّفة أعلاه)
 
-  let merged = mergeSources(flattenCollectedResults(collected), queryForTokens, intents, maxSources)
+  let merged = mergeSources(flattenCollectedResults(collected), semanticTokens, intents, maxSources)
   // فلترة دقة: حذف الضجيج دون عتبة الصلة (مع بقاء المباشر دائمًا)
-  merged = merged.filter((m) => passesRelevance(m, queryForTokens, intents))
+  merged = merged.filter((m) => passesRelevance(m, semanticTokens, intents, 0.12, queryForTokens))
   const partTokens = parts.map((p) => tokensOf(p)).filter((t) => t.length)
   merged = ensurePartCoverage(merged, partTokens, maxSources)
-  let coveredParts = partTokens.filter((pt) => merged.some((m) => coverageScore(m.notes, pt) >= 0.5)).length
+  let coveredParts = partTokens.filter((pt) => merged.some((m) => conceptCoverageScore(m.notes, pt) >= 0.5)).length
   let coverage = partTokens.length ? coveredParts / partTokens.length : (merged[0]?.score || 0)
 
   // حلقة الناقد الذاتية: الأجزاء غير المغطاة (مثل نابلس) تُبحث من جديد باستعلامات موجّهة
@@ -929,10 +1080,10 @@ export async function deepWebSearch(query, options = {}) {
       ])
       for (const s of jobs) if (s?.notes) collected.push(s)
     }))
-    merged = mergeSources(flattenCollectedResults(collected), queryForTokens, intents, maxSources)
-    merged = merged.filter((m) => passesRelevance(m, queryForTokens, intents))
+    merged = mergeSources(flattenCollectedResults(collected), semanticTokens, intents, maxSources)
+    merged = merged.filter((m) => passesRelevance(m, semanticTokens, intents, 0.12, queryForTokens))
     merged = ensurePartCoverage(merged, partTokens, maxSources)
-    coveredParts = partTokens.filter((pt) => merged.some((m) => coverageScore(m.notes, pt) >= 0.5)).length
+    coveredParts = partTokens.filter((pt) => merged.some((m) => conceptCoverageScore(m.notes, pt) >= 0.5)).length
     coverage = partTokens.length ? coveredParts / partTokens.length : (merged[0]?.score || 0)
   }
 
@@ -960,10 +1111,10 @@ export async function deepWebSearch(query, options = {}) {
       ])
       for (const s of jobs) if (s?.notes) collected.push(s)
     }))
-    merged = mergeSources(flattenCollectedResults(collected), queryForTokens, intents, maxSources)
-    merged = merged.filter((m) => passesRelevance(m, queryForTokens, intents))
+    merged = mergeSources(flattenCollectedResults(collected), semanticTokens, intents, maxSources)
+    merged = merged.filter((m) => passesRelevance(m, semanticTokens, intents, 0.12, queryForTokens))
     merged = ensurePartCoverage(merged, partTokens, maxSources)
-    coveredParts = partTokens.filter((pt) => merged.some((m) => coverageScore(m.notes, pt) >= 0.5)).length
+    coveredParts = partTokens.filter((pt) => merged.some((m) => conceptCoverageScore(m.notes, pt) >= 0.5)).length
     coverage = partTokens.length ? coveredParts / partTokens.length : (merged[0]?.score || 0)
   }
 

@@ -325,11 +325,35 @@ function wikiTokens(s) {
     .filter((w) => w.length >= 3 && !WIKI_STOPWORDS.has(w))
 }
 
+/* مطابقة عنوان ويكيبيديا بالمفهوم: مرادفات عربي/إنجليزي شائعة حتى يفي
+   «Gaza» في العنوان سؤالَ «غزة» دون اشتراط الحروف نفسها. */
+const WIKI_SYNONYMS = [
+  ['ويندوز', 'windows'],
+  ['سكان', 'population'],
+  ['زلزال', 'earthquake'],
+  ['غزه', 'gaza'],
+  ['قدس', 'jerusalem'],
+  ['نابلس', 'nablus'],
+  ['تركيا', 'turkey', 'turkiye'],
+  ['سوريا', 'syria'],
+  ['وفيات', 'ضحايا', 'deaths', 'victims'],
+  ['عاصمه', 'capital'],
+  ['مصر', 'egypt'],
+  ['القاهره', 'cairo'],
+]
+const WIKI_SYN_CANON = new Map()
+WIKI_SYNONYMS.forEach((group, idx) => {
+  for (const w of group) WIKI_SYN_CANON.set(w, String(idx))
+})
+function wikiCanon(w) {
+  return WIKI_SYN_CANON.get(w) ?? w
+}
+
 function wikiTitleRelevant(title, query) {
   const tt = wikiTokens(title)
   const qt = wikiTokens(query)
   if (!tt.length || !qt.length) return false
-  return tt.some((t) => qt.some((x) => x === t || x.includes(t) || t.includes(x)))
+  return tt.some((t) => qt.some((x) => wikiCanon(x) === wikiCanon(t) || x === t || x.includes(t) || t.includes(x)))
 }
 
 async function wikiSearchOnce(term, host, api) {

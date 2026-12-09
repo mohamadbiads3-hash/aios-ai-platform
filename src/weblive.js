@@ -425,6 +425,43 @@ function stripArticle(w) {
 
 const GENERIC_TOKENS = new Set(['العلاقه', 'علاقه', 'سعر', 'اسعار', 'عدد', 'سبب', 'اسباب', 'تعريف', 'اهميه', 'انواع', 'خصائص', 'تاريخ', 'معلومات', 'بحث', 'مقال', 'الفرق', 'مقارنه'])
 
+/* مرادفات شائعة عربي/إنجليزي لمطابقة عنوان ويكيبيديا بالمفهوم لا بالحروف:
+   «Gaza» في العنوان تفي كلمة «غزة» في السؤال، و«Windows» تفي «ويندوز». */
+const TITLE_SYNONYMS = [
+  ['ويندوز', 'وندوز', 'windows'],
+  ['اندرويد', 'android'],
+  ['ايفون', 'iphone', 'ios'],
+  ['سكان', 'population', 'demographic'],
+  ['زلزال', 'earthquake', 'seismic'],
+  ['غزة', 'غزه', 'gaza'],
+  ['القدس', 'قدس', 'jerusalem'],
+  ['نابلس', 'nablus'],
+  ['الخليل', 'hebron'],
+  ['فلسطين', 'palestine'],
+  ['مصر', 'egypt'],
+  ['القاهرة', 'cairo'],
+  ['تركيا', 'turkey', 'turkiye'],
+  ['سوريا', 'syria'],
+  ['دمشق', 'damascus'],
+  ['الأردن', 'jordan'],
+  ['لبنان', 'lebanon'],
+  ['السعودية', 'saudi'],
+  ['الإمارات', 'uae', 'emirates'],
+  ['العراق', 'iraq'],
+  ['اليمن', 'yemen'],
+  ['وفيات', 'ضحايا', 'قتلى', 'deaths', 'victims', 'killed'],
+  ['عاصمة', 'عاصمتها', 'capital'],
+  ['تأسس', 'تأسست', 'founded', 'established'],
+]
+const TITLE_SYN_CANON = new Map()
+TITLE_SYNONYMS.forEach((group, idx) => {
+  for (const w of group) TITLE_SYN_CANON.set(normAr(w), String(idx))
+})
+function titleCanon(w) {
+  const s = normAr(w)
+  return TITLE_SYN_CANON.get(s) ?? TITLE_SYN_CANON.get(stripArticle(s)) ?? s
+}
+
 function titleMatchInfo(title, keywords) {
   const nt = normAr(title)
   const titleWords = nt.split(/\s+/).map(stripArticle).filter(Boolean)
@@ -433,7 +470,8 @@ function titleMatchInfo(title, keywords) {
   for (const k of keywords || []) {
     const sk = stripArticle(k)
     if (sk.length < 3) continue
-    if (titleStripped.includes(sk) || titleWords.some((tw) => tw.length >= 3 && (sk.startsWith(tw) || tw.startsWith(sk)) && Math.min(sk.length, tw.length) >= 4)) matched.push(sk)
+    const sameConcept = titleWords.some((tw) => String(titleCanon(tw)) === String(titleCanon(sk)))
+    if (sameConcept || titleStripped.includes(sk) || titleWords.some((tw) => tw.length >= 3 && (sk.startsWith(tw) || tw.startsWith(sk)) && Math.min(sk.length, tw.length) >= 4)) matched.push(sk)
   }
   return { score: matched.length, matched }
 }

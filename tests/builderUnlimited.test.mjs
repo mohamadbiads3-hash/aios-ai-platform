@@ -18,9 +18,9 @@ test('builder instructions state no file/color limits', () => {
   assert.match(text, /لا لوحة مفروضة|بحرية كاملة/)
 })
 
-test('search planner allows up to 10 parts and 5 variants', () => {
+test('search planner allows up to 10 parts and 6 variants (incl. semantic formulation)', () => {
   const parts = planSubQueries('قارن بين عدد سكان القدس وغزة ونابلس والخليل ورام الله وجنين وطولكرم وبيت لحم والبيرة وقلقيلية مع ذكر السنة')
   assert.ok(parts.length >= 3 && parts.length <= 10, JSON.stringify(parts))
   const variants = queryVariants('عدد سكان القدس اليوم')
-  assert.ok(variants.length >= 3 && variants.length <= 5, JSON.stringify(variants))
+  assert.ok(variants.length >= 3 && variants.length <= 6, JSON.stringify(variants))
 })

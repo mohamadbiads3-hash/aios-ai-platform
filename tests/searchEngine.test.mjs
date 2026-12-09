@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   planSubQueries, queryVariants, classifyIntent, coverageScore, mergeSources, ensurePartCoverage,
   passesRelevance, extractNumbersDates, findUncoveredParts, planWithModel, deepWebSearch,
-  sanitizeSearchQuery, flattenCollectedResults,
+  sanitizeSearchQuery, flattenCollectedResults, conceptCoverageScore,
 } from '../src/lib/searchEngine.js'
 import { keywordTokens } from '../src/weblive.js'
 
@@ -113,6 +113,48 @@ test('passesRelevance requires a distinctive entity token, not generic words onl
   const cityTokens = keywordTokens('عدد سكان نابلس')
   const otherCity = { title: 'عدد سكان القاهرة اليوم', url: 'https://example.com/cairo', host: 'example.com', notes: 'عدد سكان المدينة وفق آخر إحصاء رسمي', kind: 'web' }
   assert.equal(passesRelevance(otherCity, cityTokens, ['stats']), false)
+})
+
+test('conceptCoverageScore matches meaning across languages/synonyms, not letters', () => {
+  const winTokens = keywordTokens('ما أحدث إصدار من ويندوز وتاريخ إصداره؟')
+  const english = conceptCoverageScore('Windows 11 latest version release date official', winTokens)
+  const iosOnly = conceptCoverageScore('iOS latest release date update', winTokens)
+  assert.ok(english >= 0.99, `english=${english}`)
+  // iOS يطابق المفاهيم العامة (latest/release/date) لكن لا يطابق مفهوم windows:
+  // التغطية وحدها لا تكفي — بوابة passesRelevance هي التي ترفضه لغياب الكيان.
+  assert.ok(iosOnly < english, `iosOnly=${iosOnly} english=${english}`)
+  assert.equal(passesRelevance({ title: 'iOS release', url: 'https://example.com/ios', host: 'example.com', notes: 'latest release date update', kind: 'web' }, winTokens, ['tech']), false)
+  const popTokens = keywordTokens('عدد سكان غزة')
+  assert.ok(conceptCoverageScore('Gaza population census 2141000 inhabitants 2023', popTokens) >= 0.99)
+  assert.ok(conceptCoverageScore('Gaza tents winter suffering needs aid', popTokens) < 1)
+})
+
+test('passesRelevance accepts an English source for an Arabic question by concept', () => {
+  const winTokens = keywordTokens('ما أحدث إصدار من ويندوز وتاريخ إصداره؟')
+  const englishWindows = { title: 'Windows 11 release history', url: 'https://example.com/win11', host: 'example.com', notes: 'Latest Windows version and its release date', kind: 'web' }
+  assert.equal(passesRelevance(englishWindows, winTokens, ['tech']), true)
+  const popTokens = keywordTokens('عدد سكان نابلس')
+  const englishNablus = { title: 'Nablus population', url: 'https://example.com/nablus', host: 'example.com', notes: 'The population of Nablus was 388321 in the 2017 census', kind: 'web' }
+  assert.equal(passesRelevance(englishNablus, popTokens, ['stats']), true)
+  const englishCairo = { title: 'Cairo population', url: 'https://example.com/cairo', host: 'example.com', notes: 'Population statistics and census data', kind: 'web' }
+  assert.equal(passesRelevance(englishCairo, popTokens, ['stats']), false)
+})
+
+test('queryVariants includes semantic English formulations for stats and tech questions', () => {
+  const stats = queryVariants('كم عدد سكان مدينة القدس اليوم؟')
+  assert.ok(stats.some((v) => /population statistics census/i.test(v)), JSON.stringify(stats))
+  const tech = queryVariants('ما أحدث إصدار من ويندوز وتاريخ إصداره؟')
+  assert.ok(tech.some((v) => /Windows latest version release date/i.test(v)), JSON.stringify(tech))
+  const ev = queryVariants('زلزال تركيا وسوريا وعدد الوفيات')
+  assert.ok(ev.some((v) => /earthquake death toll/i.test(v)), JSON.stringify(ev))
+})
+
+test('findUncoveredParts treats an English population source as covering an Arabic part', () => {
+  const parts = [keywordTokens('عدد سكان نابلس')]
+  const merged = [{ title: 'Nablus population', url: 'https://example.com/nablus', host: 'example.com', notes: 'The population of Nablus was 388321 in the 2017 census', score: 0.8 }]
+  assert.deepEqual(findUncoveredParts(merged, parts, ['stats']), [])
+  const uncovered = [{ title: 'Nablus weather', url: 'https://example.com/w', host: 'example.com', notes: 'sunny and warm today', score: 0.4 }]
+  assert.deepEqual(findUncoveredParts(uncovered, parts, ['stats']), [0])
 })
 
 test('extractNumbersDates pulls figures and dates from snippets', () => {
