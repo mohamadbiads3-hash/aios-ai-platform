@@ -3,9 +3,13 @@
  * المستخدم) يقرر متى يبحث، وبأي استعلام، وأي رابط يفتح — والنظام ينفّذ فقط:
  *   بحث Google ← عرض النتائج على النموذج ← فتح الصفحة وقراءة نصها الكامل
  *   ← تكرار حتى يقرر النموذج الإنهاء بإجابة مستشهدة بالصفحات المفتوحة فقط.
- * أداة البحث هنا Google حصرًا: Custom Search API الرسمي (بمفتاح الخادم
- * GOOGLE_CSE_API_KEY/CX إن ضُبط) + أخبار Google RSS. جلب google.com/search
- * مباشرة محجوب آليًا (صفحة إعادة توجيه JS بلا نتائج — مُتحقق منه حيًّا) فلا يُكشط.
+ * أداة البحث هنا Google حصرًا بثلاث قنوات رسمية:
+ * 1) عنصر Programmable Search داخل الصفحة نفسها (يعمل من المتصفح بلا مفتاح
+ *    بمعرّف جوجل التجريبي المعلن في وثائقها، أو بمعرّف المستخدم CX إن ضبطه)،
+ * 2) Custom Search JSON API بمفتاح الخادم GOOGLE_CSE_API_KEY/CX إن ضُبط،
+ * 3) أخبار Google RSS خادميًا.
+ * جلب google.com/search مباشرة محجوب آليًا (صفحة إعادة توجيه JS بلا نتائج —
+ * مُتحقق منه حيًّا في كل الصيغ) وباك-إند العنصر يتطلب توكن جلسة، فلا يُكشط.
  * لا تُقبل روابط مختلقة: الفتح مقيد بما ظهر في نتائج بحث الوكيل نفسه،
  * والمصادر المعروضة هي الصفحات المفتوحة والمقروءة فعليًا حصرًا.
  */
@@ -71,8 +75,95 @@ export function parseAgentAction(text) {
   return null
 }
 
-/** أداة بحث الوكيل: Google فقط — Custom Search الرسمي (إن ضُبط مفتاحه) + أخبار Google. */
-async function searchWebRaw(q, signal) {
+/** معرّف محرك جوجل التجريبي المعلن رسميًا في وثائق Programmable Search (بحث ويب كامل). */
+const GOOGLE_DEMO_CX = '000888210889775888983:3gepro1fol8'
+let cseLoadPromise = null
+
+async function ensureCseScript(cx) {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return false
+  if (window.google?.search?.cse?.element?.go) return true
+  if (cseLoadPromise) return cseLoadPromise
+  cseLoadPromise = new Promise((resolve) => {
+    let done = false
+    const finish = (v) => { if (!done) { done = true; resolve(v) } }
+    try {
+      const prev = window.__gcse || {}
+      window.__gcse = { ...prev, callback: () => finish(true) }
+    } catch { /* ignore */ }
+    const s = document.createElement('script')
+    s.id = 'aios-cse-element'
+    s.async = true
+    s.src = `https://cse.google.com/cse.js?cx=${encodeURIComponent(cx)}`
+    s.onload = () => setTimeout(() => finish(!!window.google?.search?.cse?.element?.go), 600)
+    s.onerror = () => finish(false)
+    setTimeout(() => finish(!!window.google?.search?.cse?.element?.go), 15000)
+    document.head.appendChild(s)
+  })
+  return cseLoadPromise
+}
+
+function cseContainer() {
+  let box = document.getElementById('aios-cse-box')
+  if (!box) {
+    box = document.createElement('div')
+    box.id = 'aios-cse-box'
+    box.className = 'gcse-searchresults-only'
+    box.style.cssText = 'position:absolute;left:-9999px;top:-9999px;width:900px;height:10px;overflow:hidden'
+    document.body.appendChild(box)
+  }
+  return box
+}
+
+/**
+ * بحث Google عبر العنصر الرسمي المضمّن داخل الصفحة نفسها: يُحمّل cse.js
+ * بمعرّف المحرك (CX المستخدم إن ضُبط وإلا التجريبي الرسمي)، يطلق الاستعلام،
+ * ويقرأ روابط النتائج من DOM العنصر — بلا كشط لصفحات بحث جوجل المحجوبة.
+ */
+export async function googleCseDomSearch(q, { signal, googleCseCx } = {}) {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return []
+  const term = sanitizeSearchQuery(q)
+  if (!term) return []
+  const cx = String(googleCseCx || '').trim() || GOOGLE_DEMO_CX
+  const loaded = await ensureCseScript(cx).catch(() => false)
+  if (!loaded || signal?.aborted) return []
+  const box = cseContainer()
+  let lastGoAt = 0
+  const deadline = Date.now() + 12000
+  while (Date.now() < deadline) {
+    if (signal?.aborted) return []
+    if (Date.now() - lastGoAt > 900) {
+      try { window.google?.search?.cse?.element?.go('searchresults-only', { query: term }) } catch { /* العنصر لم يُحلَّل بعد */ }
+      lastGoAt = Date.now()
+    }
+    const anchors = [...box.querySelectorAll('a.gs-title')]
+    if (anchors.length >= 2) {
+      const seen = new Set()
+      const out = []
+      for (const a of anchors) {
+        const url = a.href || ''
+        if (!/^https?:\/\//i.test(url)) continue
+        const key = url.toLowerCase()
+        if (seen.has(key)) continue
+        seen.add(key)
+        const resEl = a.closest('.gsc-result') || a.parentElement
+        out.push({
+          title: (a.textContent || '').trim().slice(0, 220),
+          url,
+          snippet: (resEl?.querySelector('.gs-snippet')?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 420),
+          host: hostOf(url),
+          via: 'googlecse-dom',
+        })
+      }
+      if (out.length) return out
+    }
+    // eslint-disable-next-line no-await-in-loop
+    await new Promise((r) => setTimeout(r, 600))
+  }
+  return []
+}
+
+/** أداة بحث الوكيل: Google فقط — عنصر CSE المضمّن + CSE API (إن ضُبط مفتاحه) + أخبار Google. */
+async function searchWebRaw(q, signal, googleCseCx) {
   const term = sanitizeSearchQuery(q)
   if (!term) return []
   const fetchEngine = async (engine) => {
@@ -88,12 +179,16 @@ async function searchWebRaw(q, signal) {
       via: it.via || engine,
     })).filter((it) => /^https?:\/\//i.test(it.url))
   }
-  const settled = await Promise.allSettled([fetchEngine('googlecse'), fetchEngine('googlenews')])
+  const [domItems, cseSettled, newsSettled] = await Promise.all([
+    googleCseDomSearch(term, { signal, googleCseCx }).catch(() => []),
+    fetchEngine('googlecse').then((v) => ({ ok: true, v })).catch(() => ({ ok: false, v: [] })),
+    fetchEngine('googlenews').then((v) => ({ ok: true, v })).catch(() => ({ ok: false, v: [] })),
+  ])
   const seen = new Set()
   const out = []
-  for (const s of settled) {
-    if (s.status !== 'fulfilled') continue
-    for (const it of s.value) {
+  for (const list of [domItems, cseSettled.v, newsSettled.v]) {
+    for (const it of list || []) {
+      if (!it?.url || !/^https?:\/\//i.test(it.url)) continue
       const key = it.url.toLowerCase()
       if (seen.has(key)) continue
       seen.add(key)
@@ -130,7 +225,7 @@ const AGENT_SYSTEM = `أنت وكيل بحث يتصفح الويب بنفسه ع
  * حلقة التصفح الذاتي. يعيد { answer, notes, sources, visitedCount, searches }
  * حيث sources هي الصفحات المفتوحة فعليًا فقط، أو null عند تعذر النموذج/عدم فتح شيء.
  */
-export async function agentBrowseSearch(query, { askModel, signal, onStep, maxSteps = 10, maxSearches = 4, maxOpens = 5 } = {}) {
+export async function agentBrowseSearch(query, { askModel, signal, onStep, maxSteps = 10, maxSearches = 4, maxOpens = 5, googleCseCx } = {}) {
   if (typeof askModel !== 'function') return null
   const question = sanitizeSearchQuery(query)
   if (!question) return null
@@ -193,7 +288,7 @@ export async function agentBrowseSearch(query, { askModel, signal, onStep, maxSt
       searchesDone.push(q2)
       step(`بحثتُ (بقرار النموذج) عن: ${q2}`)
       // eslint-disable-next-line no-await-in-loop
-      lastResults = await searchWebRaw(q2, signal).catch(() => [])
+      lastResults = await searchWebRaw(q2, signal, googleCseCx).catch(() => [])
       presented.clear()
       for (const r of lastResults.slice(0, 30)) presented.set(r.url.toLowerCase(), r)
       lastResults = lastResults.slice(0, 30)

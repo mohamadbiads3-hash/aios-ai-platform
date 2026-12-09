@@ -472,9 +472,10 @@ export default function WebSearch() {
           askModel: askAgentModel,
           signal: controller.signal,
           onStep: (line) => setAgentTrace((prev) => [...prev, line].slice(-30)),
-          maxSteps: settings.provider === 'local' ? 6 : 10,
+          maxSteps: settings.provider === 'local' ? 8 : 10,
           maxSearches: settings.provider === 'local' ? 3 : 4,
           maxOpens: 5,
+          googleCseCx: settings.googleCseCx || undefined,
         })
       } catch { agentRes = null }
       if (controller.signal.aborted) return

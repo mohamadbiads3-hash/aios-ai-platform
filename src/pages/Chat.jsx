@@ -712,6 +712,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
               maxSteps: settings.provider === 'local' ? 8 : 10,
               maxSearches: settings.provider === 'local' ? 3 : 4,
               maxOpens: 5,
+              googleCseCx: settings.googleCseCx || undefined,
             })
             if (ag?.sources?.length) {
               agentResult = ag
