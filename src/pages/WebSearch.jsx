@@ -25,6 +25,7 @@ const SUGGESTIONS = [
 ]
 const TABS = [
   { id: 'all', label: 'الكل' },
+  { id: 'google', label: 'Google' },
   { id: 'news', label: 'أخبار' },
   { id: 'web', label: 'ويب' },
   { id: 'wiki', label: 'موسوعة' },
@@ -339,6 +340,13 @@ export default function WebSearch() {
     const startedAt = Date.now()
     const cardPromise = (useMode === 'all' || useMode === 'web') ? directCardFor(q) : Promise.resolve(null)
     try {
+      // وضع Google: الصفحة الرسمية نفسها داخل إطار (لا جلب نتائج عندنا)
+      if (useMode === 'google') {
+        setResults([])
+        setDirectCard(null)
+        setElapsed(0)
+        return
+      }
       let items = []
       if (useMode === 'news') {
         const settled = await Promise.allSettled([
@@ -531,8 +539,8 @@ export default function WebSearch() {
         {/* الترويسة والبحث */}
         {!hasResults && (
           <div className="text-center mb-7">
-            <h1 dir="ltr" aria-label="بحثنا — محرك البحث" className="text-[64px] leading-none font-black tracking-tight select-none">
-              <span className="text-sky-400">ب</span><span className="text-rose-400">ح</span><span className="text-amber-300">ث</span><span className="text-sky-400">ن</span><span className="text-emerald-400">ا</span>
+            <h1 dir="ltr" aria-label="Google — محرك البحث" className="text-[76px] leading-none font-black tracking-tight select-none">
+              <span style={{ color: '#4285F4' }}>G</span><span style={{ color: '#EA4335' }}>o</span><span style={{ color: '#FBBC05' }}>o</span><span style={{ color: '#4285F4' }}>g</span><span style={{ color: '#34A853' }}>l</span><span style={{ color: '#EA4335' }}>e</span>
             </h1>
             <p className="mt-3 text-[13px] text-slate-400 leading-relaxed">
               بحث في الويب المفتوح كله — أخبار ومواقع رسمية وموسوعات — بصياغتك الطبيعية أو بكلمات بحث قصيرة.
@@ -670,10 +678,28 @@ export default function WebSearch() {
             </div>
 
             <p className="mt-3 text-[11.5px] text-slate-500">
-              {loading
-                ? `جارٍ البحث عن «${activeQuery}» في كل المحركات…`
-                : `${results.length} نتيجة عن «${activeQuery}» خلال ${elapsed.toFixed(1)} ثانية`}
+              {mode === 'google'
+                ? `نتائج Google الحقيقية عن «${activeQuery}» — مضمّنة داخل الصفحة`
+                : loading
+                  ? `جارٍ البحث عن «${activeQuery}» في كل المحركات…`
+                  : `${results.length} نتيجة عن «${activeQuery}» خلال ${elapsed.toFixed(1)} ثانية`}
             </p>
+
+            {/* Google نفسه مضمّنًا: صفحة بحث جوجل الرسمية داخل إطار */}
+            {mode === 'google' && (
+              <section aria-label="بحث Google" className="mt-4">
+                <iframe
+                  title={`نتائج Google عن ${activeQuery}`}
+                  src={`https://www.google.com/search?q=${encodeURIComponent(activeQuery)}&igu=1&hl=ar&gl=EG`}
+                  className="w-full h-[72vh] rounded-2xl bg-white border border-white/10"
+                  sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
+                  loading="lazy"
+                />
+                <p className="mt-2 text-[11px] text-slate-500 leading-relaxed">
+                  هذه صفحة بحث Google الحقيقية داخل منصتك. إن ظهرت صفحة تحقق من Google فذلك بسبب قيود Google على شبكتك — جرّب زر «فتح في Google Chrome».
+                </p>
+              </section>
+            )}
 
             {/* نتائج Google الرسمية المضمّنة (تظهر عند ضبط CX في الإعدادات) */}
             {!!String(settings.googleCseCx || '').trim() && (
@@ -729,7 +755,7 @@ export default function WebSearch() {
               </div>
             )}
 
-            {!loading && !error && !results.length && !directCard && (
+            {mode !== 'google' && !loading && !error && !results.length && !directCard && (
               <div className="mt-10 text-center">
                 <Icon name="Search" size={30} className="mx-auto text-slate-600" />
                 <p className="mt-3 text-[13px] text-slate-400 leading-relaxed">
@@ -739,7 +765,7 @@ export default function WebSearch() {
             )}
 
             {/* النتائج */}
-            <ol className="mt-5 space-y-6 list-none p-0">
+            {mode !== 'google' && (<ol className="mt-5 space-y-6 list-none p-0">
               {results.slice(0, visibleCount).map((r) => (
                 <li key={r.url}>
                   <article>
@@ -759,7 +785,8 @@ export default function WebSearch() {
                   </article>
                 </li>
               ))}
-            </ol>
+            </ol>)}
+
             {visibleCount < results.length && (
               <div className="mt-7 text-center">
                 <button
