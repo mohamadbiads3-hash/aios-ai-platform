@@ -623,6 +623,7 @@ async function googleNewsSearch(q, lang = 'ar') {
     items.push({
       title: title.slice(0, 220),
       url: link,
+      host: source || 'news.google.com',
       snippet: (source ? `${source} — ` : '') + desc.slice(0, 420),
       engine: source || 'google-news',
       publishedDate: pub,
@@ -700,7 +701,9 @@ async function unifiedSearch(q, lang = 'ar') {
       const key = url.toLowerCase()
       if (seen.has(key)) continue
       seen.add(key)
-      merged.push({ ...it, url, host: hostOf(url), via: job.via })
+      // روابط أخبار Google كلها news.google.com ظاهريًا: المضيف المعروض هو الناشر نفسه
+      const publisherHost = job.via === 'googlenews' && it.engine && it.engine !== 'google-news' ? String(it.engine) : ''
+      merged.push({ ...it, url, host: publisherHost || hostOf(url), via: job.via })
     }
   }
   // تنويع قسري: أول نتيجتين لكل مضيف أولًا، ثم الباقي — لا تهيمن ويكيبيديا وحدها.

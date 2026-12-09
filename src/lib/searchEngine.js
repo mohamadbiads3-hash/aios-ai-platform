@@ -623,8 +623,8 @@ async function unifiedViaServer(q, { signal } = {}) {
       title: `بحث شامل — ${term}`.slice(0, 120),
       notes: lines.join('\n'),
       sources: items.map((it) => {
-        let host = 'web'
-        try { host = new URL(it.url).hostname } catch { /* keep */ }
+        let host = String(it.host || '').trim()
+        if (!host) { try { host = new URL(it.url).hostname } catch { host = 'web' } }
         return { title: it.title, url: it.url, host }
       }),
     }
@@ -645,8 +645,8 @@ async function bingNewsViaServer(q, { signal } = {}) {
       title: `نتائج Bing News — ${term}`.slice(0, 120),
       notes: lines.join('\n'),
       sources: items.map((it) => {
-        let host = 'bing.com'
-        try { host = new URL(it.url).hostname } catch { /* keep */ }
+        let host = String(it.host || '').trim()
+        if (!host) { try { host = new URL(it.url).hostname } catch { host = 'bing.com' } }
         return { title: it.title, url: it.url, host }
       }),
     }
@@ -666,8 +666,8 @@ async function searxngViaServer(q, { signal } = {}) {
       title: `نتائج SearXNG — ${term}`.slice(0, 120),
       notes: lines.join('\n'),
       sources: items.map((it) => {
-        let host = 'searxng'
-        try { host = new URL(it.url).hostname } catch { /* keep */ }
+        let host = String(it.host || '').trim()
+        if (!host) { try { host = new URL(it.url).hostname } catch { host = 'searxng' } }
         return { title: it.title, url: it.url, host }
       }),
     }
@@ -1189,7 +1189,9 @@ export function flattenCollectedResults(list) {
       }
       const url = urlInLine || src.url || ''
       let host = ''
-      if (url) { try { host = new URL(url).hostname } catch { host = src.host || '' } } else host = src.host || ''
+      // مضيف المصدر المطابق أولًا (اسم ناشر أخبار Google مثلًا بدل news.google.com)
+      if (byLineUrl?.host) host = byLineUrl.host
+      else if (url) { try { host = new URL(url).hostname } catch { host = src.host || '' } } else host = src.host || ''
       out.push({
         title: String(title || r.title || host || 'مصدر ويب').slice(0, 220),
         url,
