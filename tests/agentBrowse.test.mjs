@@ -34,7 +34,9 @@ test('parseAgentAction extracts JSON actions and rejects prose', () => {
   assert.deepEqual(parseAgentAction('{"action":"search","query":"عدد سكان نابلس"}'), {
     action: 'search', query: 'عدد سكان نابلس', url: '', answer: '',
   })
-  assert.equal(parseAgentAction('سأبحث الآن عن نابلس'), null)
+  assert.deepEqual(parseAgentAction('سأبحث الآن عن نابلس'), {
+    action: 'search', query: 'نابلس', url: '', answer: '',
+  })
   assert.equal(parseAgentAction('{"action":"guess"}'), null)
   assert.equal(parseAgentAction('prefix {"action":"open","url":"https://x.example/a"} suffix').action, 'open')
   // صيغ نصية متسامحة للنماذج المحلية الضعيفة JSON
@@ -44,6 +46,10 @@ test('parseAgentAction extracts JSON actions and rejects prose', () => {
   assert.equal(parseAgentAction('{"action":"بحث","query":"نابلس"}').action, 'search')
   assert.equal(parseAgentAction('سأفتح الرابط https://ar.wikipedia.org/wiki/Nablus الآن').action, 'open')
   assert.equal(parseAgentAction('إجابة: الجواب هو كذا [1]').action, 'finish')
+  assert.deepEqual(parseAgentAction('سأبحث عن عدد سكان نابلس الآن'), {
+    action: 'search', query: 'عدد سكان نابلس الآن', url: '', answer: '',
+  })
+  assert.equal(parseAgentAction('العدد هو 388,321 نسمة حسب الإحصاءات الرسمية لعام 2017 وهذا موثق في المصدر [1]').action, 'finish')
 })
 
 test('agent loop: model searches, opens a real result, answers citing visited page only', async () => {

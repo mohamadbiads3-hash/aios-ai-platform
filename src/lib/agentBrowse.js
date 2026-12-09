@@ -48,16 +48,25 @@ export function parseAgentAction(text) {
     } catch { /* جرّب الصيغ النصية أدناه */ }
   }
   const urlMatch = raw.match(/https?:\/\/[^\s"'<>)\]}]+/)
+  if (/(?:open|فتح|افتح)/i.test(raw) && urlMatch) {
+    return { action: 'open', query: '', url: urlMatch[0].replace(/[.,;:]+$/, ''), answer: '' }
+  }
   const searchM = raw.match(/(?:search|بحث)\s*[:：]\s*(.+)/i)
   if (searchM && !/https?:\/\//.test(searchM[1])) {
     return { action: 'search', query: searchM[1].trim().slice(0, 200), url: '', answer: '' }
   }
-  if (/(?:open|فتح|افتح)/i.test(raw) && urlMatch) {
-    return { action: 'open', query: '', url: urlMatch[0].replace(/[.,;:]+$/, ''), answer: '' }
+  // نثر عربي شائع من النماذج المحلية: «سأبحث عن ...»
+  const proseSearch = raw.match(/(?:سأبحث|سابحث|ابحث|بحث)\s+(?:الآن\s+|أيضًا\s+|أيضا\s+)?(?:عن\s+)?([^\n]{3,200})/i)
+  if (proseSearch && !urlMatch) {
+    return { action: 'search', query: proseSearch[1].replace(/[.!؟]+$/, '').trim().slice(0, 200), url: '', answer: '' }
   }
   const finishM = raw.match(/(?:finish|إنهاء|انهاء|إجابة)\s*[:：]\s*([\s\S]+)/i)
   if (finishM) {
     return { action: 'finish', query: '', url: '', answer: finishM[1].trim() }
+  }
+  // إجابة نثرية باستشهادات مرقمة من نموذج فتح صفحات فعلًا
+  if (/\[\d+\]/.test(raw) && raw.length > 60) {
+    return { action: 'finish', query: '', url: '', answer: raw }
   }
   return null
 }
@@ -109,6 +118,7 @@ const AGENT_SYSTEM = `أنت وكيل بحث يتصفح الويب بنفسه ع
 {"action":"search","query":"استعلام بحث قصير بصياغة محرك بحث"}
 {"action":"open","url":"الرابط الحرفي من آخر نتائج البحث المعروضة"}
 {"action":"finish","answer":"إجابة كاملة بالعربية مستشهدة بأرقام الصفحات المفتوحة [1] [2] عند كل ادعاء"}
+وإن تعذّر عليك JSON فاكتب سطرًا واحدًا فقط بإحدى الصيغ: «بحث: <الاستعلام>» أو «فتح: <الرابط>» أو «إجابة: <النص>».
 قواعد صارمة:
 - لا تخترع روابط أبدًا: الفتح فقط لروابط ظهرت حرفيًا في آخر نتائج البحث.
 - ابحث بلغات وصياغات متنوعة عند الحاجة (عربي/إنجليزي، مرادفات، أسماء رسمية).

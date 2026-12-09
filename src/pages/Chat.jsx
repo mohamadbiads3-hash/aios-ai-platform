@@ -705,7 +705,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
               askModel: (sys, usr) => callCurrentModel(sys, usr),
               signal: abortRef.current.signal,
               onStep: (line, host) => appendSearchThought(convId, assistantMsg.id, line, host),
-              maxSteps: settings.provider === 'local' ? 6 : 10,
+              maxSteps: settings.provider === 'local' ? 8 : 10,
               maxSearches: settings.provider === 'local' ? 3 : 4,
               maxOpens: 5,
             })
