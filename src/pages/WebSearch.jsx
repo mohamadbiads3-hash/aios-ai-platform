@@ -26,6 +26,7 @@ const SUGGESTIONS = [
 const TABS = [
   { id: 'all', label: 'الكل' },
   { id: 'google', label: 'Google' },
+  { id: 'chrome', label: 'كروم' },
   { id: 'news', label: 'أخبار' },
   { id: 'web', label: 'ويب' },
   { id: 'wiki', label: 'موسوعة' },
@@ -294,6 +295,7 @@ export default function WebSearch() {
   const [mode, setMode] = useState('all')
   const [results, setResults] = useState([])
   const [visibleCount, setVisibleCount] = useState(20)
+  const [chromeAddr, setChromeAddr] = useState('')
   const [directCard, setDirectCard] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -341,7 +343,7 @@ export default function WebSearch() {
     const cardPromise = (useMode === 'all' || useMode === 'web') ? directCardFor(q) : Promise.resolve(null)
     try {
       // وضع Google: الصفحة الرسمية نفسها داخل إطار (لا جلب نتائج عندنا)
-      if (useMode === 'google') {
+      if (useMode === 'google' || useMode === 'chrome') {
         setResults([])
         setDirectCard(null)
         setElapsed(0)
@@ -522,6 +524,23 @@ export default function WebSearch() {
     try { rec.start() } catch { setListening(false) }
   }
 
+  const openChromeAddr = (raw) => {
+    const t = String(raw || '').trim()
+    if (!t) return
+    let url
+    if (/^https?:\/\//i.test(t)) url = t
+    else if (!/\s/.test(t) && t.includes('.') && !/[\u0600-\u06FF]/.test(t)) url = `https://${t}`
+    else url = `https://www.google.com/search?q=${encodeURIComponent(t)}&igu=1&hl=ar&gl=EG`
+    setChromeAddr(url)
+  }
+
+  useEffect(() => {
+    if (mode === 'chrome' && activeQuery && !chromeAddr) {
+      setChromeAddr(`https://www.google.com/search?q=${encodeURIComponent(activeQuery)}&igu=1&hl=ar&gl=EG`)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, activeQuery])
+
   const submit = (e) => {
     e.preventDefault()
     runSearch(input, mode)
@@ -679,7 +698,9 @@ export default function WebSearch() {
             </div>
 
             <p className="mt-3 text-[11.5px] text-slate-500">
-              {mode === 'google'
+              {mode === 'chrome'
+                ? 'متصفح كروم داخل المنصة — اكتب عنوانًا أو ابحث، وتصفّح هنا مباشرة'
+                : mode === 'google'
                 ? `نتائج Google الحقيقية عن «${activeQuery}» — مضمّنة داخل الصفحة`
                 : loading
                   ? `جارٍ البحث عن «${activeQuery}» في كل المحركات…`
@@ -701,8 +722,68 @@ export default function WebSearch() {
               </section>
             )}
 
+            {/* متصفح كروم المصغّر داخل المنصة: شريط عنوان + إطار تصفح حقيقي */}
+            {mode === 'chrome' && (
+              <section aria-label="متصفح كروم" className="mt-4">
+                <form
+                  onSubmit={(e) => { e.preventDefault(); openChromeAddr(chromeAddr) }}
+                  className="flex items-center gap-2"
+                >
+                  <label className="flex-1 flex items-center gap-2 min-h-[48px] px-4 rounded-full glass focus-within:border-indigo-400/40 transition-colors">
+                    <Icon name="Globe" size={16} className="text-slate-400 shrink-0" />
+                    <span className="sr-only">عنوان الموقع أو استعلام بحث</span>
+                    <input
+                      dir="ltr"
+                      value={chromeAddr}
+                      onChange={(e) => setChromeAddr(e.target.value)}
+                      placeholder="https://example.com — أو اكتب بحثًا ليصبح بحث جوجل"
+                      className="flex-1 min-w-0 bg-transparent outline-none text-[13px] text-slate-100 placeholder:text-slate-500 text-left"
+                    />
+                  </label>
+                  <button type="submit" className="btn-primary min-h-[48px] px-5 rounded-full text-white text-[13px] font-bold shrink-0">
+                    فتح
+                  </button>
+                  <a
+                    href={chromeAddr || `https://www.google.com/search?q=${encodeURIComponent(activeQuery)}&igu=1&hl=ar&gl=EG`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-h-[48px] px-4 rounded-full bg-white/[0.06] border border-white/10 text-slate-100 text-[13px] font-bold flex items-center gap-1.5 hover:bg-white/[0.1] transition-colors shrink-0"
+                  >
+                    <Icon name="ExternalLink" size={15} />
+                    في Chrome
+                  </a>
+                </form>
+                <div className="mt-2.5 flex flex-wrap gap-1.5" aria-label="اختصارات المتصفح">
+                  {[
+                    { label: 'بحث جوجل', url: `https://www.google.com/search?q=${encodeURIComponent(activeQuery)}&igu=1&hl=ar&gl=EG` },
+                    { label: 'ويكيبيديا', url: 'https://ar.wikipedia.org' },
+                    { label: 'بوابة أخبار اليوم', url: 'https://akhbarelyom.com/' },
+                  ].map((s) => (
+                    <button
+                      key={s.label}
+                      type="button"
+                      onClick={() => setChromeAddr(s.url)}
+                      className="min-h-[38px] px-3.5 rounded-full glass text-[12px] font-semibold text-slate-300 hover:text-white transition-colors"
+                    >
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+                <iframe
+                  key={chromeAddr}
+                  title="متصفح كروم"
+                  src={chromeAddr || `https://www.google.com/search?q=${encodeURIComponent(activeQuery)}&igu=1&hl=ar&gl=EG`}
+                  className="mt-3 w-full h-[72vh] rounded-2xl bg-white border border-white/10"
+                  loading="lazy"
+                />
+                <p className="mt-2 text-[11px] text-slate-500 leading-relaxed">
+                  متصفح مصغّر داخل المنصة: جوجل يعمل مضمّنًا هنا، وبعض المواقع تمنع التضمين (X-Frame-Options) فتظهر فارغة في الإطار — افتحها بزر «في Chrome» أعلاه.
+                </p>
+              </section>
+            )}
+
             {/* نتائج Google الرسمية المضمّنة (تظهر عند ضبط CX في الإعدادات) */}
-            {!!String(settings.googleCseCx || '').trim() && (
+            {mode !== 'chrome' && !!String(settings.googleCseCx || '').trim() && (
               <section aria-label="نتائج Google الرسمية" className="mt-4 rounded-2xl glass p-4 overflow-hidden">
                 <h2 className="text-[14px] font-extrabold text-white flex items-center gap-2">
                   <Icon name="Globe" size={16} className="text-sky-300" /> نتائج Google الرسمية — مضمّنة
@@ -755,7 +836,7 @@ export default function WebSearch() {
               </div>
             )}
 
-            {mode !== 'google' && !loading && !error && !results.length && !directCard && (
+            {mode !== 'google' && mode !== 'chrome' && !loading && !error && !results.length && !directCard && (
               <div className="mt-10 text-center">
                 <Icon name="Search" size={30} className="mx-auto text-slate-600" />
                 <p className="mt-3 text-[13px] text-slate-400 leading-relaxed">
@@ -765,7 +846,7 @@ export default function WebSearch() {
             )}
 
             {/* النتائج */}
-            {mode !== 'google' && (<ol className="mt-5 space-y-6 list-none p-0">
+            {mode !== 'google' && mode !== 'chrome' && (<ol className="mt-5 space-y-6 list-none p-0">
               {results.slice(0, visibleCount).map((r) => (
                 <li key={r.url}>
                   <article>
