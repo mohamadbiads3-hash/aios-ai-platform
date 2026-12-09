@@ -691,7 +691,7 @@ export default function WebSearch() {
               <section aria-label="بحث Google" className="mt-4">
                 <iframe
                   title={`نتائج Google عن ${activeQuery}`}
-                  src={`https://programmablesearchengine.google.com/docs/element/results-only_url.html?q=${encodeURIComponent(activeQuery)}`}
+                  src={`https://www.google.com/search?q=${encodeURIComponent(activeQuery)}&igu=1&hl=ar&gl=EG`}
                   className="w-full h-[72vh] rounded-2xl bg-white border border-white/10"
                   sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
                   loading="lazy"
