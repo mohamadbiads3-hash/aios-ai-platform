@@ -743,6 +743,126 @@ async function serverSearch(q, { signal } = {}) {
 }
 
 /**
+ * DuckDuckGo Lite مباشرة من المتصفح (شبكة المستخدم المنزلية أقل حظرًا من مراكز
+ * البيانات): فهرس ويب حقيقي لكل النطاقات مع فك روابط uddg إلى وجهتها الحقيقية.
+ * عند حظر CORS أو تحدي الروبوت يعود null بصمت وتكمل بقية المنصات.
+ */
+export async function ddgLiteDirect(q, { signal } = {}) {
+  const term = sanitizeSearchQuery(q)
+  if (!term) return null
+  try {
+    const res = await http.fetch(`https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(term)}`, {
+      signal, timeoutMs: 12000, headers: { Accept: 'text/html,*/*' },
+    })
+    const html = String(res.body || '')
+    if (res.status === 202 || /Unfortunately, bots use DuckDuckGo|complete the following challenge/i.test(html)) return null
+    if (res.status < 200 || res.status >= 300 || !html) return null
+    const items = []
+    const seen = new Set()
+    const anchorRe = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi
+    let m
+    // eslint-disable-next-line no-cond-assign
+    while ((m = anchorRe.exec(html)) && items.length < 20) {
+      if (!/result-link/i.test(m[0])) continue
+      const title = String(m[2] || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim().slice(0, 200)
+      let realUrl = String(m[1] || '').replace(/&amp;/g, '&').trim()
+      try {
+        const u = new URL(realUrl, 'https://lite.duckduckgo.com')
+        const uddg = u.searchParams.get('uddg')
+        if (uddg) {
+          const decoded = decodeURIComponent(uddg)
+          if (/^https?:\/\//i.test(decoded)) realUrl = decoded
+        }
+      } catch { /* keep original */ }
+      if (!title || !/^https?:\/\//i.test(realUrl)) continue
+      let host = ''
+      try { host = new URL(realUrl).hostname } catch { continue }
+      if (!host || /(^|\.)duckduckgo\.com$/i.test(host)) continue
+      const key = realUrl.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      const tail = html.slice(anchorRe.lastIndex, anchorRe.lastIndex + 700)
+      const snippet = String((/<td[^>]*class=["'][^"']*result-snippet[^"']*["'][^>]*>([\s\S]*?)<\/td>/i.exec(tail) || [])[1] || '')
+        .replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim().slice(0, 420)
+      items.push({ title, url: realUrl, snippet, host })
+    }
+    if (!items.length) return null
+    const lines = items.map((it) => `- ${it.title}${it.snippet ? ` — ${it.snippet}` : ''} (${it.url})`)
+    return {
+      kind: 'web',
+      title: `نتائج DuckDuckGo — ${term}`.slice(0, 120),
+      notes: lines.join('\n'),
+      sources: items.map((it) => ({ title: it.title, url: it.url, host: it.host })),
+    }
+  } catch { return null }
+}
+
+/**
+ * روابط ويكيبيديا الخارجية للمقالات المطابقة: طريقة موثوقة لجلب المواقع الرسمية
+ * (بلدية نابلس، الجهاز المركزي للإحصاء، صفحات الدعم الرسمية...) التي لا تظهر
+ * غالبًا في نتائج محركات الأخبار العامة. تُستبعد الشبكات الاجتماعية.
+ */
+export async function wikiExternalLinksLookup(rawTerm, lang) {
+  const term = sanitizeSearchQuery(rawTerm)
+  if (!term) return null
+  const api = `https://${lang === 'en' ? 'en' : 'ar'}.wikipedia.org/w/api.php`
+  const kw = keywordQuery(term) || term
+  const search = await http.getJSON(
+    `${api}?action=query&list=search&srsearch=${encodeURIComponent(kw)}&srlimit=3&format=json&origin=*`,
+    { timeoutMs: 12000 },
+  ).catch(() => null)
+  const titles = (Array.isArray(search?.query?.search) ? search.query.search : []).map((s) => s.title).filter(Boolean)
+  if (!titles.length) return null
+  const termTokens = tokensOf(term)
+  const relevant = titles.filter((t) => termTokens.some((tok) => textHasConcept(t, conceptKeyForToken(tok))))
+  const chosen = (relevant.length ? relevant : titles.slice(0, 1)).slice(0, 2)
+  const data = await http.getJSON(
+    `${api}?action=query&prop=extlinks&ellimit=200&titles=${encodeURIComponent(chosen.join('|'))}&format=json&origin=*`,
+    { timeoutMs: 15000 },
+  ).catch(() => null)
+  const pages = Object.values(data?.query?.pages || {})
+  const items = []
+  const seen = new Set()
+  const skipHost = /(^|\.)(wikipedia|wikimedia)\.org$|(^|\.)(facebook|twitter|x|instagram|youtube|linkedin|tiktok)\.com$|^www\.google\./i
+  for (const page of pages) {
+    for (const link of page?.extlinks || []) {
+      const url = String(link?.['*'] || link?.url || '').trim()
+      if (!/^https?:\/\//i.test(url)) continue
+      let host = ''
+      try { host = new URL(url).hostname } catch { continue }
+      if (!host || skipHost.test(host)) continue
+      const key = url.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      let label = host
+      try {
+        const path = decodeURIComponent(new URL(url).pathname).replace(/\/+$/, '')
+        const last = path.split('/').filter(Boolean).slice(-2).join(' ')
+        if (last) label = last.replace(/[_-]+/g, ' ').replace(/\.(php|asp|aspx|html?|htm)$/i, '').trim() || host
+      } catch { /* keep host */ }
+      if (label.length < 3) label = host
+      items.push({
+        title: `${page.title}: ${label}`.slice(0, 200),
+        url,
+        host,
+        pageTitle: String(page.title || ''),
+        label,
+      })
+      if (items.length >= 30) break
+    }
+    if (items.length >= 30) break
+  }
+  if (!items.length) return null
+  const lines = items.map((it) => `- [${it.pageTitle}] رابط خارجي: ${it.label} (${it.url})`)
+  return {
+    kind: 'web',
+    title: `روابط رسمية — ${term}`.slice(0, 120),
+    notes: lines.join('\n'),
+    sources: items.map((it) => ({ title: it.title, url: it.url, host: it.host })),
+  }
+}
+
+/**
  * Wikipedia عبر الخادم ثم مباشرة: قبول مشروط بعنوان يطابق كلمة جوهرية من الاستعلام.
  * إن كان رد الخادم قويًا (صفحتان مطابقتان+) يُكتفى به؛ وإلا يُكمل بالبحث المباشر
  * الغني بالجمل ذات الصلة — ولا تُقبل أبدًا صفحات لا يطابق عنوانها السؤال
@@ -1092,15 +1212,17 @@ export async function deepWebSearch(query, options = {}) {
     const variants = queryVariants(part).slice(0, deep ? 3 : 2)
     await Promise.all(variants.map(async (v) => {
       plansUsed.push(v)
+      // منصات متميزة فقط (الموحّد خادميًا يضم Bing/SearXNG/DDG/Lite داخليًا،
+      // فلا نكرر نداءات الخادم لكل صياغة ونخنق المحركات) + مباشر من المتصفح
       const tasks = [
         platformTask('web-all', () => unifiedViaServer(v, { signal })),
-        platformTask('bingnews', () => bingNewsViaServer(v, { signal })),
-        platformTask('searxng-server', () => searxngViaServer(v, { signal })),
         platformTask('searxng-direct', () => searxngDirect(v, { signal })),
+        platformTask('ddglite-direct', () => ddgLiteDirect(v, { signal })),
         platformTask('wiki-ar', () => wikiViaServer(v, 'ar')),
         platformTask('wiki-en', () => wikiViaServer(v, 'en')),
+        platformTask('wiki-ext-ar', () => wikiExternalLinksLookup(v, 'ar')),
+        platformTask('wiki-ext-en', () => wikiExternalLinksLookup(v, 'en')),
         platformTask('ddg', () => ddgLookup(v, { signal })),
-        platformTask('ddg-server', () => serverSearch(v, { signal })),
       ]
       if (intents.includes('book')) tasks.push(platformTask('books', () => bookLookup(v)))
       if (intents.includes('news') || intents.includes('fresh') || intents.includes('sports') || intents.includes('event')) {
@@ -1198,10 +1320,10 @@ export async function deepWebSearch(query, options = {}) {
       plansUsed.push(v)
       const jobs = await Promise.all([
         platformTask('web-all', () => unifiedViaServer(v, { signal })),
-        platformTask('bingnews', () => bingNewsViaServer(v, { signal })),
         platformTask('wiki-ar', () => wikiViaServer(v, 'ar')),
+        platformTask('wiki-ext-ar', () => wikiExternalLinksLookup(v, 'ar')),
+        platformTask('ddglite-direct', () => ddgLiteDirect(v, { signal })),
         platformTask('news', () => newsLookup(v, { signal })),
-        platformTask('searxng-server', () => searxngViaServer(v, { signal })),
       ])
       for (const s of jobs) if (s?.notes) collected.push(s)
     }))
@@ -1227,11 +1349,10 @@ export async function deepWebSearch(query, options = {}) {
       plansUsed.push(v)
       const jobs = await Promise.all([
         platformTask('web-all', () => unifiedViaServer(v, { signal })),
-        platformTask('bingnews', () => bingNewsViaServer(v, { signal })),
-        platformTask('searxng-server', () => searxngViaServer(v, { signal })),
         platformTask('searxng-direct', () => searxngDirect(v, { signal })),
+        platformTask('ddglite-direct', () => ddgLiteDirect(v, { signal })),
+        platformTask('wiki-ext-en', () => wikiExternalLinksLookup(v, 'en')),
         platformTask('ddg', () => ddgLookup(v, { signal })),
-        platformTask('ddg-server', () => serverSearch(v, { signal })),
         platformTask('news', () => newsLookup(v, { signal })),
       ])
       for (const s of jobs) if (s?.notes) collected.push(s)

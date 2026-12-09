@@ -226,6 +226,99 @@ async function bingNewsSearch(q, lang = 'ar') {
   return items
 }
 
+/**
+ * Bing Web RSS (نتائج ويب عامة لا أخبار فقط) — للاستعلامات اللاتينية الدلالية أساسًا
+ * (المنطقة العربية تعيد قناة فارغة غالبًا فتُصفّر بهدوء). الروابط حقيقية مباشرة.
+ */
+async function bingWebSearch(q, lang = 'ar') {
+  const query = stripDomainRestrictions(q)
+  const latin = /[a-z]/i.test(query) && !/[\u0600-\u06FF]/.test(query)
+  const setlang = latin || lang === 'en' ? 'en-US' : 'ar-EG'
+  const cc = latin || lang === 'en' ? 'US' : 'EG'
+  const url = `https://www.bing.com/search?q=${encodeURIComponent(query)}&format=rss&setlang=${setlang}&cc=${cc}`
+  const res = await fetch(url, {
+    headers: { 'User-Agent': UA, Accept: 'application/rss+xml, application/xml, text/xml' },
+    signal: AbortSignal.timeout(15000),
+  })
+  if (!res.ok) throw new Error(`BingWeb ${res.status}`)
+  const xml = await res.text()
+  const blocks = xml.match(/<item>[\s\S]*?<\/item>/gi) || []
+  const items = []
+  for (const b of blocks) {
+    const title = decodeXmlText((/<title>([\s\S]*?)<\/title>/i.exec(b) || [])[1] || '')
+    const linkRaw = decodeXmlText((/<link>([\s\S]*?)<\/link>/i.exec(b) || [])[1] || '')
+    const desc = decodeXmlText((/<description>([\s\S]*?)<\/description>/i.exec(b) || [])[1] || '')
+    if (!title || !linkRaw) continue
+    const urlStr = unwrapBingLink(linkRaw)
+    if (!/^https?:\/\//i.test(urlStr)) continue
+    items.push({
+      title: title.slice(0, 200),
+      url: urlStr,
+      snippet: desc.slice(0, 420),
+      engine: 'bing-web',
+      publishedDate: '',
+    })
+    if (items.length >= 15) break
+  }
+  return items
+}
+
+/**
+ * محركات بمفاتيح خادم اختيارية (تُضبط في بيئة Vercel): Brave Search API وGoogle
+ * Custom Search. بلا مفتاح تعود فارغة فورًا — وتعمل تلقائيًا فور ضبطها،
+ * فتمنح حوضًا بجودة Google/Brave دون أي قيد نطاقات داخلي.
+ */
+async function braveSearch(q, lang = 'ar') {
+  const key = String(process.env.BRAVE_SEARCH_API_KEY || '').trim()
+  if (!key) return []
+  const query = stripDomainRestrictions(q)
+  const country = lang === 'en' ? 'US' : 'EG'
+  const slang = lang === 'en' ? 'en' : 'ar'
+  const url = `https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(query)}&count=20&country=${country}&search_lang=${slang}&safesearch=moderate`
+  const res = await fetch(url, {
+    headers: { 'X-Subscription-Token': key, Accept: 'application/json', 'Accept-Language': slang },
+    signal: AbortSignal.timeout(15000),
+  })
+  if (!res.ok) throw new Error(`Brave ${res.status}`)
+  const data = await res.json().catch(() => null)
+  const results = Array.isArray(data?.web?.results) ? data.web.results : []
+  return results
+    .filter((r) => r?.url && /^https?:\/\//i.test(String(r.url)))
+    .map((r) => ({
+      title: decodeHtml(r.title || r.url).slice(0, 200),
+      url: String(r.url),
+      snippet: decodeHtml(r.description || '').slice(0, 420),
+      engine: 'brave',
+      publishedDate: r.age ? String(r.age) : '',
+    }))
+    .slice(0, 20)
+}
+
+async function googleCseSearch(q, lang = 'ar') {
+  const key = String(process.env.GOOGLE_CSE_API_KEY || '').trim()
+  const cx = String(process.env.GOOGLE_CSE_CX || '').trim()
+  if (!key || !cx) return []
+  const query = stripDomainRestrictions(q)
+  const url = `https://www.googleapis.com/customsearch/v1?key=${encodeURIComponent(key)}&cx=${encodeURIComponent(cx)}&q=${encodeURIComponent(query)}&num=10&hl=${lang === 'en' ? 'en' : 'ar'}`
+  const res = await fetch(url, {
+    headers: { 'User-Agent': UA, Accept: 'application/json' },
+    signal: AbortSignal.timeout(15000),
+  })
+  if (!res.ok) throw new Error(`GoogleCSE ${res.status}`)
+  const data = await res.json().catch(() => null)
+  const items = Array.isArray(data?.items) ? data.items : []
+  return items
+    .filter((r) => r?.link && /^https?:\/\//i.test(String(r.link)))
+    .map((r) => ({
+      title: decodeHtml(r.title || r.link).slice(0, 200),
+      url: String(r.link),
+      snippet: decodeHtml(r.htmlSnippet || r.snippet || '').slice(0, 420),
+      engine: 'google-cse',
+      publishedDate: '',
+    }))
+    .slice(0, 10)
+}
+
 async function ddgSearch(q) {
   const url = `https://api.duckduckgo.com/?q=${encodeURIComponent(q)}&format=json&no_html=1&skip_disambig=1`
   const res = await fetch(url, {
@@ -494,6 +587,9 @@ async function unifiedSearch(q, lang = 'ar') {
     ddgLiteSearch(query).then((items) => ({ items, via: 'ddglite' })).catch(() => ({ items: [], via: 'ddglite' })),
     marginaliaSearch(query).then((items) => ({ items, via: 'marginalia' })).catch(() => ({ items: [], via: 'marginalia' })),
     bingNewsSearch(query, lang).then((items) => ({ items, via: 'bingnews' })).catch(() => ({ items: [], via: 'bingnews' })),
+    bingWebSearch(query, lang).then((items) => ({ items, via: 'bingweb' })).catch(() => ({ items: [], via: 'bingweb' })),
+    braveSearch(query, lang).then((items) => ({ items, via: 'brave' })).catch(() => ({ items: [], via: 'brave' })),
+    googleCseSearch(query, lang).then((items) => ({ items, via: 'googlecse' })).catch(() => ({ items: [], via: 'googlecse' })),
     gdeltSearch(query).then((items) => ({ items, via: 'gdelt' })).catch(() => ({ items: [], via: 'gdelt' })),
     wikiSearch(query, lang).then((pages) => ({
       items: pages.map((p) => ({ title: p.title, url: p.url, snippet: String(p.extract || '').slice(0, 420), engine: 'wikipedia', publishedDate: '' })),
@@ -574,6 +670,24 @@ export default async function searchApi(req, res) {
       const items = await marginaliaSearch(q)
       res.setHeader('Cache-Control', 'public, max-age=15, s-maxage=15')
       return res.status(200).json({ items, engine: 'marginalia' })
+    }
+    if (engine === 'bingweb') {
+      const lang = url.searchParams.get('lang') === 'en' ? 'en' : 'ar'
+      const items = await bingWebSearch(q, lang)
+      res.setHeader('Cache-Control', 'public, max-age=15, s-maxage=15')
+      return res.status(200).json({ items, engine: 'bingweb' })
+    }
+    if (engine === 'brave') {
+      const lang = url.searchParams.get('lang') === 'en' ? 'en' : 'ar'
+      const items = await braveSearch(q, lang)
+      res.setHeader('Cache-Control', 'public, max-age=15, s-maxage=15')
+      return res.status(200).json({ items, engine: 'brave' })
+    }
+    if (engine === 'googlecse') {
+      const lang = url.searchParams.get('lang') === 'en' ? 'en' : 'ar'
+      const items = await googleCseSearch(q, lang)
+      res.setHeader('Cache-Control', 'public, max-age=15, s-maxage=15')
+      return res.status(200).json({ items, engine: 'googlecse' })
     }
     if (engine === 'bingnews') {
       const lang = url.searchParams.get('lang') === 'en' ? 'en' : 'ar'

@@ -201,3 +201,53 @@ test('marginalia handler parses old-interface results, dedupes and derives title
     assert.match(items[1].title, /Nablus/)
   } finally { globalThis.fetch = origFetch }
 })
+
+test('bingweb handler parses web RSS results with US locale for Latin queries', async () => {
+  const { default: searchApi } = await import('../api/search.js')
+  const origFetch = globalThis.fetch
+  const seen = []
+  const rss = `<rss version="2.0"><channel>
+    <item><title>Windows 11 release history | Microsoft Learn</title><link>https://learn.microsoft.com/windows/release-health</link><description>Latest Windows version release dates</description></item>
+    <item><title>Download Windows 11</title><link>https://www.microsoft.com/software-download/windows11</link><description>Enterprise downloads</description></item>
+  </channel></rss>`
+  globalThis.fetch = async (url) => {
+    seen.push(String(url))
+    return textResponse(rss, 200, 'application/rss+xml')
+  }
+  try {
+    const res = mockRes()
+    const q = encodeURIComponent('Windows latest version release date official')
+    await searchApi({ method: 'GET', url: `/api/search?q=${q}&engine=bingweb&lang=en` }, res)
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body))
+    assert.equal(res.body.engine, 'bingweb')
+    assert.equal((res.body.items || []).length, 2)
+    assert.equal(res.body.items[0].url, 'https://learn.microsoft.com/windows/release-health')
+    assert.ok(seen[0].includes('cc=US'), seen[0])
+  } finally { globalThis.fetch = origFetch }
+})
+
+test('brave handler uses the server env key when configured and returns [] without one', async () => {
+  const { default: searchApi } = await import('../api/search.js')
+  const origFetch = globalThis.fetch
+  const prevKey = process.env.BRAVE_SEARCH_API_KEY
+  let seenHeaders = null
+  globalThis.fetch = async (url, opts) => {
+    seenHeaders = opts?.headers || {}
+    return jsonResponse({ web: { results: [
+      { title: 'Nablus population up', url: 'https://example.com/nablus-pop', description: 'census data', age: '2024' },
+    ] } })
+  }
+  try {
+    process.env.BRAVE_SEARCH_API_KEY = 'test-brave-key'
+    const res = mockRes()
+    const q = encodeURIComponent('Nablus population census')
+    await searchApi({ method: 'GET', url: `/api/search?q=${q}&engine=brave&lang=en` }, res)
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body))
+    assert.equal(res.body.items[0].url, 'https://example.com/nablus-pop')
+    assert.equal(seenHeaders['X-Subscription-Token'], 'test-brave-key')
+  } finally {
+    globalThis.fetch = origFetch
+    if (prevKey === undefined) delete process.env.BRAVE_SEARCH_API_KEY
+    else process.env.BRAVE_SEARCH_API_KEY = prevKey
+  }
+})

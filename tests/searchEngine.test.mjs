@@ -4,6 +4,7 @@ import {
   planSubQueries, queryVariants, classifyIntent, coverageScore, mergeSources, ensurePartCoverage,
   passesRelevance, extractNumbersDates, findUncoveredParts, planWithModel, deepWebSearch,
   sanitizeSearchQuery, flattenCollectedResults, conceptCoverageScore, selectBestFiveSources,
+  ddgLiteDirect, wikiExternalLinksLookup,
 } from '../src/lib/searchEngine.js'
 import { keywordTokens } from '../src/weblive.js'
 
@@ -340,6 +341,55 @@ test('selectBestFiveSources repairs coverage for a part the model ranking missed
   const selected = await selectBestFiveSources(pool, { query: 'عدد سكان غزة ونابلس', askModel: ask, partTokens: parts, intents: ['stats'] })
   assert.ok(selected.some((s) => s.url === 'https://n.example/nablus'), JSON.stringify(selected.map((s) => s.url)))
   assert.equal(selected.length, 5)
+})
+
+test('ddgLiteDirect decodes redirect links to real destinations', async () => {
+  const origFetch = globalThis.fetch
+  const html = `<table><tr><td><a class="result-link" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.pcbs.gov.ps%2Fstats&amp;rut=x">الجهاز المركزي للإحصاء الفلسطيني</a></td><td class="result-snippet">عدد السكان المقدر في محافظة نابلس</td></tr></table>`
+  globalThis.fetch = async () => ({
+    ok: true, status: 200,
+    headers: { get: (n) => (String(n).toLowerCase() === 'content-type' ? 'text/html' : '0') },
+    text: async () => html,
+  })
+  try {
+    const res = await ddgLiteDirect('عدد سكان نابلس')
+    assert.ok(res, 'expected ddg lite result')
+    assert.equal(res.sources[0].url, 'https://www.pcbs.gov.ps/stats')
+    assert.equal(res.sources[0].host, 'www.pcbs.gov.ps')
+    assert.match(res.notes, /pcbs\.gov\.ps/)
+  } finally { globalThis.fetch = origFetch }
+})
+
+test('wikiExternalLinksLookup surfaces official sites from the matched article and skips socials', async () => {
+  const origFetch = globalThis.fetch
+  const json = (obj) => ({
+    ok: true, status: 200,
+    headers: { get: (n) => (String(n).toLowerCase() === 'content-type' ? 'application/json' : '0') },
+    text: async () => JSON.stringify(obj),
+  })
+  globalThis.fetch = async (url) => {
+    const u = new URL(String(url))
+    if (u.searchParams.get('list') === 'search') {
+      return json({ query: { search: [{ title: 'نابلس' }, { title: 'صرة (نابلس)' }] } })
+    }
+    if (u.searchParams.get('prop') === 'extlinks') {
+      return json({ query: { pages: { 1: { title: 'نابلس', extlinks: [
+        { '*': 'https://www.nablus.org/index.php' },
+        { '*': 'https://www.facebook.com/nablus' },
+        { '*': 'https://www.pcbs.gov.ps/stats?table=1' },
+      ] } } } })
+    }
+    return json({})
+  }
+  try {
+    const res = await wikiExternalLinksLookup('عدد سكان نابلس', 'ar')
+    assert.ok(res, 'expected external links result')
+    const urls = res.sources.map((s) => s.url)
+    assert.ok(urls.includes('https://www.nablus.org/index.php'), urls.join(','))
+    assert.ok(urls.includes('https://www.pcbs.gov.ps/stats?table=1'), urls.join(','))
+    assert.ok(!urls.some((u) => /facebook\.com/.test(u)), urls.join(','))
+    assert.match(res.notes, /نابلس/)
+  } finally { globalThis.fetch = origFetch }
 })
 
 test('passesRelevance rejects a Wikipedia page whose title does not match the question', () => {
