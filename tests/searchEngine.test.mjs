@@ -142,6 +142,10 @@ test('passesRelevance accepts an English source for an Arabic question by concep
   const synonymTokens = keywordTokens('كم نسمة يقطن نابلس وفق أحدث تعداد رسمي؟')
   const canadaCensus = { title: 'الكنديون مدعوون لملء استمارة التعداد السكاني الرسمي', url: 'https://example.com/canada', host: 'example.com', notes: 'بدأ الكنديون بتلقي استمارة التعداد السكاني الرسمي لعام 2026', kind: 'web' }
   assert.equal(passesRelevance(canadaCensus, synonymTokens, ['stats']), false)
+  // جولة ثانية بصياغة نظام مضافة («أحدث التطورات وتفاصيل»): يجب ذكر الكيان نفسه
+  const secondRoundTokens = keywordTokens('كم نسمة يقطن نابلس وفق أحدث تعداد رسمي؟ — أرقام وتفاصيل رسمية وأحدث التطورات ووجهات نظر متعارضة')
+  const healthNews = { title: 'آخر تطورات الحالة الصحية لمحمد منير.. مصدر بوزارة الصحة يكشف تفاصيل جديدة', url: 'https://example.com/health', host: 'example.com', notes: 'آخر التطورات الصحية خلال الساعات الأخيرة وتفاصيل جديدة من مصدر مسؤول', kind: 'web' }
+  assert.equal(passesRelevance(healthNews, secondRoundTokens, ['stats']), false)
 })
 
 test('queryVariants includes semantic English formulations for stats and tech questions', () => {

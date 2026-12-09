@@ -481,6 +481,7 @@ const GENERIC_intent_TOKENS = new Set([
   'نتيجه', 'فاز', 'خسر', 'تعادل', 'اهداف', 'مباراه', 'اليوم', 'الان', 'حاليا', 'جديد', 'حديث', 'الفرق', 'مقارنه', 'بين',
   'قارن', 'ما', 'هو', 'هي', 'من', 'في', 'علي', 'عن', 'الي', 'سبب', 'اسباب', 'تعريف', 'اهميه', 'انواع', 'خصائص', 'معلومات', 'بحث',
   'رسمي', 'رسميه', 'يقطن', 'يقطنون', 'يسكن', 'يسكنون', 'يعيش', 'يعيشون', 'يقيم', 'يقيمون', 'تقطن', 'تسكن', 'تعيش', 'وفق', 'حسب',
+  'مصدر', 'تفاصيل', 'تطورات', 'اخبار', 'خبر', 'ارقام', 'بيانات', 'وجهات', 'متعارضه', 'جوانب',
   'statistics', 'census', 'official', 'data', 'information', 'overview', 'facts', 'history', 'background',
 ])
 
@@ -501,7 +502,10 @@ export function passesRelevance(source, queryTokens, intents, minScore = 0.12, g
   const gateKeys = conceptKeysForTokens(gateTokens || queryTokens || [])
   const namedKeys = gateKeys.filter((k) => k.startsWith('geo-') || (!CONCEPT_TERMS.has(k) && !GENERIC_intent_TOKENS.has(k)))
   const topicKeys = gateKeys.filter((k) => CONCEPT_TERMS.has(k) && !GENERIC_CONCEPTS.has(k))
-  const requiredKeys = namedKeys.length ? namedKeys : topicKeys
+  // عند وجود كيان جغرافي/منتج صريح يجب ذكره نفسه — لا تفي كلمات عامة مضافة
+  // («أحدث التطورات»، «تفاصيل»، «مصدر») بوابةَ سؤالٍ عن نابلس مثلًا.
+  const tier1Keys = gateKeys.filter((k) => k.startsWith('geo-') || k === 'windows' || k === 'android' || k === 'iphone')
+  const requiredKeys = tier1Keys.length ? tier1Keys : (namedKeys.length ? namedKeys : topicKeys)
   if (requiredKeys.length && !requiredKeys.some((k) => textHasConcept(text, k))) return false
   const score = sourceWeight(source, queryTokens, intents)
   return score >= minScore
