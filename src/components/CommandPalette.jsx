@@ -9,6 +9,7 @@ import { CLOUD_PROFILES } from '../engine'
 const PAGES = [
   { label: 'لوحة القيادة', to: '/dashboard', icon: 'LayoutDashboard' },
   { label: 'المحادثة الذكية', to: '/chat', icon: 'MessageSquare' },
+  { label: 'محرك البحث', to: '/search', icon: 'Search' },
   { label: 'استوديو بناء التطبيقات', to: '/builder', icon: 'LayoutTemplate' },
   { label: 'مركز التحكم بالكمبيوتر', to: '/pc', icon: 'Monitor' },
   { label: 'مركز النماذج المحلية', to: '/models', icon: 'HardDrive' },

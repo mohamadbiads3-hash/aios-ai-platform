@@ -6,6 +6,7 @@ import { useApp } from '../hooks/useAppState'
 const WORKSPACES = [
   { to: '/dashboard', title: 'لوحة القيادة', short: 'القيادة', icon: 'LayoutDashboard' },
   { to: '/chat', title: 'المحادثة الذكية', short: 'المحادثة', icon: 'MessageSquare' },
+  { to: '/search', title: 'محرك البحث', short: 'البحث', icon: 'Search' },
   { to: '/builder', title: 'استوديو بناء التطبيقات', short: 'الاستوديو', icon: 'LayoutTemplate' },
   { to: '/pc', title: 'مركز التحكم بالكمبيوتر', short: 'الكمبيوتر', icon: 'Monitor' },
   { to: '/settings', title: 'الإعدادات المركزية', short: 'الإعدادات', icon: 'Settings' },

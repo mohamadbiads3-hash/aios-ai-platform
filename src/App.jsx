@@ -17,6 +17,7 @@ import AppErrorBoundary from './components/ErrorBoundary'
 // downloads the dashboard route, and heavy pages (Builder, Foundry with its
 // WASM embedding stack) arrive when actually opened.
 const Chat = lazy(() => import('./pages/Chat'))
+const WebSearch = lazy(() => import('./pages/WebSearch'))
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Builder = lazy(() => import('./pages/Builder'))
 const OwnerConsole = lazy(() => import('./pages/OwnerConsole'))
@@ -45,11 +46,12 @@ function PageLoading() {
  * inactive, so long-running generation in the Builder/Chat (and any other
  * section) keeps running while the user moves around the app instead of
  * being aborted on navigation. */
-const KEPT_PATHS = ['/dashboard', '/chat', '/builder', '/owner', '/pc', '/settings', '/models', '/lab', '/foundry', '/guide', '/admin', '/status']
+const KEPT_PATHS = ['/dashboard', '/chat', '/search', '/builder', '/owner', '/pc', '/settings', '/models', '/lab', '/foundry', '/guide', '/admin', '/status']
 
 const MOBILE_NAV = [
   { to: '/dashboard', label: 'القيادة', icon: 'LayoutDashboard' },
   { to: '/chat', label: 'المحادثة', icon: 'MessageSquare' },
+  { to: '/search', label: 'بحث', icon: 'Search' },
   { to: '/builder', label: 'الاستوديو', icon: 'LayoutTemplate' },
   { to: '/pc', label: 'الكمبيوتر', icon: 'Monitor' },
 ]
@@ -186,6 +188,7 @@ function Shell() {
     switch (path) {
       case '/chat':
         return <Chat capabilityId={capabilityId} setCapabilityId={setCapabilityId} droppedFiles={droppedChatFiles} onDroppedHandled={() => setDroppedChatFiles(null)} />
+      case '/search': return <WebSearch />
       case '/builder': return <Builder />
       case '/owner': return <OwnerConsole />
       case '/settings': return <SettingsPage onOpenAdvanced={() => setSettingsOpen(true)} />

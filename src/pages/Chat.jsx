@@ -1185,7 +1185,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
         if (!txt) return
         const navMatch = txt.match(/^(?:اذهب إلى|انتقل إلى|افتح)\s+(.+)$/)
         if (navMatch) {
-          const routes = { 'لوحة القيادة': '/dashboard', 'الرئيسية': '/dashboard', 'المحادثة': '/chat', 'التطبيقات': '/builder', 'الاستوديو': '/builder', 'التعليم': '/chat', 'الكمبيوتر': '/pc', 'الحاسوب': '/pc', 'النماذج': '/models', 'الأدوات': '/chat', 'الإعدادات': '/settings' }
+          const routes = { 'لوحة القيادة': '/dashboard', 'الرئيسية': '/dashboard', 'المحادثة': '/chat', 'محرك البحث': '/search', 'البحث': '/search', 'التطبيقات': '/builder', 'الاستوديو': '/builder', 'التعليم': '/chat', 'الكمبيوتر': '/pc', 'الحاسوب': '/pc', 'النماذج': '/models', 'الأدوات': '/chat', 'الإعدادات': '/settings' }
           const hit = Object.entries(routes).find(([k]) => navMatch[1].includes(k))
           if (hit) { navigate(hit[1]); pushToast(`انتقال صوتي: ${hit[0]}`, 'ok'); return }
         }

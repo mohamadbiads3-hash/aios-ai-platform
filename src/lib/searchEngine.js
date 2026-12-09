@@ -658,7 +658,7 @@ async function searxngViaServer(q, { signal } = {}) {
   } catch { return null }
 }
 
-async function searxngDirect(q, { signal } = {}) {
+export async function searxngDirect(q, { signal } = {}) {
   const term = sanitizeSearchQuery(q)
   if (!term) return null
   const fetchBase = async (base) => {
