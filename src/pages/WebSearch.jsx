@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import Icon from '../components/Icon'
 import { http } from '../lib/http'
 import {
-  weatherLookup, timeLookup, currencyLookup, wikiLookup,
+  weatherLookup, timeLookup, currencyLookup, wikiLookup, fetchUrlText,
   wantsTimeInfo, wantsCurrencyInfo, wantsNewsInfo, keywordTokens, normAr,
 } from '../weblive'
 import {
@@ -296,6 +296,9 @@ export default function WebSearch() {
   const [results, setResults] = useState([])
   const [visibleCount, setVisibleCount] = useState(20)
   const [chromeAddr, setChromeAddr] = useState('')
+  const [chromeView, setChromeView] = useState('frame') // frame | checking | reader
+  const [chromeReader, setChromeReader] = useState(null)
+  const [chromeNote, setChromeNote] = useState('')
   const [directCard, setDirectCard] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -524,7 +527,7 @@ export default function WebSearch() {
     try { rec.start() } catch { setListening(false) }
   }
 
-  const openChromeAddr = (raw) => {
+  const openChromeAddr = async (raw) => {
     const t = String(raw || '').trim()
     if (!t) return
     let url
@@ -532,6 +535,33 @@ export default function WebSearch() {
     else if (!/\s/.test(t) && t.includes('.') && !/[\u0600-\u06FF]/.test(t)) url = `https://${t}`
     else url = `https://www.google.com/search?q=${encodeURIComponent(t)}&igu=1&hl=ar&gl=EG`
     setChromeAddr(url)
+    setChromeReader(null)
+    setChromeNote('')
+    setChromeView('checking')
+    try {
+      const check = await http.getJSON(`${apiBase()}/api/framecheck?url=${encodeURIComponent(url)}`, { timeoutMs: 20000 })
+      if (check?.finalUrl && check.finalUrl !== url) setChromeAddr(check.finalUrl)
+      if (check?.frameable) {
+        setChromeView('frame')
+        return
+      }
+      // ممنوع التضمين أو تحقق آلي: اعرض نص الصفحة الكامل بالقارئ الداخلي بدل إطار فارغ
+      const page = await fetchUrlText(check?.finalUrl || url).catch(() => null)
+      if (page?.notes) {
+        setChromeReader({ title: page.title || check?.finalUrl || url, text: page.notes, url: check?.finalUrl || url })
+        setChromeView('reader')
+        setChromeNote(check?.captcha
+          ? 'هذا الموقع يعرض تحققًا آليًا (كابتشا) من هذه الشبكة — هذا نص صفحته الكامل أدناه، أو افتحه في Chrome وحلّ التحقق بنفسك.'
+          : 'هذا الموقع يمنع التضمين في إطارات (X-Frame-Options)، فنعرض نص صفحته الكامل هنا بدل إطار فارغ.')
+      } else {
+        setChromeView('reader')
+        setChromeNote(check?.captcha
+          ? 'هذا الموقع يعرض تحققًا آليًا (كابتشا) من هذه الشبكة ولا يمكن جلب نصه آليًا — افتحه بزر «في Chrome» وحلّ التحقق بنفسك.'
+          : 'تعذّر تضمين هذا الموقع وجلب نصه — افتحه بزر «في Chrome» أعلاه.')
+      }
+    } catch {
+      setChromeView('frame')
+    }
   }
 
   useEffect(() => {
@@ -758,26 +788,42 @@ export default function WebSearch() {
                     { label: 'بحث جوجل', url: `https://www.google.com/search?q=${encodeURIComponent(activeQuery)}&igu=1&hl=ar&gl=EG` },
                     { label: 'ويكيبيديا', url: 'https://ar.wikipedia.org' },
                     { label: 'بوابة أخبار اليوم', url: 'https://akhbarelyom.com/' },
+                    { label: 'الجهاز المركزي للإحصاء', url: 'https://www.pcbs.gov.ps/' },
                   ].map((s) => (
                     <button
                       key={s.label}
                       type="button"
-                      onClick={() => setChromeAddr(s.url)}
+                      onClick={() => openChromeAddr(s.url)}
                       className="min-h-[38px] px-3.5 rounded-full glass text-[12px] font-semibold text-slate-300 hover:text-white transition-colors"
                     >
                       {s.label}
                     </button>
                   ))}
                 </div>
-                <iframe
-                  key={chromeAddr}
-                  title="متصفح كروم"
-                  src={chromeAddr || `https://www.google.com/search?q=${encodeURIComponent(activeQuery)}&igu=1&hl=ar&gl=EG`}
-                  className="mt-3 w-full h-[72vh] rounded-2xl bg-white border border-white/10"
-                  loading="lazy"
-                />
+                {chromeView === 'checking' && (
+                  <div className="mt-3 h-[72vh] rounded-2xl glass flex items-center justify-center gap-2 text-[13px] text-slate-400" role="status">
+                    <span className="h-5 w-5 animate-spin rounded-full border-2 border-indigo-400/30 border-t-indigo-300" />
+                    جارٍ فحص إمكانية فتح الصفحة وتضمينها…
+                  </div>
+                )}
+                {chromeView === 'reader' && chromeReader && (
+                  <article className="mt-3 h-[72vh] overflow-y-auto scroll-thin rounded-2xl glass p-5" aria-label="نص الصفحة (وضع القارئ)">
+                    <h3 className="text-[15px] font-bold text-white leading-snug">{chromeReader.title}</h3>
+                    <p className="mt-1 text-[11px] text-slate-500 break-all" dir="ltr">{chromeReader.url}</p>
+                    <pre className="mt-3 whitespace-pre-wrap font-sans text-[12.5px] leading-7 text-slate-300">{chromeReader.text}</pre>
+                  </article>
+                )}
+                {chromeView === 'frame' && (
+                  <iframe
+                    key={chromeAddr}
+                    title="متصفح كروم"
+                    src={chromeAddr || `https://www.google.com/search?q=${encodeURIComponent(activeQuery)}&igu=1&hl=ar&gl=EG`}
+                    className="mt-3 w-full h-[72vh] rounded-2xl bg-white border border-white/10"
+                    loading="lazy"
+                  />
+                )}
                 <p className="mt-2 text-[11px] text-slate-500 leading-relaxed">
-                  متصفح مصغّر داخل المنصة: جوجل يعمل مضمّنًا هنا، وبعض المواقع تمنع التضمين (X-Frame-Options) فتظهر فارغة في الإطار — افتحها بزر «في Chrome» أعلاه.
+                  {chromeNote || 'متصفح مصغّر داخل المنصة: المواقع القابلة للتضمين تُفتح بإطار حقيقي، والممنوعة منه تُعرض بنصها الكامل هنا، وزر «في Chrome» يفتح أي صفحة في كروم الحقيقي.'}
                 </p>
               </section>
             )}
