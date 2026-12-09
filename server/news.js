@@ -79,5 +79,5 @@ export async function fetchNewsItems(query, hl = 'ar') {
   })
   if (!res.ok) throw new Error(`News upstream ${res.status}`)
   const xml = await res.text()
-  return parseNewsRss(xml)
+  return parseNewsRss(xml, 20)
 }

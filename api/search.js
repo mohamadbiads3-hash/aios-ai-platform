@@ -195,10 +195,13 @@ async function searxngSearch(q, lang = 'ar') {
 // بخلاف Bing HTML الذي يعيد نتائج غير مرتبطة حسب المنطقة. الروابط من نوع
 // apiclick.aspx?url= تُفك إلى الوجهة الحقيقية (Reuters/Al Arabiya/Youm7...).
 function decodeXmlText(s) {
+  // فك الكيانات أولًا ثم تجريد الوسوم: أوصاف RSS تحمل وسومًا مقنّعة (&lt;a href&gt;)
+  // فالتجريد قبل الفك يعيد إحياءها كنص خام في المقتطفات.
   return String(s || '')
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&nbsp;/g, ' ')
     .replace(/<[^>]+>/g, ' ')
-    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&')
+    .replace(/&amp;/g, '&')
     .replace(/\s+/g, ' ').trim()
 }
 
