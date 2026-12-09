@@ -249,31 +249,45 @@ function textHasConcept(text, key) {
   })
 }
 
-/** تغطية دلالية: نسبة مفاهيم السؤال التي يذكرها النص بأي مرادف لها. */
+/**
+ * تغطية دلالية: نسبة مفاهيم السؤال المميزة التي يذكرها النص بأي مرادف لها.
+ * المفاهيم العامة (أحدث/إصدار/تاريخ/سكان كنية) تُستبعد من المقام حتى لا
+ * ترفع درجةَ مصدرٍ لا يذكر الكيان نفسه — ويبقى احتياطيًا إن لم يبقَ غيرها.
+ */
 export function conceptCoverageScore(text, queryTokens) {
-  const keys = conceptKeysForTokens(queryTokens)
+  const allKeys = conceptKeysForTokens(queryTokens)
+  const distinctive = allKeys.filter((k) => !GENERIC_CONCEPTS.has(k) && !GENERIC_intent_TOKENS.has(k) && !GENERIC_intent_TOKENS.has(baseToken(k)))
+  const keys = distinctive.length ? distinctive : allKeys
   if (!keys.length) return 0
   let hit = 0
   for (const k of keys) if (textHasConcept(text, k)) hit += 1
   return hit / keys.length
 }
 
-/** توسعات دلالية إنجليزية جاهزة تُحقن في الصياغات الأولى حتى تعمل المنصات بلا نموذج. */
-function semanticExpansionTerms(part) {
-  const keys = new Set(conceptKeysForTokens(tokensOf(part)))
+/**
+ * توسعات دلالية تُحقن في الصياغات الأولى حتى تعمل المنصات بلا نموذج:
+ * استعلام إنجليزي كامل بالكيان نفسه («Nablus population census statistics»)
+ * لا خليط عربي/إنجليزي يربك المحركات، وعند غياب ترجمة الكيان يُبقى الأصلي معها.
+ */
+function semanticExpansionTerms(part, kwInput) {
+  const kw = kwInput || keywordQuery(part)
+  const keys = conceptKeysForTokens(tokensOf(part))
+  const keySet = new Set(keys)
+  const enFor = (id) => (CONCEPT_TERMS.get(id) || []).find((a) => /[a-z]/i.test(a)) || ''
+  const geoEn = [...new Set(keys.filter((k) => k.startsWith('geo-')).map(enFor).filter(Boolean))]
   const out = []
-  const add = (s) => { if (s && !out.includes(s)) out.push(s) }
-  if (keys.has('population')) add('population statistics census official')
-  if (keys.has('windows')) add('Windows latest version release date official')
-  if (keys.has('android')) add('Android latest version release date official')
-  if (keys.has('iphone')) add('iPhone latest version release date official')
-  if (keys.has('earthquake')) add('earthquake death toll casualties date')
-  else if (keys.has('hurricane')) add('hurricane deaths casualties date')
-  if (keys.has('death')) add('death toll victims injured')
-  if (keys.has('gold')) add('gold price today')
-  else if (keys.has('price')) add('price today official')
-  if (keys.has('result')) add('match result score')
-  if (keys.has('latest') && (keys.has('release') || keys.has('windows') || keys.has('android') || keys.has('iphone'))) add('latest release date')
+  const add = (s) => { const clean = String(s || '').trim(); if (clean && !out.includes(clean)) out.push(clean) }
+  if (keySet.has('windows')) add('Windows latest version release date official')
+  if (keySet.has('android')) add('Android latest version release date official')
+  if (keySet.has('iphone')) add('iPhone latest version release date official')
+  if (keySet.has('population')) add(geoEn.length ? `${geoEn.join(' ')} population census statistics` : `${kw} population census statistics official`)
+  if (keySet.has('earthquake')) add(geoEn.length ? `${geoEn.join(' ')} earthquake death toll casualties date` : `${kw} earthquake death toll casualties`)
+  else if (keySet.has('hurricane')) add(geoEn.length ? `${geoEn.join(' ')} hurricane deaths casualties date` : `${kw} hurricane deaths casualties`)
+  if (keySet.has('death') && !keySet.has('earthquake') && !keySet.has('hurricane')) add(`${kw} death toll victims injured`)
+  if (keySet.has('gold')) add(geoEn.length ? `${geoEn.join(' ')} gold price today` : `${kw} gold price today`)
+  else if (keySet.has('price')) add(geoEn.length ? `${geoEn.join(' ')} price today` : `${kw} price today official`)
+  if (keySet.has('result')) add(geoEn.length ? `${geoEn.join(' ')} match result score` : `${kw} match result score`)
+  if (keySet.has('latest') && keySet.has('release') && !keySet.has('windows') && !keySet.has('android') && !keySet.has('iphone')) add(`${kw} latest version release date`)
   return out
 }
 
@@ -361,7 +375,7 @@ export function queryVariants(part) {
   push(p)
   const kw = keywordQuery(p)
   // صياغات دلالية مرادفة/إنجليزية أولًا: المنصات تفهم المعنى لا حروف السؤال فقط
-  for (const exp of semanticExpansionTerms(p)) push(`${kw} ${exp}`.trim())
+  for (const exp of semanticExpansionTerms(p, kw)) push(exp)
   if (kw && kw !== p) push(kw)
   // سنة مذكورة في السؤال → variant بالسنة
   const year = p.match(/\b(19|20)\d{2}\b/)
@@ -466,6 +480,8 @@ const GENERIC_intent_TOKENS = new Set([
   'احدث', 'اخر', 'اخير', 'اصدار', 'اصداره', 'نسخه', 'تاريخ', 'متي', 'وقع', 'وقعت', 'عدد', 'سكان', 'كم', 'سعر', 'اسعار',
   'نتيجه', 'فاز', 'خسر', 'تعادل', 'اهداف', 'مباراه', 'اليوم', 'الان', 'حاليا', 'جديد', 'حديث', 'الفرق', 'مقارنه', 'بين',
   'قارن', 'ما', 'هو', 'هي', 'من', 'في', 'علي', 'عن', 'الي', 'سبب', 'اسباب', 'تعريف', 'اهميه', 'انواع', 'خصائص', 'معلومات', 'بحث',
+  'رسمي', 'رسميه', 'يقطن', 'يقطنون', 'يسكن', 'يسكنون', 'يعيش', 'يعيشون', 'يقيم', 'يقيمون', 'تقطن', 'تسكن', 'تعيش', 'وفق', 'حسب',
+  'statistics', 'census', 'official', 'data', 'information', 'overview', 'facts', 'history', 'background',
 ])
 
 const GENERIC_CONCEPTS = new Set(['latest', 'release', 'date', 'population', 'price', 'death', 'result'])
@@ -855,7 +871,15 @@ export function findUncoveredParts(merged, partTokenLists, intents) {
         const hasEntity = entityTokens.some((t) => textHasConcept(text, conceptKeyForToken(t)))
         if (!hasEntity) return false
       }
-      if (needNumber) return hasNumber(m.notes) || extractNumbersDates(m.notes).dates.length > 0
+      if (needNumber) {
+        const numeric = hasNumber(m.notes) || extractNumbersDates(m.notes).dates.length > 0
+        if (!numeric) return false
+        // الرقم وحده لا يكفي: يجب أن يقع في سياق المفهوم المطلوب
+        // (عدد سكان بجانب الرقم لأسئلة الإحصاء، لا سنة تاريخية عابرة في قرية مجاورة)
+        if (intents?.includes('stats')) return textHasConcept(text, 'population')
+        if (intents?.includes('event')) return textHasConcept(text, 'earthquake') || textHasConcept(text, 'death') || textHasConcept(text, 'hurricane')
+        return true
+      }
       return true
     })
     if (!hit) uncovered.push(idx)

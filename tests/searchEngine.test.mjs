@@ -126,7 +126,7 @@ test('conceptCoverageScore matches meaning across languages/synonyms, not letter
   assert.equal(passesRelevance({ title: 'iOS release', url: 'https://example.com/ios', host: 'example.com', notes: 'latest release date update', kind: 'web' }, winTokens, ['tech']), false)
   const popTokens = keywordTokens('عدد سكان غزة')
   assert.ok(conceptCoverageScore('Gaza population census 2141000 inhabitants 2023', popTokens) >= 0.99)
-  assert.ok(conceptCoverageScore('Gaza tents winter suffering needs aid', popTokens) < 1)
+  assert.equal(conceptCoverageScore('tents winter suffering needs aid', popTokens), 0)
 })
 
 test('passesRelevance accepts an English source for an Arabic question by concept', () => {
@@ -138,15 +138,24 @@ test('passesRelevance accepts an English source for an Arabic question by concep
   assert.equal(passesRelevance(englishNablus, popTokens, ['stats']), true)
   const englishCairo = { title: 'Cairo population', url: 'https://example.com/cairo', host: 'example.com', notes: 'Population statistics and census data', kind: 'web' }
   assert.equal(passesRelevance(englishCairo, popTokens, ['stats']), false)
+  // سؤال بصياغة مرادفة: كلمات «رسمي/يقطن» العامة لا تفي بوابة الكيان — تعداد دولة أخرى يُرفض
+  const synonymTokens = keywordTokens('كم نسمة يقطن نابلس وفق أحدث تعداد رسمي؟')
+  const canadaCensus = { title: 'الكنديون مدعوون لملء استمارة التعداد السكاني الرسمي', url: 'https://example.com/canada', host: 'example.com', notes: 'بدأ الكنديون بتلقي استمارة التعداد السكاني الرسمي لعام 2026', kind: 'web' }
+  assert.equal(passesRelevance(canadaCensus, synonymTokens, ['stats']), false)
 })
 
 test('queryVariants includes semantic English formulations for stats and tech questions', () => {
   const stats = queryVariants('كم عدد سكان مدينة القدس اليوم؟')
-  assert.ok(stats.some((v) => /population statistics census/i.test(v)), JSON.stringify(stats))
+  assert.ok(stats.some((v) => /population census statistics/i.test(v)), JSON.stringify(stats))
   const tech = queryVariants('ما أحدث إصدار من ويندوز وتاريخ إصداره؟')
   assert.ok(tech.some((v) => /Windows latest version release date/i.test(v)), JSON.stringify(tech))
   const ev = queryVariants('زلزال تركيا وسوريا وعدد الوفيات')
   assert.ok(ev.some((v) => /earthquake death toll/i.test(v)), JSON.stringify(ev))
+  // صياغة بمرادفات عربية خالصة تتحول لاستعلام إنجليزي كامل بالكيان نفسه
+  const synonymQ = queryVariants('كم نسمة يقطن نابلس وفق أحدث تعداد رسمي؟')
+  assert.ok(synonymQ.some((v) => v.toLowerCase() === 'nablus population census statistics'), JSON.stringify(synonymQ))
+  const winSyn = queryVariants('ما آخر نسخة ويندوز ومتى نزلت؟')
+  assert.ok(winSyn.some((v) => v === 'Windows latest version release date official'), JSON.stringify(winSyn))
 })
 
 test('findUncoveredParts treats an English population source as covering an Arabic part', () => {
