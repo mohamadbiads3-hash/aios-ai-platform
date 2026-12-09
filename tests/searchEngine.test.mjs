@@ -122,6 +122,20 @@ test('findUncoveredParts flags a city with no numeric source (Nablus case)', () 
   assert.deepEqual(findUncoveredParts(withNablus, parts, ['stats']), [])
 })
 
+test('official multi-domain hint has no site: restriction in code path', async () => {
+  const src = await import('node:fs').then((fs) => fs.readFileSync(new URL('../src/lib/searchEngine.js', import.meta.url), 'utf8'))
+  assert.ok(!src.includes("site:${"), 'site: domain restriction must be gone')
+  assert.match(src, /موقع رسمي إحصاءات/)
+})
+
+test('cache TTL is short (<=60s) so repeated questions re-search fresh', async () => {
+  const src = await import('node:fs').then((fs) => fs.readFileSync(new URL('../src/lib/searchEngine.js', import.meta.url), 'utf8'))
+  const m = src.match(/SEARCH_CACHE_TTL_MS = ([\d_ ]+)/)
+  assert.ok(m, 'cache TTL constant exists')
+  const ms = Number(m[1].replace(/[_\s]/g, ''))
+  assert.ok(ms <= 60_000, `TTL ${ms}ms too long`)
+})
+
 test('planWithModel parses model-written search queries', async () => {
   const ask = async () => 'عدد سكان القدس 2020\nعدد سكان غزة إحصاء رسمي\n- عدد سكان نابلس 2017\n'
   const plans = await planWithModel('قارن سكان القدس وغزة ونابلس', ask)

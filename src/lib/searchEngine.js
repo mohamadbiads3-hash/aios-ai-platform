@@ -45,15 +45,16 @@ const DEEP_SLEEP_MS = 250
  * 14) تقييم تغطية لكل جزء على حدة
  * 15) إزالة تكرار الروابط والعناوين المتشابهة
  * 16) مصادر مباشرة (طقس/عملات/وقت) تدمج لا توقف
- * 17) مواقع رسمية عبر site: حسب الموضوع
+ * 17) (أُزيل) مواقع رسمية عبر site: — كان يقيد النتائج بنطاقين فقط لكل موضوع
  * 18) بحث كتب Open Library عند نية الكتب
  * 19) ويكيبيديا عربي/إنجليزي بقبول مشروط بالعنوان
  * 20) احتياطي Gemini Grounding عند ضعف التغطية (في طبقة المحادثة)
  */
 const SEARCH_BUDGET_MS = 45000
-const SEARCH_CACHE_TTL_MS = 5 * 60 * 1000
+// كاش قصير جدًا (45 ثانية) لالتقاط التكرار اللحظي فقط — لا يعيد نفس النتائج لسؤال جديد
+const SEARCH_CACHE_TTL_MS = 45 * 1000
 const searchCache = new Map()
-const deadPlatforms = new Map() // kind -> حتى متى معطّل (circuit breaker)
+const deadPlatforms = new Map() // kind -> {until, fails} (circuit breaker مع إعادة محاولة دورية)
 
 function cacheKey(q) { return normAr(String(q || '')).slice(0, 220) }
 function cacheGet(q) {
@@ -67,20 +68,26 @@ function cacheSet(q, v) {
   if (searchCache.size > 120) searchCache.delete(searchCache.keys().next().value)
 }
 function platformAlive(kind) {
-  const until = deadPlatforms.get(kind) || 0
-  return Date.now() >= until
+  const e = deadPlatforms.get(kind)
+  if (!e) return true
+  // بعد انتهاء المهلة جرّب مرة واحدة: نجاحها يعيد المنصة، فشلها يجدد التجميد
+  return Date.now() >= e.until
 }
 function platformFail(kind) {
-  deadPlatforms.set(kind, Date.now() + 2 * 60 * 1000)
+  const prev = deadPlatforms.get(kind)
+  const fails = (prev?.fails || 0) + 1
+  // تجميد أقصى 30 ثانية فقط (كان 2 دقيقة مجمدة كل بحث لاحق لنفس المنصات)
+  deadPlatforms.set(kind, { until: Date.now() + Math.min(30_000, 5_000 * fails), fails })
 }
 function platformOk(kind) { deadPlatforms.delete(kind) }
 
-/** ينفّذ مهمة منصة مع circuit breaker: يتخطى الميتة 2 دقيقة بعد أول فشل. */
+/** ينفّذ مهمة منصة مع circuit breaker خفيف: يتخطى الميتة 5–30 ثانية ثم يعيد المحاولة. */
 async function platformTask(kind, fn) {
   if (!platformAlive(kind)) return null
   try {
     const r = await fn()
     if (r) platformOk(kind)
+    else platformFail(kind)
     return r
   } catch {
     platformFail(kind)
@@ -557,18 +564,13 @@ async function bookLookup(part) {
   } catch { return null }
 }
 
-/** مواقع رسمية/حكومية ذات صلة بالموضوع (بحث عام عبر الخادم مع تقييد النطاقات). */
-const OFFICIAL_HINTS = [
-  { re: /(فلسطين|غزه|نابلس|القدس|خليل|باقه)/, domains: ['pcbs.gov.ps', 'gov.ps'] },
-  { re: /(مصر|قاهره)/, domains: ['capmas.gov.eg', 'egypt.gov.eg'] },
-  { re: /(سعود|رياض)/, domains: ['stats.gov.sa', 'my.gov.sa'] },
-]
-
+/**
+ * بحث المواقع الرسمية دون تقييد النطاقات: نبحث بعبارة «موقع رسمي/الجهاز المركزي»
+ * العامة بدل site:domain (الذي كان يحصر النتائج في نطاقين فقط لكل موضوع).
+ */
 async function officialLookup(part, intents) {
-  const n = normAr(part)
-  const hint = OFFICIAL_HINTS.find((h) => h.re.test(n))
-  if (!hint) return null
-  const q = `${cleanQuery(part) || part} ${hint.domains.map((d) => `site:${d}`).join(' ')}`
+  const clean = cleanQuery(part) || part
+  const q = `${clean} موقع رسمي إحصاءات`
   const res = await serverSearch(q)
   return res
 }
@@ -590,13 +592,20 @@ async function fetchPageText(url) {
  * مخطّط الاستعلامات الذاتي: يسأل النموذج الحالي عن أفضل استعلامات بحث لكل جزء
  * من السؤال (مدينة/حدث/رقم). يعيد [] عند غياب النموذج أو أي خطأ — لا يعطّل البحث.
  */
-export async function planWithModel(query, askModel) {
+export async function planWithModel(query, askModel, { signal, timeoutMs = 12000 } = {}) {
   if (typeof askModel !== 'function') return []
-  const sys = 'أنت مخطّط بحث. أجب فقط بسطور استعلامات بحث قصيرة (واحد لكل سطر) بالعربية والإنجليزية معًا عند الحاجة، دون شرح ولا ترقيم. كل سطر استعلام مستقل لجزء واحد من السؤال.'
-  const usr = `السؤال: ${String(query || '').slice(0, 400)}\n\nاكتب حتى 6 استعلامات بحث منفصلة تغطي كل جزء (كل مدينة/رقم/حدث على حدة).`
+  const sys = 'أنت مخطّط بحث محترف. أجب فقط بسطور استعلامات بحث قصيرة (واحد لكل سطر) بالعربية والإنجليزية معًا عند الحاجة، دون شرح ولا ترقيم ولا عناوين. كل سطر استعلام مستقل لجزء واحد من السؤال، واكتب النص الحرفي من السؤال (أسماء المدن والأحداث والأرقام كما وردت) — لا تعمّم ولا تختصر الأسماء.'
+  const usr = `السؤال: ${String(query || '').slice(0, 400)}\n\nاكتب حتى 10 استعلامات بحث منفصلة تغطي كل جزء (كل مدينة/رقم/حدث على حدة)، بأسلوب محركات البحث الحقيقية (كلمات مفتاحية + سنة/رقم عند الحاجة).`
   try {
-    const text = await askModel(sys, usr)
-    const lines = String(text || '').split(/\n+/).map((l) => l.replace(/^[-•\d.)\s]+/, '').trim()).filter((l) => l.length >= 4 && l.length <= 160)
+    const text = await Promise.race([
+      askModel(sys, usr),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('plan-timeout')), timeoutMs)),
+    ])
+    if (signal?.aborted) return []
+    const lines = String(text || '')
+      .split(/\n+/)
+      .map((l) => l.replace(/^[-•*\d.)\s"]+/, '').replace(/["«»]+$/, '').trim())
+      .filter((l) => l.length >= 4 && l.length <= 180)
     return [...new Set(lines)].slice(0, 10)
   } catch { return [] }
 }
@@ -725,8 +734,8 @@ export async function deepWebSearch(query, options = {}) {
     }))
   }
 
-  // مخطّط النموذج الذاتي: استعلامات إضافية يكتبها الذكاء بنفسه لكل جزء
-  const modelPlans = await planWithModel(q, askModel)
+  // مخطّط النموذج الذاتي (إلزامي عند توفر النموذج): استعلامات ديناميكية من السؤال الفعلي
+  const modelPlans = await planWithModel(q, askModel, { signal, timeoutMs: deep ? 18000 : 12000 })
   for (const mp of modelPlans) plansUsed.push(mp)
 
   // كل الأجزاء (+خطط النموذج) بالتوازي الكامل + المسارات المباشرة (لا تسلسل ولا نوم)
