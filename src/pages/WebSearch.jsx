@@ -10,6 +10,9 @@ import {
   deepWebSearch, ddgLiteDirect, searxngDirect, wikiExternalLinksLookup,
   conceptCoverageScore, distinctiveConceptKeys,
 } from '../lib/searchEngine'
+import { useApp } from '../hooks/useAppState'
+import { ollamaChat, keyedCloudChat, cloudChat } from '../engine'
+import { agentBrowseSearch } from '../lib/agentBrowse'
 
 const HISTORY_KEY = 'aios_websearch_history'
 const SUGGESTIONS = [
@@ -204,6 +207,7 @@ function loadHistory() {
 }
 
 export default function WebSearch() {
+  const { user, settings } = useApp()
   const [searchParams, setSearchParams] = useSearchParams()
   const [input, setInput] = useState('')
   const [activeQuery, setActiveQuery] = useState('')
@@ -218,6 +222,7 @@ export default function WebSearch() {
   const [deepLoading, setDeepLoading] = useState(false)
   const [deepResult, setDeepResult] = useState(null)
   const [deepError, setDeepError] = useState('')
+  const [agentTrace, setAgentTrace] = useState([])
   const abortRef = useRef(null)
   const deepAbortRef = useRef(null)
   const startedRef = useRef(false)
@@ -314,6 +319,26 @@ export default function WebSearch() {
     if (activeQuery) runSearch(activeQuery, next)
   }
 
+  // نموذج الوكيل لتصفح Google بنفسه (محلي/سحابي بمفتاح المستخدم) — يحتاج تسجيل دخول
+  const askAgentModel = async (sys, usr) => {
+    if (!user) throw new Error('تسجيل الدخول مطلوب لتصفح الذكاء بنفسه')
+    if (settings.provider === 'local') {
+      if (!settings.localModel) throw new Error('اختر نموذجًا محليًا أولًا')
+      return await ollamaChat({
+        model: settings.localModel,
+        messages: [{ role: 'system', content: sys }, { role: 'user', content: usr }],
+        temperature: 0.2,
+        numCtx: Math.max(settings.numCtx || 8192, 8192),
+      })
+    }
+    if (settings.provider === 'cloudkey') {
+      if (!settings.cloudModel) throw new Error('اختر نموذج المزود أولًا من الإعدادات')
+      return await keyedCloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: sys, messages: [{ role: 'user', content: usr }] })
+    }
+    if (!settings.cloudModel) throw new Error('اختر نموذجًا سحابيًا أولًا من الإعدادات')
+    return await cloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: sys, messages: [{ role: 'user', content: usr }] })
+  }
+
   const runDeep = async () => {
     const q = activeQuery.trim()
     if (!q || deepLoading) return
@@ -323,7 +348,29 @@ export default function WebSearch() {
     setDeepLoading(true)
     setDeepError('')
     setDeepResult(null)
+    setAgentTrace([])
     try {
+      // أولًا: النموذج يتصفح بنفسه عبر Google (يبحث ويفتح ويقرأ ويستشهد بالمفتوح فقط)
+      let agentRes = null
+      try {
+        agentRes = await agentBrowseSearch(q, {
+          askModel: askAgentModel,
+          signal: controller.signal,
+          onStep: (line) => setAgentTrace((prev) => [...prev, line].slice(-30)),
+          maxSteps: settings.provider === 'local' ? 6 : 10,
+          maxSearches: settings.provider === 'local' ? 3 : 4,
+          maxOpens: 5,
+        })
+      } catch { agentRes = null }
+      if (controller.signal.aborted) return
+      if (agentRes?.sources?.length) {
+        setDeepResult({
+          ...agentRes,
+          coverageText: `بحث النموذج بنفسه عبر Google: ${agentRes.searches} عمليات بحث — فتح وقرأ ${agentRes.sources.length} صفحة، وهي وحدها مصادر الإجابة أدناه.`,
+        })
+        return
+      }
+      // احتياطي: البحث العميق الحتمي الحالي (بلا نموذج) عند غياب نموذج/مفتاح Google
       const res = await deepWebSearch(q, { signal: controller.signal, deep: true })
       if (controller.signal.aborted) return
       if (res?.notes) setDeepResult(res)
@@ -579,6 +626,21 @@ export default function WebSearch() {
                   {deepResult.coverageText || ''}
                   {typeof deepResult.candidateCount === 'number' && ` (من ${deepResult.candidateCount} مرشحًا)`}
                 </p>
+                {!!agentTrace.length && (
+                  <ul className="mt-2.5 space-y-1 list-none p-0" aria-label="خطوات تصفح النموذج">
+                    {agentTrace.map((line, i) => (
+                      <li key={`${i}-${line}`} className="text-[11.5px] leading-relaxed text-slate-500 flex items-start gap-1.5">
+                        <Icon name="Search" size={12} className="mt-0.5 shrink-0 text-indigo-300" />
+                        <span>{line}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {!!deepResult.answer && (
+                  <p className="mt-3 rounded-xl bg-black/25 border border-white/[0.07] p-3.5 text-[13px] leading-7 text-slate-200 whitespace-pre-wrap">
+                    {deepResult.answer}
+                  </p>
+                )}
                 <ol className="mt-3 space-y-2 list-none p-0">
                   {(deepResult.sources || []).map((s, i) => (
                     <li key={s.url} className="flex items-start gap-2.5">

@@ -1,0 +1,95 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { agentBrowseSearch, parseAgentAction } from '../src/lib/agentBrowse.js'
+
+function fakeResponse(body, contentType = 'application/json') {
+  return {
+    status: 200,
+    headers: { get: (n) => (String(n).toLowerCase() === 'content-type' ? contentType : '0') },
+    text: async () => body,
+  }
+}
+
+function stubWeb() {
+  globalThis.fetch = async (url) => {
+    const u = String(url)
+    if (u.includes('/api/search')) {
+      return fakeResponse(JSON.stringify({
+        items: [
+          { title: 'نابلس', url: 'https://ar.wikipedia.org/wiki/Nablus', snippet: 'مدينة فلسطينية كبيرة', host: 'ar.wikipedia.org', via: 'wiki' },
+          { title: 'طقس نابلس اليوم', url: 'https://example.com/weather', snippet: 'أمطار', host: 'example.com', via: 'bingnews' },
+        ],
+      }))
+    }
+    if (u.includes('lite.duckduckgo.com')) return fakeResponse('<html></html>', 'text/html')
+    if (u.includes('format=json')) return fakeResponse(JSON.stringify({ results: [] }))
+    if (u.includes('r.jina.ai')) {
+      return fakeResponse('Title: نابلس\n\nيُقدّر عدد سكان نابلس بقرابة 388,321 نسمة حسب إحصاءات عام 2017.', 'text/plain')
+    }
+    return fakeResponse(JSON.stringify({}))
+  }
+}
+
+test('parseAgentAction extracts JSON actions and rejects prose', () => {
+  assert.deepEqual(parseAgentAction('{"action":"search","query":"عدد سكان نابلس"}'), {
+    action: 'search', query: 'عدد سكان نابلس', url: '', answer: '',
+  })
+  assert.equal(parseAgentAction('سأبحث الآن عن نابلس'), null)
+  assert.equal(parseAgentAction('{"action":"guess"}'), null)
+  assert.equal(parseAgentAction('prefix {"action":"open","url":"https://x.example/a"} suffix').action, 'open')
+})
+
+test('agent loop: model searches, opens a real result, answers citing visited page only', async () => {
+  const origFetch = globalThis.fetch
+  stubWeb()
+  const steps = []
+  const queue = [
+    '{"action":"search","query":"عدد سكان نابلس إحصاء رسمي"}',
+    '{"action":"open","url":"https://ar.wikipedia.org/wiki/Nablus"}',
+    '{"action":"finish","answer":"عدد سكان نابلس 388,321 نسمة حسب إحصاءات 2017 [1]."}',
+  ]
+  const askModel = async () => queue.shift() || '{"action":"finish","answer":""}'
+  try {
+    const res = await agentBrowseSearch('كم عدد سكان نابلس؟', {
+      askModel,
+      onStep: (line) => steps.push(line),
+    })
+    assert.ok(res, 'expected agent result')
+    assert.equal(res.visitedCount, 1)
+    assert.equal(res.searches, 1)
+    assert.deepEqual(res.sources.map((s) => s.url), ['https://ar.wikipedia.org/wiki/Nablus'])
+    assert.match(res.answer, /388,321/)
+    assert.match(res.notes, /388,321/)
+    assert.ok(steps.some((s) => /بحثتُ/.test(s)), steps.join(' | '))
+    assert.ok(steps.some((s) => /فتحتُ/.test(s)), steps.join(' | '))
+  } finally { globalThis.fetch = origFetch }
+})
+
+test('agent loop rejects hallucinated URLs not present in search results', async () => {
+  const origFetch = globalThis.fetch
+  stubWeb()
+  const queue = [
+    '{"action":"search","query":"عدد سكان نابلس"}',
+    '{"action":"open","url":"https://invented.example/fake-page"}',
+    '{"action":"open","url":"https://ar.wikipedia.org/wiki/Nablus"}',
+    '{"action":"finish","answer":"الجواب [1]"}',
+  ]
+  const askModel = async () => queue.shift() || '{"action":"finish","answer":""}'
+  try {
+    const res = await agentBrowseSearch('عدد سكان نابلس', { askModel })
+    assert.ok(res)
+    assert.deepEqual(res.sources.map((s) => s.url), ['https://ar.wikipedia.org/wiki/Nablus'])
+  } finally { globalThis.fetch = origFetch }
+})
+
+test('agent loop returns null when the model is unavailable (caller falls back)', async () => {
+  const origFetch = globalThis.fetch
+  stubWeb()
+  try {
+    const res = await agentBrowseSearch('عدد سكان نابلس', {
+      askModel: async () => { throw new Error('model down') },
+    })
+    assert.equal(res, null)
+    assert.equal(await agentBrowseSearch('عدد سكان نابلس', {}), null)
+  } finally { globalThis.fetch = origFetch }
+})

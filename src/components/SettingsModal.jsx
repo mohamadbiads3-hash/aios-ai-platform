@@ -328,6 +328,17 @@ export default function SettingsModal({ open, onClose }) {
                 </span>
               </button>
               <button
+                onClick={() => setSettings({ aiBrowse: !settings.aiBrowse })}
+                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-white/[0.07] hover:bg-white/[0.04] transition-colors"
+              >
+                <span className="flex items-center gap-1.5 text-[11px] text-slate-200">
+                  <Icon name="Brain" size={12} className="text-violet-300" /> الذكاء يتصفّح بنفسه عبر Google — يبحث ويفتح الصفحات ويقرؤها
+                </span>
+                <span className={`w-8 h-4.5 rounded-full p-0.5 transition-colors ${settings.aiBrowse ? 'bg-violet-500/70' : 'bg-slate-700'}`} style={{ width: 34, height: 18 }}>
+                  <span className={`block w-3.5 h-3.5 rounded-full bg-white transition-transform ${settings.aiBrowse ? '-translate-x-3.5' : 'translate-x-0'}`} />
+                </span>
+              </button>
+              <button
                 onClick={() => setSettings({ autoSpeak: !settings.autoSpeak })}
                 className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-white/[0.07] hover:bg-white/[0.04] transition-colors"
               >

@@ -17,6 +17,7 @@ import { runLocalTool } from '../lib/chatTools'
 import { runEducationTool } from '../lib/chatEducation'
 import { runPowerTool, getPersonalStylePrompt } from '../lib/chatPower'
 import { fetchTopicImages, extractImageTopic, shouldShowImages } from '../lib/webImages'
+import { agentBrowseSearch } from '../lib/agentBrowse'
 import LoginRequiredModal from '../components/LoginRequiredModal'
 import { useRecognition, useSpeaking } from '../hooks/useSpeech'
 import { saveGeneratedImage, saveTextFile, saveBlobFile } from '../fileExport'
@@ -34,6 +35,7 @@ const SUGGESTIONS = [
 
 const SLASH = [
   { cmd: '/بحث', cap: 'web-search', label: 'بحث ويب حقيقي', icon: 'Globe' },
+  { cmd: '/تصفح', cap: 'web-search', label: 'الذكاء يتصفح بنفسه عبر Google', icon: 'Globe' },
   { cmd: '/صورة', cap: 'image-gen', label: 'توليد صورة', icon: 'Image' },
   { cmd: '/اختبار', cap: 'quiz-maker', label: 'اختبار تفاعلي', icon: 'ListChecks' },
   { cmd: '/بطاقات', cap: 'flashcards', label: 'بطاقات حفظ', icon: 'Layers' },
@@ -56,6 +58,7 @@ const LEGENDARY_ROUTE_ID = '__legendary_all__'
 
 const SLASH_COMMANDS = [
   { cmd: '/بحث', label: 'بحث ويب فوري', insert: 'ابحث في الويب عن: ' },
+  { cmd: '/تصفح', label: 'الذكاء يتصفح بنفسه عبر Google', insert: '/تصفح ' },
   { cmd: '/ترجم', label: 'ترجمة للإنجليزية', insert: 'ترجم إلى الإنجليزية: ' },
   { cmd: '/لخص', label: 'تلخيص', insert: 'لخّص التالي: ' },
   { cmd: '/صورة', label: 'توليد صورة', insert: 'ارسم صورة عن: ' },
@@ -681,7 +684,8 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
       let notes = ''
       let sources = []
       let directResult = null
-      const wantWeb = !localToolText && !!settings.webSearch && !urlSources.length && (activeCaps.some((c) => c.id === 'web-search' || c.mode === 'web') || needsFreshInfo(typed) || wantsTimeInfo(typed) || /https?:\/\//.test(typed) || /^\s*\/(بحث|search)\b/.test(typed))
+      let agentResult = null
+      const wantWeb = !localToolText && !!settings.webSearch && !urlSources.length && (activeCaps.some((c) => c.id === 'web-search' || c.mode === 'web') || needsFreshInfo(typed) || wantsTimeInfo(typed) || /https?:\/\//.test(typed) || /^\s*\/(بحث|تصفح|search|browse)\b/.test(typed))
       if (wantWeb) {
         setStage(convId, assistantMsg.id, STAGE_LABEL.search, 'active')
         /* البحث العميق: جولة بحث واحدة واسعة داخل المحرك (مخطط نموذج + ناقد تغطية
@@ -689,7 +693,32 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
            تلوث المصادر. أسئلة الطقس/الوقت خالصة مباشرة أصلًا في المحرك. */
         const isDirectOnlyQ = /(طقس|الجو|حرار|مطر|رياح|weather|forecast)/i.test(typed) || wantsTimeInfo(typed)
         const deep = !isDirectOnlyQ && (activeCap?.pipeline === 'deep-research' || /(قارن|مقارنه|بين .+ و|اخر|أخير|احدث|أحدث|اليوم|نتيجه|عدد الوفيات|عدد سكان)/.test(typed))
-        const queries = [typed]
+        // تصفح ذاتي: النموذج نفسه يبحث في Google ويفتح الصفحات ويقرؤها (أمر /تصفح
+        // أو إعداد aiBrowse أو قدرة الباحث المعمّق) — المصادر هي المفتوحة فعليًا فقط،
+        // وعند تعذر النموذج/جوجل يعود للمسار العادي أدناه كاحتياط.
+        const browseCmd = /^\s*\/(تصفح|browse)\b/i.test(typed)
+        const agentQuery = browseCmd ? (typed.replace(/^\s*\/(تصفح|browse)\s*/i, '').trim() || typed) : typed
+        const agentMode = !isDirectOnlyQ && (browseCmd || settings.aiBrowse || activeCap?.pipeline === 'deep-research')
+        if (agentMode) {
+          try {
+            const ag = await agentBrowseSearch(agentQuery, {
+              askModel: (sys, usr) => callCurrentModel(sys, usr),
+              signal: abortRef.current.signal,
+              onStep: (line, host) => appendSearchThought(convId, assistantMsg.id, line, host),
+              maxSteps: settings.provider === 'local' ? 6 : 10,
+              maxSearches: settings.provider === 'local' ? 3 : 4,
+              maxOpens: 5,
+            })
+            if (ag?.sources?.length) {
+              agentResult = ag
+              notes = ag.notes
+              sources = ag.sources.slice(0, 12)
+              patchAssistant(convId, assistantMsg.id, { sources })
+              appendSearchThought(convId, assistantMsg.id, `اعتمدت على ${ag.sources.length} صفحة فتحتها وقرأتها فعليًا عبر Google — هذه هي المصادر:`)
+            }
+          } catch { agentResult = null }
+        }
+        const queries = agentResult ? [] : [typed]
         const collected = []
         const mergedSources = []
         let lastGroundingText = ''
@@ -751,6 +780,9 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
           } else {
             pushToast(deep ? `بحث عميق — اختيرت أفضل ${sources.length} مصادر وتُصفحت` : `بحث ويب — ${sources.length} مصدراً`, 'ok')
           }
+        } else if (agentResult) {
+          setStage(convId, assistantMsg.id, STAGE_LABEL.search, 'done')
+          pushToast(`بحث النموذج بنفسه عبر Google — فتح ${agentResult.sources.length} صفحة وقرأها`, 'ok')
         } else if (!searchFailed && !cancelRef.current) {
           setStage(convId, assistantMsg.id, STAGE_LABEL.search, 'fail')
           patchAssistant(convId, assistantMsg.id, { searchWarning: 'لم يُرجع البحث نتائج قابلة للاستخدام؛ لم تُستخدم مصادر ويب وسأجيب من معرفتي.' })
@@ -772,6 +804,10 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
           const rows = (d.rates || []).map((r) => `| ${r.code} | ${r.rate} |`).join('\n')
           finalText = `### 💱 أسعار الصرف\n\n**التاريخ:** ${d.date || ''} — **الأساس:** 1 ${d.base || ''}\n\n| العملة | مقابل 1 ${d.base || ''} |\n|---|---|\n${rows}\n\n_بيانات Frankfurter المرجعية اليومية (لا تشمل رسوم التحويل لدى البنوك/الصرافين)._`
         }
+        patchAssistant(convId, assistantMsg.id, { content: finalText, streaming: false })
+      } else if (agentResult) {
+        // إجابة الوكيل المتصفح نفسه: من الصفحات المفتوحة فقط وباستشهاداتها
+        finalText = agentResult.answer || agentResult.notes || ''
         patchAssistant(convId, assistantMsg.id, { content: finalText, streaming: false })
       } else if (localToolText) {
         patchAssistant(convId, assistantMsg.id, { content: localToolText, streaming: false })

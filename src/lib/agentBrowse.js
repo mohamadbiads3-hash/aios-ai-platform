@@ -1,0 +1,225 @@
+/**
+ * وكيل تصفح ذاتي عبر Google فقط: النموذج نفسه (محلي Ollama أو سحابي بمفتاح
+ * المستخدم) يقرر متى يبحث، وبأي استعلام، وأي رابط يفتح — والنظام ينفّذ فقط:
+ *   بحث Google ← عرض النتائج على النموذج ← فتح الصفحة وقراءة نصها الكامل
+ *   ← تكرار حتى يقرر النموذج الإنهاء بإجابة مستشهدة بالصفحات المفتوحة فقط.
+ * أداة البحث هنا Google حصرًا: Custom Search API الرسمي (بمفتاح الخادم
+ * GOOGLE_CSE_API_KEY/CX إن ضُبط) + أخبار Google RSS. جلب google.com/search
+ * مباشرة محجوب آليًا (صفحة إعادة توجيه JS بلا نتائج — مُتحقق منه حيًّا) فلا يُكشط.
+ * لا تُقبل روابط مختلقة: الفتح مقيد بما ظهر في نتائج بحث الوكيل نفسه،
+ * والمصادر المعروضة هي الصفحات المفتوحة والمقروءة فعليًا حصرًا.
+ */
+import { http } from './http.js'
+import { fetchUrlText, normAr } from '../weblive.js'
+import { sanitizeSearchQuery } from './searchEngine.js'
+
+function apiBase() {
+  return globalThis.__AIOS_API_BASE__ ?? (typeof location !== 'undefined' ? location.origin : 'http://127.0.0.1:8787')
+}
+
+function hostOf(url) {
+  try { return new URL(String(url || '')).hostname.replace(/^www\./, '') } catch { return '' }
+}
+
+/** يحلّل رد النموذج إلى إجراء منظم (search/open/finish) أو null. */
+export function parseAgentAction(text) {
+  const m = String(text || '').match(/\{[\s\S]*\}/)
+  if (!m) return null
+  try {
+    const j = JSON.parse(m[0])
+    const action = String(j?.action || '').trim().toLowerCase()
+    if (!['search', 'open', 'finish'].includes(action)) return null
+    return {
+      action,
+      query: String(j.query || j.q || '').trim(),
+      url: String(j.url || '').trim(),
+      answer: String(j.answer || '').trim(),
+    }
+  } catch { return null }
+}
+
+/** أداة بحث الوكيل: Google فقط — Custom Search الرسمي (إن ضُبط مفتاحه) + أخبار Google. */
+async function searchWebRaw(q, signal) {
+  const term = sanitizeSearchQuery(q)
+  if (!term) return []
+  const fetchEngine = async (engine) => {
+    const data = await http.getJSON(
+      `${apiBase()}/api/search?q=${encodeURIComponent(term)}&engine=${engine}&lang=ar`,
+      { signal, timeoutMs: 30000 },
+    )
+    return (Array.isArray(data?.items) ? data.items : []).map((it) => ({
+      title: String(it.title || it.url || ''),
+      url: String(it.url || ''),
+      snippet: String(it.snippet || ''),
+      host: String(it.host || hostOf(it.url || '')),
+      via: it.via || engine,
+    })).filter((it) => /^https?:\/\//i.test(it.url))
+  }
+  const settled = await Promise.allSettled([fetchEngine('googlecse'), fetchEngine('googlenews')])
+  const seen = new Set()
+  const out = []
+  for (const s of settled) {
+    if (s.status !== 'fulfilled') continue
+    for (const it of s.value) {
+      const key = it.url.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push(it)
+    }
+  }
+  return out
+}
+
+async function callModel(askModel, sys, usr, timeoutMs = 45000) {
+  return Promise.race([
+    askModel(sys, usr),
+    new Promise((_, reject) => {
+      const timer = setTimeout(() => reject(new Error('agent-model-timeout')), timeoutMs)
+      try { timer?.unref?.() } catch { /* متصفح: مؤقت رقمي بلا unref */ }
+    }),
+  ])
+}
+
+const AGENT_SYSTEM = `أنت وكيل بحث يتصفح الويب بنفسه عبر أدوات نظام تمنحك نتائج بحث وصفحات مفتوحة.
+أجب دائمًا بـ JSON واحد فقط دون أي شرح خارجه، بأحد الأشكال:
+{"action":"search","query":"استعلام بحث قصير بصياغة محرك بحث"}
+{"action":"open","url":"الرابط الحرفي من آخر نتائج البحث المعروضة"}
+{"action":"finish","answer":"إجابة كاملة بالعربية مستشهدة بأرقام الصفحات المفتوحة [1] [2] عند كل ادعاء"}
+قواعد صارمة:
+- لا تخترع روابط أبدًا: الفتح فقط لروابط ظهرت حرفيًا في آخر نتائج البحث.
+- ابحث بلغات وصياغات متنوعة عند الحاجة (عربي/إنجليزي، مرادفات، أسماء رسمية).
+- افتح المصادر الأصلية والرسمية أولًا، وقارن بين الصفحات عند التعارض.
+- لا تنهِ قبل فتح صفحة واحدة على الأقل تقرأها فعليًا.
+- إجابتك النهائية من الصفحات المفتوحة فقط، مع استشهاد [رقم] لكل معلومة.`
+
+/**
+ * حلقة التصفح الذاتي. يعيد { answer, notes, sources, visitedCount, searches }
+ * حيث sources هي الصفحات المفتوحة فعليًا فقط، أو null عند تعذر النموذج/عدم فتح شيء.
+ */
+export async function agentBrowseSearch(query, { askModel, signal, onStep, maxSteps = 10, maxSearches = 4, maxOpens = 5 } = {}) {
+  if (typeof askModel !== 'function') return null
+  const question = sanitizeSearchQuery(query)
+  if (!question) return null
+  const visited = []
+  const openedUrls = new Set()
+  const presented = new Map()
+  const searchesDone = []
+  let lastResults = []
+  let searches = 0
+  let badResponses = 0
+  let feedback = ''
+  let answer = ''
+  const step = (line, host) => { try { onStep?.(line, host) } catch { /* ignore */ } }
+
+  for (let stepIdx = 0; stepIdx < maxSteps && !answer; stepIdx += 1) {
+    if (signal?.aborted) return null
+    const visitedText = visited.length
+      ? visited.map((v, i) => `[${i + 1}] ${v.title} (${v.url})\n${v.text.slice(0, 2500)}`).join('\n\n')
+      : '(لم تُفتح أي صفحة بعد)'
+    const resultsText = lastResults.length
+      ? lastResults.map((r, i) => `${i + 1}. [${r.host}] ${r.title} — ${r.snippet.slice(0, 150)}\n   ${r.url}`).join('\n')
+      : '(لا نتائج بحث حالية — ابحث أولًا)'
+    const usr = `السؤال: ${question}\n\nعمليات بحث سابقة: ${searchesDone.join(' | ') || 'لا شيء'}\n\nالصفحات المفتوحة والمقروءة:\n${visitedText}\n\nآخر نتائج البحث المرشحة للفتح:\n${resultsText}\n\n${feedback ? `ملاحظة تنفيذية: ${feedback}\n` : ''}اختر الخطوة التالية بـJSON واحد فقط.`
+    let action = null
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      const text = await callModel(askModel, AGENT_SYSTEM, usr, 45000)
+      action = parseAgentAction(text)
+    } catch (e) {
+      if (signal?.aborted) return null
+      badResponses += 1
+      feedback = `تعذّر استدعاء النموذج (${e?.message || 'خطأ'}). حاول خطوة أبسط أو أنهِ إن كانت لديك صفحات مفتوحة.`
+      if (badResponses >= 2) break
+      continue
+    }
+    if (!action) {
+      badResponses += 1
+      feedback = 'ردك السابق لم يكن JSON صالحًا. أعد الرد بـJSON واحد فقط كما في التعليمات.'
+      if (badResponses >= 2) break
+      // eslint-disable-next-line no-continue
+      continue
+    }
+    badResponses = 0
+
+    if (action.action === 'finish') {
+      if (!visited.length) {
+        feedback = 'لا يمكنك الإنهاء قبل فتح صفحة واحدة على الأقل وقراءتها.'
+        continue
+      }
+      answer = action.answer
+      break
+    }
+
+    if (action.action === 'search') {
+      const q2 = sanitizeSearchQuery(action.query)
+      if (!q2) { feedback = 'استعلام البحث فارغ. اكتب استعلامًا محددًا.'; continue }
+      if (searches >= maxSearches) { feedback = `بلغت حد البحث (${maxSearches}). افتح من النتائج الحالية أو أنهِ بـfinish.`; continue }
+      if (searchesDone.some((s) => normAr(s) === normAr(q2))) { feedback = 'كررت نفس الاستعلام. جرّب صياغة أو زاوية مختلفة.'; continue }
+      searches += 1
+      searchesDone.push(q2)
+      step(`بحثتُ (بقرار النموذج) عن: ${q2}`)
+      // eslint-disable-next-line no-await-in-loop
+      lastResults = await searchWebRaw(q2, signal).catch(() => [])
+      presented.clear()
+      for (const r of lastResults.slice(0, 30)) presented.set(r.url.toLowerCase(), r)
+      lastResults = lastResults.slice(0, 30)
+      step(`وجدت ${lastResults.length} نتيجة — أقرأ العناوين لاختيار ما أفتحه`)
+      feedback = lastResults.length ? '' : 'البحث لم يعد نتائج؛ جرّب صياغة أخرى.'
+      continue
+    }
+
+    // action === 'open'
+    const known = presented.get(String(action.url || '').trim().toLowerCase())
+    if (!known) {
+      feedback = 'الرابط المطلوب ليس من آخر نتائج البحث المعروضة. انسخ رابطه حرفيًا من القائمة.'
+      continue
+    }
+    if (openedUrls.has(known.url.toLowerCase())) {
+      feedback = 'فتحت هذا الرابط من قبل وقرأته. افتح رابطًا آخر أو أنهِ.'
+      continue
+    }
+    if (visited.length >= maxOpens) {
+      feedback = `بلغت حد الصفحات المفتوحة (${maxOpens}). أنهِ الإجابة الآن بـfinish.`
+      continue
+    }
+    step(`فتحتُ ${known.host} — ${known.title}`, known.host)
+    // eslint-disable-next-line no-await-in-loop
+    const page = await fetchUrlText(known.url, { signal }).catch(() => null)
+    if (!page?.notes) {
+      feedback = 'تعذّر فتح الصفحة أو قراءتها. اختر رابطًا آخر.'
+      step(`تعذّر فتح ${known.host} — أجرّب رابطًا آخر`, known.host)
+      continue
+    }
+    openedUrls.add(known.url.toLowerCase())
+    visited.push({
+      url: known.url,
+      title: String(page.title || known.title || known.host),
+      host: known.host,
+      text: String(page.notes).slice(0, 9000),
+    })
+    feedback = ''
+  }
+
+  if (!visited.length) return null
+  if (!answer) {
+    // توليف نهائي واحد من الصفحات المفتوحة فقط (عند نفاد الخطوات أو إنهاء فارغ)
+    try {
+      const visitedText = visited.map((v, i) => `[${i + 1}] ${v.title} (${v.url})\n${v.text.slice(0, 3000)}`).join('\n\n')
+      const text = await callModel(
+        askModel,
+        'أنت باحث. أجب عن السؤال من الصفحات المفتوحة التالية فقط، مستشهدًا بأرقامها [1] [2] عند كل ادعاء، وصارح بما لا تغطيه الصفحات. لا تخترع أي معلومة أو رابط.',
+        `السؤال: ${question}\n\nالصفحات المفتوحة:\n${visitedText}\n\nأعد الإجابة النهائية فقط.`,
+        45000,
+      )
+      answer = String(text || '').trim()
+    } catch { /* answer يبقى فارغًا وسيعرض العميل النصوص نفسها */ }
+  }
+
+  return {
+    answer,
+    notes: visited.map((v, i) => `[${i + 1}] ${v.title} (${v.url})\n${v.text.slice(0, 3000)}`).join('\n\n'),
+    sources: visited.map((v) => ({ title: v.title, url: v.url, host: v.host })),
+    visitedCount: visited.length,
+    searches,
+  }
+}

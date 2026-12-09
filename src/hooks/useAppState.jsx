@@ -14,6 +14,7 @@ const DEFAULT_SETTINGS = {
   numCtx: 16384,
   webSearch: true,
   googleGrounding: false, // بحث جوجل الأصلي داخل Gemini (Grounding) — يبحث النموذج بنفسه
+  aiBrowse: false, // الذكاء يتصفح بنفسه عبر Google: يبحث ويفتح الصفحات ويقرؤها بنفسه
   autoSpeak: false,
   showThinking: true, // تفكير النموذج والبحث ظاهر افتراضيًا — يُخفى فقط بطلب صريح
   autoRoute: true,
