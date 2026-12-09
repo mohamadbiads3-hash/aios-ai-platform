@@ -144,8 +144,9 @@ export async function weatherLookup(query) {
       const data = await http.getJSON(
         `https://api.open-meteo.com/v1/forecast?latitude=${city.latitude}&longitude=${city.longitude}` +
           '&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m' +
-          '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max' +
-          '&timezone=auto&forecast_days=3',
+          '&hourly=temperature_2m,precipitation_probability,weather_code' +
+          '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max' +
+          '&timezone=auto&forecast_days=7',
       )
       const cur = data?.current
       if (!cur) continue
@@ -165,10 +166,45 @@ export async function weatherLookup(query) {
         }
       }
       lines.push(`- وقت القياس: ${cur.time || new Date().toISOString()} (توقيت ${data.timezone || 'المدينة'})`)
+      // بيانات منظمة لبطاقة الطقس على نمط جوجل (ساعات وأيام) دون تغيير النص أعلاه
+      let hourly = []
+      const hourlyRaw = data?.hourly
+      if (Array.isArray(hourlyRaw?.time) && hourlyRaw.time.length) {
+        const nowIso = String(cur.time || '')
+        let startIdx = hourlyRaw.time.findIndex((t) => String(t) >= nowIso)
+        if (startIdx < 0) startIdx = 0
+        hourly = hourlyRaw.time.slice(startIdx, startIdx + 12).map((t, j) => ({
+          time: t,
+          temp: round(hourlyRaw.temperature_2m?.[startIdx + j]),
+          pop: round(hourlyRaw.precipitation_probability?.[startIdx + j] ?? 0),
+          code: hourlyRaw.weather_code?.[startIdx + j],
+        }))
+      }
       return {
         kind: 'weather',
         title: `الطقس — ${cityName}`,
         notes: lines.join('\n'),
+        data: {
+          place: label,
+          timezone: data.timezone || '',
+          current: {
+            temp: round(cur.temperature_2m),
+            feels: round(cur.apparent_temperature),
+            humidity: round(cur.relative_humidity_2m),
+            wind: round(cur.wind_speed_10m),
+            code: cur.weather_code,
+            time: cur.time || '',
+            text: codeText(cur.weather_code),
+          },
+          daily: daily?.time?.length ? {
+            time: daily.time,
+            code: daily.weather_code || [],
+            min: daily.temperature_2m_min || [],
+            max: daily.temperature_2m_max || [],
+            pop: daily.precipitation_probability_max || [],
+          } : null,
+          hourly,
+        },
         sources: [
           { title: `توقّعات Open-Meteo لـ${cityName}`, url: 'https://open-meteo.com/', host: 'open-meteo.com' },
           { title: `ويكيبيديا: ${cityName}`, url: `https://ar.wikipedia.org/wiki/${encodeURIComponent(cityName)}`, host: 'ar.wikipedia.org' },

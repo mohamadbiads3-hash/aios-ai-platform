@@ -84,6 +84,8 @@ test('weatherLookup resolves باقة الغربية by best geocoding match, no
   assert.ok(result, 'expected weather result for Baqa al-Gharbiyye')
   assert.match(result.notes, /باقة الغربية/)
   assert.match(result.notes, /21°م/)
+  assert.equal(result.data?.current?.temp, 21)
+  assert.match(result.data?.place || '', /باقة الغربية/)
   assert.doesNotMatch(result.notes, /باقة الحطب/)
   const firstGeo = calls.find((u) => u.includes('geocoding-api'))
   assert.equal(new URL(firstGeo).searchParams.get('name'), 'باقة الغربية')

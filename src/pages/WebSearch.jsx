@@ -127,6 +127,7 @@ function rankSerpItems(items, q) {
   const scored = (items || []).map((it, i) => {
     let score = conceptCoverageScore(`${it.title} ${it.snippet}`, tokens) * 2 - i * 0.01
     if (newsy && (it.via === 'news' || it.via === 'googlenews' || it.via === 'bingnews' || it.via === 'gdelt')) score += 1.0
+    if (it.via === 'googlecse') score += 1.5 // نتائج Google الرسمية أولًا عند تفعيل مفتاحها
     if (newsy && it.via === 'wiki') score -= 0.15
     // عنوان مطابق تمامًا لكيان السؤال («نابلس») قبل عناوين تحويه عرضًا (قرى نابلس)
     const ct = cleanTitle(it.title)
@@ -199,6 +200,84 @@ function Favicon({ host }) {
   )
 }
 
+const WEATHER_ICONS = {
+  0: '☀️', 1: '🌤️', 2: '⛅', 3: '☁️', 45: '🌫️', 48: '🌫️', 51: '🌦️', 53: '🌦️', 55: '🌦️',
+  56: '🌧️', 57: '🌧️', 61: '🌦️', 63: '🌧️', 65: '🌧️', 66: '🌧️', 67: '🌧️', 71: '❄️', 73: '❄️',
+  75: '❄️', 77: '🌨️', 80: '🌦️', 81: '🌧️', 82: '🌧️', 85: '🌨️', 86: '🌨️', 95: '⛈️', 96: '⛈️', 99: '⛈️',
+}
+function weatherIcon(code) { return WEATHER_ICONS[code] || '🌤️' }
+
+/** بطاقة طقس على نمط Google: حرارة كبيرة الآن + ساعات قادمة + أيام، من Open-Meteo. */
+function WeatherWidget({ card }) {
+  const d = card.data || {}
+  const cur = d.current
+  if (!cur) return null
+  const dayName = (iso) => {
+    try { return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'long' }).format(new Date(`${String(iso).slice(0, 10)}T12:00:00`)) } catch { return String(iso || '') }
+  }
+  return (
+    <article className="mt-4 rounded-3xl glass p-5 border-white/10" aria-label={card.title}>
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h2 className="text-[15px] font-bold text-slate-100 truncate">{d.place || card.title}</h2>
+          <p className="mt-0.5 text-[12px] text-slate-400">
+            {cur.text}{cur.time ? ` · ${String(cur.time).replace('T', ' ').slice(0, 16)}` : ''}
+          </p>
+        </div>
+        <div className="shrink-0 flex items-center gap-2" dir="ltr">
+          <span className="text-[26px] leading-none">{weatherIcon(cur.code)}</span>
+          <span className="text-[44px] leading-none font-light text-white">{cur.temp}°</span>
+        </div>
+      </div>
+      <p className="mt-2 text-[12px] text-slate-400">
+        محسوسة {cur.feels}° · الرطوبة {cur.humidity}% · الرياح {cur.wind} كم/س
+        {typeof d.daily?.pop?.[0] === 'number' ? ` · مطر اليوم ${Math.round(d.daily.pop[0])}%` : ''}
+      </p>
+      {!!d.hourly?.length && (
+        <div className="mt-4 flex gap-4 overflow-x-auto scroll-thin pb-1" aria-label="طقس الساعات القادمة">
+          {d.hourly.map((h, i) => (
+            <div key={`${h.time}-${i}`} className="flex flex-col items-center gap-1 shrink-0 min-w-[54px]">
+              <span className="text-[10.5px] text-slate-400" dir="ltr">{String(h.time).slice(11, 16)}</span>
+              <span className="text-[19px]">{weatherIcon(h.code)}</span>
+              <span className="text-[12px] font-bold text-slate-100">{h.temp}°</span>
+              {!!h.pop && <span className="text-[9.5px] text-sky-300">💧{h.pop}%</span>}
+            </div>
+          ))}
+        </div>
+      )}
+      {!!d.daily?.time?.length && (
+        <div className="mt-4 pt-3 border-t border-white/[0.07] flex gap-5 overflow-x-auto scroll-thin pb-1" aria-label="طقس الأيام القادمة">
+          {d.daily.time.map((t, i) => (
+            <div key={t} className="flex flex-col items-center gap-1 shrink-0 min-w-[58px]">
+              <span className="text-[11px] font-semibold text-slate-300">{i === 0 ? 'اليوم' : dayName(t)}</span>
+              <span className="text-[19px]">{weatherIcon(d.daily.code?.[i])}</span>
+              <span className="text-[11.5px] text-slate-300">
+                <b className="text-white">{Math.round(d.daily.max?.[i] ?? 0)}°</b>{' '}
+                <span className="text-slate-500">{Math.round(d.daily.min?.[i] ?? 0)}°</span>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      {!!card.sources?.length && (
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {card.sources.map((s) => (
+            <a
+              key={s.url}
+              href={s.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-full bg-white/[0.05] border border-white/[0.08] text-[11.5px] font-semibold text-sky-300 hover:bg-white/[0.09] transition-colors"
+            >
+              <Favicon host={s.host || hostOf(s.url)} /> {s.host || hostOf(s.url)}
+            </a>
+          ))}
+        </div>
+      )}
+    </article>
+  )
+}
+
 function loadHistory() {
   try {
     const raw = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]')
@@ -223,6 +302,9 @@ export default function WebSearch() {
   const [deepResult, setDeepResult] = useState(null)
   const [deepError, setDeepError] = useState('')
   const [agentTrace, setAgentTrace] = useState([])
+  const [listening, setListening] = useState(false)
+  const [speechSupported] = useState(() => typeof window !== 'undefined' && !!(window.SpeechRecognition || window.webkitSpeechRecognition))
+  const recogRef = useRef(null)
   const abortRef = useRef(null)
   const deepAbortRef = useRef(null)
   const startedRef = useRef(false)
@@ -382,6 +464,30 @@ export default function WebSearch() {
     }
   }
 
+  const toggleMic = () => {
+    if (listening) {
+      try { recogRef.current?.stop() } catch { /* ignore */ }
+      return
+    }
+    const SR = typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null
+    if (!SR) return
+    const rec = new SR()
+    rec.lang = 'ar-SA'
+    rec.interimResults = false
+    rec.onresult = (ev) => {
+      const transcript = ev.results?.[0]?.[0]?.transcript || ''
+      if (transcript.trim()) {
+        setInput(transcript.trim())
+        runSearch(transcript.trim(), mode)
+      }
+    }
+    rec.onend = () => setListening(false)
+    rec.onerror = () => setListening(false)
+    recogRef.current = rec
+    setListening(true)
+    try { rec.start() } catch { setListening(false) }
+  }
+
   const submit = (e) => {
     e.preventDefault()
     runSearch(input, mode)
@@ -399,19 +505,18 @@ export default function WebSearch() {
       <div className={`mx-auto w-full max-w-3xl px-4 pb-16 ${hasResults ? 'pt-5' : 'pt-[12vh]'}`}>
         {/* الترويسة والبحث */}
         {!hasResults && (
-          <div className="text-center mb-6">
-            <div className="mx-auto w-14 h-14 rounded-2xl grad-primary flex items-center justify-center shadow-[0_10px_30px_-10px_rgba(59,130,246,.9)]">
-              <Icon name="Search" size={26} className="text-white" strokeWidth={2.4} />
-            </div>
-            <h1 className="mt-4 text-[26px] font-black text-white leading-tight">محرك البحث</h1>
-            <p className="mt-1.5 text-[13px] text-slate-400 leading-relaxed">
+          <div className="text-center mb-7">
+            <h1 dir="ltr" aria-label="بحثنا — محرك البحث" className="text-[64px] leading-none font-black tracking-tight select-none">
+              <span className="text-sky-400">ب</span><span className="text-rose-400">ح</span><span className="text-amber-300">ث</span><span className="text-sky-400">ن</span><span className="text-emerald-400">ا</span>
+            </h1>
+            <p className="mt-3 text-[13px] text-slate-400 leading-relaxed">
               بحث في الويب المفتوح كله — أخبار ومواقع رسمية وموسوعات — بصياغتك الطبيعية أو بكلمات بحث قصيرة.
             </p>
           </div>
         )}
 
         <form onSubmit={submit} role="search" className="flex items-center gap-2">
-          <label className="flex-1 flex items-center gap-2.5 min-h-[54px] px-4 rounded-2xl glass focus-within:border-indigo-400/40 transition-colors">
+          <label className="flex-1 flex items-center gap-2.5 min-h-[56px] px-5 rounded-full glass shadow-[0_2px_18px_rgba(0,0,0,0.35)] focus-within:border-indigo-400/40 transition-colors">
             <Icon name="Search" size={19} className="text-slate-400 shrink-0" />
             <span className="sr-only">ابحث في الويب</span>
             <input
@@ -431,11 +536,22 @@ export default function WebSearch() {
                 <Icon name="X" size={16} />
               </button>
             )}
+            {speechSupported && (
+              <button
+                type="button"
+                onClick={toggleMic}
+                aria-label={listening ? 'إيقاف الاستماع' : 'بحث صوتي'}
+                aria-pressed={listening}
+                className={`p-2 rounded-full transition-colors shrink-0 ${listening ? 'text-rose-300 bg-rose-500/15' : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.06]'}`}
+              >
+                <Icon name="Mic" size={18} />
+              </button>
+            )}
           </label>
           <button
             type="submit"
             disabled={loading || !input.trim()}
-            className="btn-primary min-h-[54px] px-5 rounded-2xl text-white text-[14px] font-bold disabled:opacity-40 shrink-0"
+            className="btn-primary min-h-[54px] px-6 rounded-full text-white text-[14px] font-bold disabled:opacity-40 shrink-0"
           >
             {loading ? 'جارٍ البحث…' : 'بحث'}
           </button>
@@ -491,7 +607,7 @@ export default function WebSearch() {
         {hasResults && (
           <section aria-label="نتائج البحث">
             {/* التبويبات */}
-            <div className="mt-4 flex flex-wrap items-center gap-1.5 border-b border-white/[0.07] pb-3" role="tablist" aria-label="نوع النتائج">
+            <div className="mt-4 flex flex-wrap items-center gap-1 border-b border-white/[0.07]" role="tablist" aria-label="نوع النتائج">
               {TABS.map((t) => (
                 <button
                   key={t.id}
@@ -501,8 +617,8 @@ export default function WebSearch() {
                   onClick={() => switchMode(t.id)}
                   disabled={loading}
                   className={[
-                    'min-h-[42px] px-4 rounded-full text-[13px] font-bold transition-colors disabled:opacity-40',
-                    mode === t.id ? 'bg-indigo-500/20 text-indigo-100 border border-indigo-400/30' : 'text-slate-400 hover:text-slate-100 bg-white/[0.03] border border-transparent',
+                    'min-h-[44px] px-3.5 -mb-px border-b-[3px] text-[13px] font-bold transition-colors disabled:opacity-40',
+                    mode === t.id ? 'text-white border-sky-300' : 'text-slate-400 hover:text-slate-100 border-transparent',
                   ].join(' ')}
                 >
                   {t.label}
@@ -526,7 +642,9 @@ export default function WebSearch() {
             </p>
 
             {/* بطاقة مباشرة: طقس/وقت/عملات */}
-            {directCard && (
+            {directCard?.kind === 'weather' && directCard.data?.current ? (
+              <WeatherWidget card={directCard} />
+            ) : directCard ? (
               <article className="mt-4 rounded-2xl glass p-4 border-emerald-400/20">
                 <h2 className="text-[14px] font-extrabold text-emerald-100 flex items-center gap-2">
                   <Icon name="Zap" size={15} className="text-emerald-300" /> {directCard.title}
@@ -552,7 +670,7 @@ export default function WebSearch() {
                   </div>
                 )}
               </article>
-            )}
+            ) : null}
 
             {loading && (
               <div className="mt-8 flex items-center justify-center gap-2 text-[13px] text-slate-400" role="status">
