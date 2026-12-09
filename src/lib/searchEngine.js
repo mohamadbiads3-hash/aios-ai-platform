@@ -53,9 +53,9 @@ const DEEP_SLEEP_MS = 250
 const SEARCH_BUDGET_MS = 45000
 // كاش قصير جدًا (10 ثوانٍ) لالتقاط التكرار اللحظي فقط — كل سؤال جديد يبحث من جديد
 const SEARCH_CACHE_TTL_MS = 10 * 1000
-// حوض المرشحين قبل الاختيار: البحث يجمع عشرات/مئات النتائج من كل المنصات،
+// حوض المرشحين قبل الاختيار: البحث يجمع مئات النتائج من كل المنصات بلا سقف ضيق،
 // ثم يختار النموذج أفضل 5 منها (لا تُعرض النتائج الأولى كما هي).
-const CANDIDATE_LIMIT = 120
+const CANDIDATE_LIMIT = 250
 const SELECTED_SOURCES_LIMIT = 5
 const searchCache = new Map()
 const deadPlatforms = new Map() // kind -> {until, fails} (circuit breaker مع إعادة محاولة دورية)
@@ -686,7 +686,7 @@ export async function searxngDirect(q, { signal } = {}) {
       if (!/json/i.test(res.contentType || '')) return []
       const data = JSON.parse(res.body)
       const results = Array.isArray(data?.results) ? data.results : []
-      return results.filter((r) => /^https?:\/\//i.test(String(r.url || ''))).slice(0, 10)
+      return results.filter((r) => /^https?:\/\//i.test(String(r.url || ''))).slice(0, 20)
         .map((r) => ({ title: String(r.title || r.url), url: String(r.url), snippet: String(r.content || r.snippet || ''), engine: String(r.engine || '') }))
     } catch { return [] }
   }
@@ -1076,15 +1076,15 @@ function topDiverseSources(candidates, limit = SELECTED_SOURCES_LIMIT) {
  * فيختار بالمعنى وتغطية الأجزاء والموثوقية، مع إصلاح حتمي لأي جزء غير مغطى
  * واحتياطي حتمي (الأعلى درجة بتنويع المضيفين) عند غياب النموذج أو بطئه.
  */
-export async function selectBestFiveSources(candidates, { query, askModel, signal, timeoutMs = 20000, partTokens = [], intents = [] } = {}) {
+export async function selectBestFiveSources(candidates, { query, askModel, signal, timeoutMs = 20000, partTokens = [], intents = [], selectionLimit = 120 } = {}) {
   const pool = Array.isArray(candidates) ? candidates : []
   if (!pool.length) return []
   let selected = topDiverseSources(pool, SELECTED_SOURCES_LIMIT)
   if (typeof askModel === 'function' && pool.length > SELECTED_SOURCES_LIMIT && !signal?.aborted) {
     try {
-      const list = pool.slice(0, 80)
+      const list = pool.slice(0, Math.max(SELECTED_SOURCES_LIMIT, selectionLimit || 120))
       const lines = list.map((m, i) => {
-        const snippet = String(m.notes || '').replace(/\s+/g, ' ').trim().slice(0, 150)
+        const snippet = String(m.notes || '').replace(/\s+/g, ' ').trim().slice(0, 110)
         return `${i + 1}. [${m.host || 'web'}] ${String(m.title || '').replace(/\s+/g, ' ').slice(0, 120)} — ${snippet}`
       })
       const sys = 'أنت محرّر أبحاث. اختر أفضل المصادر للإجابة عن سؤال المستخدم من القائمة المرقمة. فضّل المصادر الأصلية والرسمية والحديثة ذات الصلة المباشرة، وتجنّب التكرار والمضيف نفسه ما أمكن، وغطِّ كل أجزاء السؤال. أعد فقط أرقام الاختيارات مرتبة من الأفضل إلى الأضعف (حتى 5 أرقام)، دون أي شرح.'
@@ -1177,7 +1177,7 @@ export function flattenCollectedResults(list) {
 }
 
 export async function deepWebSearch(query, options = {}) {
-  const { signal, deep = false, maxSources = 16, askModel } = options
+  const { signal, deep = false, maxSources = 16, askModel, selectionLimit = 120 } = options
   const q = sanitizeSearchQuery(query)
   if (!q) return null
   if (signal?.aborted) return null
@@ -1317,7 +1317,8 @@ export async function deepWebSearch(query, options = {}) {
 
   let merged = mergeSources(flattenCollectedResults(collected), semanticTokens, intents, CANDIDATE_LIMIT)
   // فلترة دقة: حذف الضجيج دون عتبة الصلة (مع بقاء المباشر دائمًا)
-  merged = merged.filter((m) => passesRelevance(m, semanticTokens, intents, 0.12, queryForTokens))
+  // بلا فلترة مطابقة حرفية: كل المرشحين يبقون في الحوض مرتّبين بالدرجة،
+  // والنموذج يختار منهم بالمعنى — الفلترة القديمة كانت تسقط نتائج صحيحة كثيرة.
   const partTokens = parts.map((p) => tokensOf(p)).filter((t) => t.length)
   merged = ensurePartCoverage(merged, partTokens, CANDIDATE_LIMIT)
   let coveredParts = partTokens.filter((pt) => merged.some((m) => conceptCoverageScore(m.notes, pt) >= 0.5)).length
@@ -1344,7 +1345,8 @@ export async function deepWebSearch(query, options = {}) {
       for (const s of jobs) if (s?.notes) collected.push(s)
     }))
     merged = mergeSources(flattenCollectedResults(collected), semanticTokens, intents, CANDIDATE_LIMIT)
-    merged = merged.filter((m) => passesRelevance(m, semanticTokens, intents, 0.12, queryForTokens))
+    // بلا فلترة مطابقة حرفية: كل المرشحين يبقون في الحوض مرتّبين بالدرجة،
+  // والنموذج يختار منهم بالمعنى — الفلترة القديمة كانت تسقط نتائج صحيحة كثيرة.
     merged = ensurePartCoverage(merged, partTokens, CANDIDATE_LIMIT)
     coveredParts = partTokens.filter((pt) => merged.some((m) => conceptCoverageScore(m.notes, pt) >= 0.5)).length
     coverage = partTokens.length ? coveredParts / partTokens.length : (merged[0]?.score || 0)
@@ -1374,7 +1376,8 @@ export async function deepWebSearch(query, options = {}) {
       for (const s of jobs) if (s?.notes) collected.push(s)
     }))
     merged = mergeSources(flattenCollectedResults(collected), semanticTokens, intents, CANDIDATE_LIMIT)
-    merged = merged.filter((m) => passesRelevance(m, semanticTokens, intents, 0.12, queryForTokens))
+    // بلا فلترة مطابقة حرفية: كل المرشحين يبقون في الحوض مرتّبين بالدرجة،
+  // والنموذج يختار منهم بالمعنى — الفلترة القديمة كانت تسقط نتائج صحيحة كثيرة.
     merged = ensurePartCoverage(merged, partTokens, CANDIDATE_LIMIT)
     coveredParts = partTokens.filter((pt) => merged.some((m) => conceptCoverageScore(m.notes, pt) >= 0.5)).length
     coverage = partTokens.length ? coveredParts / partTokens.length : (merged[0]?.score || 0)
@@ -1392,6 +1395,7 @@ export async function deepWebSearch(query, options = {}) {
     timeoutMs: deep ? 25000 : 18000,
     partTokens,
     intents,
+    selectionLimit,
   }).catch(() => candidatePool.slice(0, SELECTED_SOURCES_LIMIT))
   const finalSources = (selectedSources.length ? selectedSources : candidatePool.slice(0, SELECTED_SOURCES_LIMIT)).filter((m) => m.url)
 

@@ -698,7 +698,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
           if (abortRef.current?.signal?.aborted) break
           try {
             // eslint-disable-next-line no-await-in-loop
-            const look = await webLookup(queries[r], { signal: abortRef.current.signal, deep, groundingFallback: !!settings.googleGrounding, askModel: (sys, usr) => callCurrentModel(sys, usr) })
+            const look = await webLookup(queries[r], { signal: abortRef.current.signal, deep, groundingFallback: !!settings.googleGrounding, askModel: (sys, usr) => callCurrentModel(sys, usr), selectionLimit: settings.provider === 'local' ? 40 : 150 })
             // احتياطي Gemini Grounding: عند ضعف/غياب نتائج SearXNG والبحث العميق
             if (look.via === 'needs-grounding' && settings.googleGrounding && settings.cloudProvider === 'gemini' && settings.cloudModel) {
               try {

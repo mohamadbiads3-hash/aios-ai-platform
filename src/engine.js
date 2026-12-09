@@ -1148,7 +1148,7 @@ export function extractUrls(text) {
  * جلب معلومات حديثة فعلياً من الويب ثم إرجاعها كنص مرجعي.
  * يُستخدم مع النماذج المحلية التي لا تصل إلى الشبكة: النتائج تُضخّ في سياقها.
  */
-export async function webLookup(query, { signal, deep = false, groundingFallback = false, askModel } = {}) {
+export async function webLookup(query, { signal, deep = false, groundingFallback = false, askModel, selectionLimit } = {}) {
   let warning = ''
   if (signal?.aborted) throw new LocalError('أُلغي البحث', 'ABORTED')
   /* بحث عميق متعدد المنصات أولًا (SearXNG الأساسي عبر deepWebSearch): يخطّط
@@ -1156,7 +1156,7 @@ export async function webLookup(query, { signal, deep = false, groundingFallback
    * المواقع الرسمية بالتوازي، يُقيّم الصلة والتغطية، ويُعيد الصياغة عند ضعف
    * الصلة — ثم يُرجع حزمة مصادر مصنّفة بدل مصدر واحد. */
   try {
-    const deepRes = await deepWebSearch(query, { signal, deep, askModel })
+    const deepRes = await deepWebSearch(query, { signal, deep, askModel, selectionLimit })
     if (deepRes?.notes) {
       // تمرير kind لتصنيف النتائج المباشرة (طقس/عملات/وقت) كإجابات فورية في المحادثة
       const via = ['weather', 'time', 'currency'].includes(deepRes.kind) ? deepRes.kind : deepRes.kind || 'web-deep'

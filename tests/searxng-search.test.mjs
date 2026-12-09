@@ -241,6 +241,28 @@ test('bingweb handler returns [] for Arabic queries without calling Bing (locali
   } finally { globalThis.fetch = origFetch }
 })
 
+test('googlenews handler parses Google News RSS items with publisher source', async () => {
+  const { default: searchApi } = await import('../api/search.js')
+  const origFetch = globalThis.fetch
+  const rss = `<rss version="2.0"><channel>
+    <item><title>أخبار اليوم العاجلة من القاهرة - بوابة أخبار اليوم</title><link>https://news.google.com/rss/articles/abc</link><description>آخر الأخبار</description><pubDate>Wed, 09 Dec 2026 10:00:00 GMT</pubDate><source>بوابة أخبار اليوم</source></item>
+  </channel></rss>`
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('news.google.com/rss/search')) return textResponse(rss, 200, 'application/rss+xml')
+    return textResponse('unexpected', 404, 'text/plain')
+  }
+  try {
+    const res = mockRes()
+    const q = encodeURIComponent('أخبار اليوم')
+    await searchApi({ method: 'GET', url: `/api/search?q=${q}&engine=googlenews&lang=ar` }, res)
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body))
+    assert.equal(res.body.engine, 'googlenews')
+    assert.equal(res.body.items.length, 1)
+    assert.match(res.body.items[0].snippet, /بوابة أخبار اليوم/)
+    assert.equal(res.body.items[0].publishedDate, 'Wed, 09 Dec 2026 10:00:00 GMT')
+  } finally { globalThis.fetch = origFetch }
+})
+
 test('brave handler uses the server env key when configured and returns [] without one', async () => {
   const { default: searchApi } = await import('../api/search.js')
   const origFetch = globalThis.fetch

@@ -117,7 +117,7 @@ async function trySearxngBase(base, q, lang = 'ar', timeoutMs = 7000) {
       engine: String(r.engine || ''),
       publishedDate: r.publishedDate ? String(r.publishedDate) : '',
     })
-    if (items.length >= 10) break
+    if (items.length >= 25) break
   }
   if (!items.length) throw new Error(`SearXNG ${base} فارغ`)
   return { items, instance: base }
@@ -221,7 +221,7 @@ async function bingNewsSearch(q, lang = 'ar') {
       engine: source || 'Bing News',
       publishedDate: pub,
     })
-    if (items.length >= 10) break
+    if (items.length >= 20) break
   }
   return items
 }
@@ -261,7 +261,7 @@ async function bingWebSearch(q, lang = 'ar') {
       engine: 'bing-web',
       publishedDate: '',
     })
-    if (items.length >= 15) break
+    if (items.length >= 20) break
   }
   return items
 }
@@ -425,7 +425,7 @@ async function marginaliaSearch(q) {
   const anchorRe = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi
   let m
   // eslint-disable-next-line no-cond-assign
-  while ((m = anchorRe.exec(html)) && byUrl.size < 20) {
+  while ((m = anchorRe.exec(html)) && byUrl.size < 25) {
     const href = m[1].replace(/&amp;/g, '&').trim()
     if (!/^https?:\/\//i.test(href)) continue
     let host = ''
@@ -498,13 +498,13 @@ function wikiTitleRelevant(title, query) {
 }
 
 async function wikiSearchOnce(term, host, api) {
-  const searchUrl = `${api}?action=query&list=search&srsearch=${encodeURIComponent(term)}&srlimit=8&srprop=snippet&format=json&origin=*`
+  const searchUrl = `${api}?action=query&list=search&srsearch=${encodeURIComponent(term)}&srlimit=20&srprop=snippet&format=json&origin=*`
   const res = await fetch(searchUrl, { headers: { 'User-Agent': UA, 'Api-User-Agent': UA }, signal: AbortSignal.timeout(12000) })
   if (!res.ok) throw new Error(`Wiki ${res.status}`)
   const data = await res.json()
-  const titles = (data?.query?.search || []).map((s) => s.title).filter(Boolean).slice(0, 5)
+  const titles = (data?.query?.search || []).map((s) => s.title).filter(Boolean).slice(0, 10)
   if (!titles.length) return []
-  const bodyUrl = `${api}?action=query&prop=extracts&exintro=1&explaintext=1&exlimit=5&titles=${encodeURIComponent(titles.join('|'))}&format=json&origin=*`
+  const bodyUrl = `${api}?action=query&prop=extracts&exintro=1&explaintext=1&exlimit=10&titles=${encodeURIComponent(titles.join('|'))}&format=json&origin=*`
   const res2 = await fetch(bodyUrl, { headers: { 'User-Agent': UA, 'Api-User-Agent': UA }, signal: AbortSignal.timeout(12000) })
   if (!res2.ok) throw new Error(`Wiki body ${res2.status}`)
   const body = await res2.json()
@@ -545,7 +545,47 @@ async function wikiSearch(q, lang) {
     } catch (e) { lastError = e }
   }
   if (!pages.length && lastError && terms.length === 1) throw lastError
-  return pages.slice(0, 3)
+  return pages.slice(0, 10)
+}
+
+/**
+ * أخبار Google RSS خادميًا (نفس مصدر /api/news): تعمل من مراكز البيانات لكل
+ * الاستعلامات وتوسّع الحوض بمقالات حقيقية من ناشرين متنوعين حتى للأسئلة الخالدة.
+ * الروابط روابط Google News التي تحيل للناشر الأصلي كما أرجعها المحرك.
+ */
+async function googleNewsSearch(q, lang = 'ar') {
+  const query = stripDomainRestrictions(q)
+  const hl = lang === 'en' ? 'en-US' : 'ar'
+  const gl = lang === 'en' ? 'US' : 'EG'
+  const ceid = lang === 'en' ? 'US:en' : 'EG:ar'
+  const url = `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=${hl}&gl=${gl}&ceid=${ceid}`
+  const res = await fetch(url, {
+    headers: { 'User-Agent': UA, Accept: 'application/rss+xml, application/xml, text/xml' },
+    signal: AbortSignal.timeout(15000),
+    redirect: 'follow',
+  })
+  if (!res.ok) throw new Error(`GoogleNews ${res.status}`)
+  const xml = await res.text()
+  const blocks = xml.match(/<item>[\s\S]*?<\/item>/gi) || []
+  const items = []
+  for (const b of blocks) {
+    const title = decodeXmlText((/<title>([\s\S]*?)<\/title>/i.exec(b) || [])[1] || '')
+    const link = decodeXmlText((/<link>([\s\S]*?)<\/link>/i.exec(b) || [])[1] || '')
+    if (!title || !link || /اخبار جوجل|google news/i.test(title)) continue
+    const desc = decodeXmlText((/<description>([\s\S]*?)<\/description>/i.exec(b) || [])[1] || '')
+    const pub = decodeXmlText((/<pubDate>([\s\S]*?)<\/pubDate>/i.exec(b) || [])[1] || '')
+    const source = decodeXmlText((/<source[^>]*>([\s\S]*?)<\/source>/i.exec(b) || [])[1] || '')
+    if (!/^https?:\/\//i.test(link)) continue
+    items.push({
+      title: title.slice(0, 220),
+      url: link,
+      snippet: (source ? `${source} — ` : '') + desc.slice(0, 420),
+      engine: source || 'google-news',
+      publishedDate: pub,
+    })
+    if (items.length >= 20) break
+  }
+  return items
 }
 
 /** GDELT Doc API — أخبار عالمية لكل النطاقات (rate limit صارم: طلب واحد/٥ ثوانٍ). */
@@ -557,7 +597,7 @@ async function gdeltSearch(q) {
   // سنة صريحة في السؤال → نطاق تلك السنة كاملًا (timespan=3months كان يحجب أحداثًا قديمة)
   const yearM = String(q).match(/\b(19|20)\d{2}\b/)
   const range = yearM ? `&startdatetime=${yearM[0]}0101000000&enddatetime=${yearM[0]}1231235959` : '&timespan=3months'
-  const url = `https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(stripDomainRestrictions(q))}&mode=artlist&maxrecords=10&format=json${range}&sort=datedesc`
+  const url = `https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(stripDomainRestrictions(q))}&mode=artlist&maxrecords=50&format=json${range}&sort=datedesc`
   const res = await fetch(url, {
     headers: { 'User-Agent': UA, Accept: 'application/json' },
     signal: AbortSignal.timeout(20000),
@@ -574,7 +614,7 @@ async function gdeltSearch(q) {
       engine: String(a.domain || 'gdelt'),
       publishedDate: a.seendate ? String(a.seendate) : '',
     }))
-    .slice(0, 10)
+    .slice(0, 50)
 }
 
 /**
@@ -590,6 +630,7 @@ async function unifiedSearch(q, lang = 'ar') {
     ddgLiteSearch(query).then((items) => ({ items, via: 'ddglite' })).catch(() => ({ items: [], via: 'ddglite' })),
     marginaliaSearch(query).then((items) => ({ items, via: 'marginalia' })).catch(() => ({ items: [], via: 'marginalia' })),
     bingNewsSearch(query, lang).then((items) => ({ items, via: 'bingnews' })).catch(() => ({ items: [], via: 'bingnews' })),
+    googleNewsSearch(query, lang).then((items) => ({ items, via: 'googlenews' })).catch(() => ({ items: [], via: 'googlenews' })),
     bingWebSearch(query, lang).then((items) => ({ items, via: 'bingweb' })).catch(() => ({ items: [], via: 'bingweb' })),
     braveSearch(query, lang).then((items) => ({ items, via: 'brave' })).catch(() => ({ items: [], via: 'brave' })),
     googleCseSearch(query, lang).then((items) => ({ items, via: 'googlecse' })).catch(() => ({ items: [], via: 'googlecse' })),
@@ -619,8 +660,8 @@ async function unifiedSearch(q, lang = 'ar') {
     }
   }
   // تنويع قسري: أول نتيجتين لكل مضيف أولًا، ثم الباقي — لا تهيمن ويكيبيديا وحدها.
-  // الحوض واسع (حتى 30 من الخادم وحده) ليختار النموذج منه أفضل 5 لاحقًا في العميل.
-  return diversifyItems(merged, 2, 30)
+  // الحوض واسع بلا سقف عملي ضيق (حتى 100 من الخادم وحده) ليختار النموذج منه أفضل 5 لاحقًا في العميل.
+  return diversifyItems(merged, 2, 100)
 }
 
 export default async function searchApi(req, res) {
@@ -691,6 +732,12 @@ export default async function searchApi(req, res) {
       const items = await googleCseSearch(q, lang)
       res.setHeader('Cache-Control', 'public, max-age=15, s-maxage=15')
       return res.status(200).json({ items, engine: 'googlecse' })
+    }
+    if (engine === 'googlenews') {
+      const lang = url.searchParams.get('lang') === 'en' ? 'en' : 'ar'
+      const items = await googleNewsSearch(q, lang)
+      res.setHeader('Cache-Control', 'public, max-age=15, s-maxage=15')
+      return res.status(200).json({ items, engine: 'googlenews' })
     }
     if (engine === 'bingnews') {
       const lang = url.searchParams.get('lang') === 'en' ? 'en' : 'ar'

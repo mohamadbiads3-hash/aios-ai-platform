@@ -3,12 +3,12 @@ import { useSearchParams } from 'react-router-dom'
 import Icon from '../components/Icon'
 import { http } from '../lib/http'
 import {
-  weatherLookup, timeLookup, currencyLookup, wikiLookup, newsLookup,
+  weatherLookup, timeLookup, currencyLookup, wikiLookup,
   wantsTimeInfo, wantsCurrencyInfo, wantsNewsInfo, keywordTokens, normAr,
 } from '../weblive'
 import {
   deepWebSearch, ddgLiteDirect, searxngDirect, wikiExternalLinksLookup,
-  conceptCoverageScore, distinctiveConceptKeys,
+  conceptCoverageScore,
 } from '../lib/searchEngine'
 
 const HISTORY_KEY = 'aios_websearch_history'
@@ -29,7 +29,7 @@ const TABS = [
 const ENGINE_LABELS = {
   searxng: 'SearXNG', ddglite: 'DuckDuckGo', ddg: 'DuckDuckGo', marginalia: 'Marginalia',
   bingnews: 'Bing News', bingweb: 'Bing', brave: 'Brave', googlecse: 'Google',
-  gdelt: 'GDELT', wiki: 'ويكيبيديا', 'wiki-ext': 'رابط رسمي', news: 'أخبار Google', 'ddglite-direct': 'DuckDuckGo',
+  gdelt: 'GDELT', wiki: 'ويكيبيديا', 'wiki-ext': 'رابط رسمي', news: 'أخبار Google', googlenews: 'أخبار Google', 'ddglite-direct': 'DuckDuckGo',
 }
 
 function apiBase() {
@@ -108,37 +108,21 @@ function itemsFromPlatform(res, via) {
   return items
 }
 
-/** عناصر أخبار Google من newsLookup: روابطها في sources وتفاصيلها (مصدر/تاريخ) في notes. */
-function itemsFromNews(res) {
-  if (!res) return []
-  const lines = String(res.notes || '').split('\n').filter(Boolean)
-  const lineFor = (title) => lines.find((l) => l.includes(title)) || ''
-  return (Array.isArray(res.sources) ? res.sources : [])
-    .map((s) => {
-      const line = lineFor(s.title).replace(/^-\s*/, '')
-      const rest = line.startsWith(s.title) ? line.slice(s.title.length).replace(/^\s*—\s*/, '').trim() : ''
-      return normalizeItem({ title: s.title, url: s.url, host: s.host, snippet: rest }, 'news')
-    })
-    .filter(Boolean)
-}
-
 /**
- * ترتيب/فلترة دلالية لنتائج الصفحة: عند وجود مفهوم مميز في السؤال (مدينة/منتج)
- * تُسقط النتائج التي لا تذكره بأي مرادف، وتُقدَّم الأخبار عند القصد الإخباري.
- * الاستعلامات العامة الخالصة («أخبار اليوم») تبقى بترتيب المحركات الزمني.
+ * ترتيب نتائج الصفحة بلا أي إسقاط: ترتيب المحركات نفسها هو الأساس (كجوجل)،
+ * وتُضاف فقط تعزيزات خفيفة: تطابق دلالي بالمفاهيم، وتقديم الأخبار عند القصد
+ * الإخباري. لا تُحذف أي نتيجة جلبها محرك — تعرض كلها مرتبة.
  */
 function rankSerpItems(items, q) {
   const tokens = keywordTokens(q)
-  const distinctive = distinctiveConceptKeys(tokens)
   const newsy = wantsNewsInfo(q)
   const scored = (items || []).map((it, i) => {
-    let score = conceptCoverageScore(`${it.title} ${it.snippet}`, tokens)
-    if (newsy && (it.via === 'news' || it.via === 'bingnews' || it.via === 'gdelt')) score += 0.2
-    if (newsy && it.via === 'wiki') score -= 0.1
+    let score = conceptCoverageScore(`${it.title} ${it.snippet}`, tokens) * 2 - i * 0.01
+    if (newsy && (it.via === 'news' || it.via === 'googlenews' || it.via === 'bingnews' || it.via === 'gdelt')) score += 0.3
+    if (newsy && it.via === 'wiki') score -= 0.15
     return { ...it, _score: score, _i: i }
   })
-  const filtered = distinctive.length ? scored.filter((it) => it._score > 0) : scored
-  return filtered
+  return scored
     .sort((a, b) => (b._score - a._score) || (a._i - b._i))
     .map(({ _score, _i, ...rest }) => rest)
 }
@@ -217,6 +201,7 @@ export default function WebSearch() {
   const [activeQuery, setActiveQuery] = useState('')
   const [mode, setMode] = useState('all')
   const [results, setResults] = useState([])
+  const [visibleCount, setVisibleCount] = useState(20)
   const [directCard, setDirectCard] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -275,19 +260,17 @@ export default function WebSearch() {
           directWiki.status === 'fulfilled' ? itemsFromPlatform(directWiki.value, 'wiki') : [],
         ])
       } else {
-        const newsy = wantsNewsInfo(q) || /اخبار|احدث|اخر/.test(normAr(q))
+        // أخبار Google صارت محركًا خادميًا داخل الموحّد نفسه (googlenews) فلا تكرار
         const jobs = [
           { p: serverSearchItems(q, 'all', signal), via: 'server' },
           { p: ddgLiteDirect(q, { signal }), via: 'ddglite-direct' },
           { p: searxngDirect(q, { signal }), via: 'searxng' },
           { p: wikiExternalLinksLookup(q, 'ar').catch(() => null), via: 'wiki-ext' },
         ]
-        if (newsy) jobs.push({ p: newsLookup(q, { signal }).catch(() => null), via: 'news' })
         const settled = await Promise.allSettled(jobs.map((j) => j.p))
         const lists = settled.map((s, i) => {
           if (s.status !== 'fulfilled') return []
           if (jobs[i].via === 'server') return s.value
-          if (jobs[i].via === 'news') return itemsFromNews(s.value)
           return itemsFromPlatform(s.value, jobs[i].via)
         })
         items = mergeItems(lists)
@@ -297,6 +280,7 @@ export default function WebSearch() {
       if (signal.aborted) return
       if (useMode !== 'news') items = rankSerpItems(items, q)
       setResults(items)
+      setVisibleCount(20)
       setDirectCard(card || null)
       setElapsed((Date.now() - startedAt) / 1000)
       if (!items.length && !card) {
@@ -539,7 +523,7 @@ export default function WebSearch() {
 
             {/* النتائج */}
             <ol className="mt-5 space-y-6 list-none p-0">
-              {results.map((r) => (
+              {results.slice(0, visibleCount).map((r) => (
                 <li key={r.url}>
                   <article>
                     <div className="flex items-center gap-2">
@@ -559,6 +543,17 @@ export default function WebSearch() {
                 </li>
               ))}
             </ol>
+            {visibleCount < results.length && (
+              <div className="mt-7 text-center">
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((c) => c + 20)}
+                  className="min-h-[46px] px-6 rounded-full glass text-[13px] font-bold text-slate-200 hover:text-white hover:border-indigo-400/40 transition-colors"
+                >
+                  عرض المزيد من النتائج ({results.length - visibleCount} متبقية)
+                </button>
+              </div>
+            )}
 
             {/* البحث العميق: أفضل المصادر المتصفحَة */}
             {!!deepError && (
