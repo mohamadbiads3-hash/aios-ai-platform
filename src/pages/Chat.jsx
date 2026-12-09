@@ -583,7 +583,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
     }
     const missingModel = (settings.provider === 'local' && !settings.localModel)
       || (settings.provider === 'cloudkey' && !settings.cloudModel)
-    const wantsWebAlone = !!settings.webSearch && (activeCaps.some((c) => c.id === 'web-search' || c.mode === 'web') || needsFreshInfo(typed) || wantsTimeInfo(typed) || /https?:\/\//.test(typed) || /^\s*\/(بحث|search)\b/.test(typed))
+    const wantsWebAlone = !!settings.webSearch && (activeCaps.some((c) => c.id === 'web-search' || c.mode === 'web') || needsFreshInfo(typed) || wantsTimeInfo(typed) || /(?:^|\s)(?:ما|من|أين|اين|متى|كم|لماذا|كيف|هل)(?=\s|$)/.test(typed) || /(أفضل|أرخص|أطول|أكبر|أحدث|آخر|اليوم|سعر|طقس|نتيجة|أخبار)/.test(typed) || settings.aiBrowse || /https?:\/\//.test(typed) || /^\s*\/(بحث|تصفح|search|browse)\b/.test(typed))
     /* بوابة الدخول: التصفح حر، لكن رسائل الذكاء الاصطناعي تحتاج Google — الأدوات المحلية الحتمية تبقى للضيوف */
     if (!user && !localToolText && !wantsWebAlone) {
       setLoginOpen(true)
