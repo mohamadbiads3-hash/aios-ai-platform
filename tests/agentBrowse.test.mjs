@@ -37,6 +37,13 @@ test('parseAgentAction extracts JSON actions and rejects prose', () => {
   assert.equal(parseAgentAction('سأبحث الآن عن نابلس'), null)
   assert.equal(parseAgentAction('{"action":"guess"}'), null)
   assert.equal(parseAgentAction('prefix {"action":"open","url":"https://x.example/a"} suffix').action, 'open')
+  // صيغ نصية متسامحة للنماذج المحلية الضعيفة JSON
+  assert.deepEqual(parseAgentAction('بحث: عدد سكان نابلس إحصاء رسمي'), {
+    action: 'search', query: 'عدد سكان نابلس إحصاء رسمي', url: '', answer: '',
+  })
+  assert.equal(parseAgentAction('{"action":"بحث","query":"نابلس"}').action, 'search')
+  assert.equal(parseAgentAction('سأفتح الرابط https://ar.wikipedia.org/wiki/Nablus الآن').action, 'open')
+  assert.equal(parseAgentAction('إجابة: الجواب هو كذا [1]').action, 'finish')
 })
 
 test('agent loop: model searches, opens a real result, answers citing visited page only', async () => {

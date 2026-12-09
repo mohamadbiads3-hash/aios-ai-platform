@@ -21,21 +21,45 @@ function hostOf(url) {
   try { return new URL(String(url || '')).hostname.replace(/^www\./, '') } catch { return '' }
 }
 
-/** يحلّل رد النموذج إلى إجراء منظم (search/open/finish) أو null. */
+/**
+ * يحلّل رد النموذج إلى إجراء منظم (search/open/finish) أو null.
+ * متسامح مع النماذج المحلية الضعيفة: JSON (بقيم عربية أيضًا) أو صيغ نصية
+ * مثل «بحث: ...» و«فتح https://...» — والتحقق من الرابط يتم في الحلقة نفسها.
+ */
 export function parseAgentAction(text) {
-  const m = String(text || '').match(/\{[\s\S]*\}/)
-  if (!m) return null
-  try {
-    const j = JSON.parse(m[0])
-    const action = String(j?.action || '').trim().toLowerCase()
-    if (!['search', 'open', 'finish'].includes(action)) return null
-    return {
-      action,
-      query: String(j.query || j.q || '').trim(),
-      url: String(j.url || '').trim(),
-      answer: String(j.answer || '').trim(),
-    }
-  } catch { return null }
+  const raw = String(text || '').trim()
+  if (!raw) return null
+  const m = raw.match(/\{[\s\S]*\}/)
+  if (m) {
+    try {
+      const j = JSON.parse(m[0])
+      let action = String(j?.action || '').trim().toLowerCase()
+      if (action === 'بحث') action = 'search'
+      else if (action === 'فتح' || action === 'افتح') action = 'open'
+      else if (action === 'إنهاء' || action === 'انهاء' || action === 'إجابة') action = 'finish'
+      if (['search', 'open', 'finish'].includes(action)) {
+        return {
+          action,
+          query: String(j.query || j.q || '').trim(),
+          url: String(j.url || '').trim(),
+          answer: String(j.answer || '').trim(),
+        }
+      }
+    } catch { /* جرّب الصيغ النصية أدناه */ }
+  }
+  const urlMatch = raw.match(/https?:\/\/[^\s"'<>)\]}]+/)
+  const searchM = raw.match(/(?:search|بحث)\s*[:：]\s*(.+)/i)
+  if (searchM && !/https?:\/\//.test(searchM[1])) {
+    return { action: 'search', query: searchM[1].trim().slice(0, 200), url: '', answer: '' }
+  }
+  if (/(?:open|فتح|افتح)/i.test(raw) && urlMatch) {
+    return { action: 'open', query: '', url: urlMatch[0].replace(/[.,;:]+$/, ''), answer: '' }
+  }
+  const finishM = raw.match(/(?:finish|إنهاء|انهاء|إجابة)\s*[:：]\s*([\s\S]+)/i)
+  if (finishM) {
+    return { action: 'finish', query: '', url: '', answer: finishM[1].trim() }
+  }
+  return null
 }
 
 /** أداة بحث الوكيل: Google فقط — Custom Search الرسمي (إن ضُبط مفتاحه) + أخبار Google. */
@@ -129,13 +153,13 @@ export async function agentBrowseSearch(query, { askModel, signal, onStep, maxSt
       if (signal?.aborted) return null
       badResponses += 1
       feedback = `تعذّر استدعاء النموذج (${e?.message || 'خطأ'}). حاول خطوة أبسط أو أنهِ إن كانت لديك صفحات مفتوحة.`
-      if (badResponses >= 2) break
+      if (badResponses >= 3) break
       continue
     }
     if (!action) {
       badResponses += 1
-      feedback = 'ردك السابق لم يكن JSON صالحًا. أعد الرد بـJSON واحد فقط كما في التعليمات.'
-      if (badResponses >= 2) break
+      feedback = 'ردك السابق لم يكن إجراءً صالحًا. أعد الرد بـJSON واحد فقط كما في التعليمات: {"action":"search","query":"..."} أو {"action":"open","url":"..."} أو {"action":"finish","answer":"..."}.'
+      if (badResponses >= 3) break
       // eslint-disable-next-line no-continue
       continue
     }
