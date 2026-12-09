@@ -307,7 +307,7 @@ export default function WebSearch() {
   const recogRef = useRef(null)
   const abortRef = useRef(null)
   const deepAbortRef = useRef(null)
-  const startedRef = useRef(false)
+  const lastAutoQRef = useRef('')
 
   const remember = (q) => {
     setHistory((prev) => {
@@ -328,6 +328,7 @@ export default function WebSearch() {
     const { signal } = controller
     setInput(q)
     setActiveQuery(q)
+    lastAutoQRef.current = q
     setLoading(true)
     setError('')
     setDirectCard(null)
@@ -388,13 +389,16 @@ export default function WebSearch() {
     }
   }
 
+  // الصفحة محفوظة حيّة (keep-alive): الاستعلام في الرابط قد يتغير دون إعادة تركيب،
+  // فنعيد التشغيل عند تغيره فقط (بحث يدوي يحدّث المرجع نفسه فلا تكرار).
   useEffect(() => {
-    if (startedRef.current) return
-    startedRef.current = true
-    const initial = String(searchParams.get('q') || '').trim()
-    if (initial) runSearch(initial, 'all')
+    const q = String(searchParams.get('q') || '').trim()
+    if (q && q !== lastAutoQRef.current) {
+      lastAutoQRef.current = q
+      runSearch(q, 'all')
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [searchParams])
 
   const switchMode = (next) => {
     setMode(next)
