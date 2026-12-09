@@ -684,13 +684,12 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
       const wantWeb = !localToolText && !!settings.webSearch && !urlSources.length && (activeCaps.some((c) => c.id === 'web-search' || c.mode === 'web') || needsFreshInfo(typed) || wantsTimeInfo(typed) || /https?:\/\//.test(typed) || /^\s*\/(بحث|search)\b/.test(typed))
       if (wantWeb) {
         setStage(convId, assistantMsg.id, STAGE_LABEL.search, 'active')
-        /* البحث العميق: القدرة الخارقة، أو سؤال مركّب/«الأخير» يحتاج تعدد مصادر.
-           أسئلة الطقس/الوقت/العملات الخالصة: جولة واحدة مباشرة فقط — لا جولة ثانية تلتقط مدينة خاطئة. */
+        /* البحث العميق: جولة بحث واحدة واسعة داخل المحرك (مخطط نموذج + ناقد تغطية
+           داخلي + اختيار أفضل 5 مصادر وتصفحها) — لا جولة ثانية بصياغة نظام مضافة
+           تلوث المصادر. أسئلة الطقس/الوقت خالصة مباشرة أصلًا في المحرك. */
         const isDirectOnlyQ = /(طقس|الجو|حرار|مطر|رياح|weather|forecast)/i.test(typed) || wantsTimeInfo(typed)
         const deep = !isDirectOnlyQ && (activeCap?.pipeline === 'deep-research' || /(قارن|مقارنه|بين .+ و|اخر|أخير|احدث|أحدث|اليوم|نتيجه|عدد الوفيات|عدد سكان)/.test(typed))
-        const queries = deep
-          ? [typed, `${typed} — أرقام وتفاصيل رسمية وأحدث التطورات ووجهات نظر متعارضة`]
-          : [typed]
+        const queries = [typed]
         const collected = []
         const mergedSources = []
         let lastGroundingText = ''
@@ -750,7 +749,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
             patchAssistant(convId, assistantMsg.id, { searchWarning: 'تعذّر إكمال كل جولات البحث؛ الرد يستند فقط إلى نتائج البحث التي جُمعت.' })
             pushToast('تعذّر إكمال كل جولات البحث — سأستخدم النتائج المتاحة فقط', 'warn')
           } else {
-            pushToast(deep ? `بحث من ${collected.length} جولة — ${sources.length} مصدراً` : `بحث ويب — ${sources.length} مصدراً`, 'ok')
+            pushToast(deep ? `بحث عميق — اختيرت أفضل ${sources.length} مصادر وتُصفحت` : `بحث ويب — ${sources.length} مصدراً`, 'ok')
           }
         } else if (!searchFailed && !cancelRef.current) {
           setStage(convId, assistantMsg.id, STAGE_LABEL.search, 'fail')

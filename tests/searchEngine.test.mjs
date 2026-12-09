@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   planSubQueries, queryVariants, classifyIntent, coverageScore, mergeSources, ensurePartCoverage,
   passesRelevance, extractNumbersDates, findUncoveredParts, planWithModel, deepWebSearch,
-  sanitizeSearchQuery, flattenCollectedResults, conceptCoverageScore,
+  sanitizeSearchQuery, flattenCollectedResults, conceptCoverageScore, selectBestFiveSources,
 } from '../src/lib/searchEngine.js'
 import { keywordTokens } from '../src/weblive.js'
 
@@ -304,6 +304,42 @@ test('deepWebSearch executes model-planned queries and returns their real source
     assert.ok(res.sources.some((s) => s.url === 'https://wafa.example/population' && s.host === 'wafa.example'), JSON.stringify(res.sources))
     assert.ok(res.plans.some((p) => /388321/.test(p) && !/site:/i.test(p)), JSON.stringify(res.plans))
   } finally { globalThis.fetch = origFetch }
+})
+
+test('selectBestFiveSources uses the model ranking when available', async () => {
+  const cand = (i) => ({ title: `مصدر ${i}`, url: `https://h${i}.example/${i}`, host: `h${i}.example`, notes: `نتيجة بحث رقم ${i} عن غزة`, kind: 'web', score: 1 - i * 0.05 })
+  const pool = [1, 2, 3, 4, 5, 6, 7, 8].map(cand)
+  let selectionPrompt = ''
+  const ask = async (sys, usr) => { selectionPrompt = usr; return '3\n1\n7\n2\n5\n' }
+  const selected = await selectBestFiveSources(pool, { query: 'عدد سكان غزة', askModel: ask, partTokens: [], intents: ['stats'] })
+  assert.match(selectionPrompt, /1\. \[h1\.example\]/)
+  assert.deepEqual(selected.map((s) => s.url), [
+    'https://h3.example/3', 'https://h1.example/1', 'https://h7.example/7', 'https://h2.example/2', 'https://h5.example/5',
+  ])
+})
+
+test('selectBestFiveSources falls back to diverse deterministic top five without a model', async () => {
+  const cand = (i, host, score) => ({ title: `مصدر ${i}`, url: `https://example.com/${i}`, host, notes: 'محتوى', kind: 'web', score })
+  const pool = [
+    cand(1, 'a.example', 0.9), cand(2, 'a.example', 0.85), cand(3, 'b.example', 0.8),
+    cand(4, 'c.example', 0.7), cand(5, 'a.example', 0.65), cand(6, 'd.example', 0.6), cand(7, 'e.example', 0.5),
+  ]
+  const selected = await selectBestFiveSources(pool, { query: 'سؤال', partTokens: [], intents: [] })
+  assert.equal(selected.length, 5)
+  assert.deepEqual(selected.map((s) => s.url), [
+    'https://example.com/1', 'https://example.com/3', 'https://example.com/4', 'https://example.com/6', 'https://example.com/7',
+  ])
+})
+
+test('selectBestFiveSources repairs coverage for a part the model ranking missed', async () => {
+  const gaza = (i) => ({ title: `غزة ${i}`, url: `https://g${i}.example/gaza`, host: `g${i}.example`, notes: 'عدد سكان غزة 2141000 نسمة عام 2023 حسب الإحصاء', kind: 'web', score: 0.9 - i * 0.05 })
+  const nablus = { title: 'نابلس', url: 'https://n.example/nablus', host: 'n.example', notes: 'عدد سكان نابلس 388321 نسمة حسب إحصاءات عام 2017', kind: 'web', score: 0.5 }
+  const pool = [gaza(1), gaza(2), gaza(3), gaza(4), nablus]
+  const ask = async () => '1\n2\n3\n4\n'
+  const parts = [keywordTokens('عدد سكان غزة'), keywordTokens('عدد سكان نابلس')]
+  const selected = await selectBestFiveSources(pool, { query: 'عدد سكان غزة ونابلس', askModel: ask, partTokens: parts, intents: ['stats'] })
+  assert.ok(selected.some((s) => s.url === 'https://n.example/nablus'), JSON.stringify(selected.map((s) => s.url)))
+  assert.equal(selected.length, 5)
 })
 
 test('passesRelevance rejects a Wikipedia page whose title does not match the question', () => {

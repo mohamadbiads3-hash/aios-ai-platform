@@ -53,6 +53,10 @@ const DEEP_SLEEP_MS = 250
 const SEARCH_BUDGET_MS = 45000
 // كاش قصير جدًا (10 ثوانٍ) لالتقاط التكرار اللحظي فقط — كل سؤال جديد يبحث من جديد
 const SEARCH_CACHE_TTL_MS = 10 * 1000
+// حوض المرشحين قبل الاختيار: البحث يجمع عشرات/مئات النتائج من كل المنصات،
+// ثم يختار النموذج أفضل 5 منها (لا تُعرض النتائج الأولى كما هي).
+const CANDIDATE_LIMIT = 120
+const SELECTED_SOURCES_LIMIT = 5
 const searchCache = new Map()
 const deadPlatforms = new Map() // kind -> {until, fails} (circuit breaker مع إعادة محاولة دورية)
 
@@ -891,6 +895,99 @@ export function findUncoveredParts(merged, partTokenLists, intents) {
   return uncovered
 }
 
+/** هل يغطي هذا المصدر جزءًا محددًا من السؤال بمفهومه وسياقه الرقمي عند الحاجة؟ */
+function sourceCoversPart(m, pt, intents) {
+  const text = `${m.title || ''} ${m.notes || ''}`
+  if (conceptCoverageScore(text, pt) < 0.5) return false
+  const entityTokens = (pt || []).filter((t) => t.length >= 3 && !GENERIC_intent_TOKENS.has(baseToken(t)))
+  if (entityTokens.length && !entityTokens.some((t) => textHasConcept(text, conceptKeyForToken(t)))) return false
+  if (intents?.includes('stats') || intents?.includes('event')) {
+    const numeric = hasNumber(m.notes) || extractNumbersDates(m.notes).dates.length > 0
+    if (!numeric) return false
+    if (intents.includes('stats')) return textHasConcept(text, 'population')
+    return textHasConcept(text, 'earthquake') || textHasConcept(text, 'death') || textHasConcept(text, 'hurricane')
+  }
+  return true
+}
+
+/** أفضل N مصادر حتميًا: بالدرجة مع تنويع المضيفين (واحد لكل مضيف أولًا). */
+function topDiverseSources(candidates, limit = SELECTED_SOURCES_LIMIT) {
+  const sorted = [...(candidates || [])].sort((a, b) => (b.score || 0) - (a.score || 0))
+  const picked = []
+  const seen = new Set()
+  const hostCount = new Map()
+  const tryTake = (m, maxPerHost) => {
+    const key = String(m.url || m.title || '').toLowerCase()
+    if (!key || seen.has(key)) return
+    const h = (m.host || 'unknown').toLowerCase()
+    if ((hostCount.get(h) || 0) >= maxPerHost) return
+    seen.add(key)
+    hostCount.set(h, (hostCount.get(h) || 0) + 1)
+    picked.push(m)
+  }
+  for (const maxPerHost of [1, 2, Infinity]) {
+    for (const m of sorted) {
+      if (picked.length >= limit) break
+      tryTake(m, maxPerHost)
+    }
+    if (picked.length >= limit) break
+  }
+  return picked.slice(0, limit)
+}
+
+/**
+ * اختيار أفضل 5 مصادر من حوض المرشحين الكبير: يعرضها النموذج الحالي (محلي/سحابي)
+ * فيختار بالمعنى وتغطية الأجزاء والموثوقية، مع إصلاح حتمي لأي جزء غير مغطى
+ * واحتياطي حتمي (الأعلى درجة بتنويع المضيفين) عند غياب النموذج أو بطئه.
+ */
+export async function selectBestFiveSources(candidates, { query, askModel, signal, timeoutMs = 20000, partTokens = [], intents = [] } = {}) {
+  const pool = Array.isArray(candidates) ? candidates : []
+  if (!pool.length) return []
+  let selected = topDiverseSources(pool, SELECTED_SOURCES_LIMIT)
+  if (typeof askModel === 'function' && pool.length > SELECTED_SOURCES_LIMIT && !signal?.aborted) {
+    try {
+      const list = pool.slice(0, 80)
+      const lines = list.map((m, i) => {
+        const snippet = String(m.notes || '').replace(/\s+/g, ' ').trim().slice(0, 150)
+        return `${i + 1}. [${m.host || 'web'}] ${String(m.title || '').replace(/\s+/g, ' ').slice(0, 120)} — ${snippet}`
+      })
+      const sys = 'أنت محرّر أبحاث. اختر أفضل المصادر للإجابة عن سؤال المستخدم من القائمة المرقمة. فضّل المصادر الأصلية والرسمية والحديثة ذات الصلة المباشرة، وتجنّب التكرار والمضيف نفسه ما أمكن، وغطِّ كل أجزاء السؤال. أعد فقط أرقام الاختيارات مرتبة من الأفضل إلى الأضعف (حتى 5 أرقام)، دون أي شرح.'
+      const usr = `السؤال: ${String(query || '').slice(0, 400)}\n\nالمصادر المرشحة:\n${lines.join('\n')}\n\nأعد أرقام أفضل ${SELECTED_SOURCES_LIMIT} مصادر فقط.`
+      const text = await Promise.race([
+        askModel(sys, usr),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('select-timeout')), timeoutMs)),
+      ])
+      if (signal?.aborted) throw new Error('aborted')
+      const picks = []
+      for (const mm of String(text || '').matchAll(/\d{1,3}/g)) {
+        const c = list[Number(mm[0]) - 1]
+        if (c && !picks.includes(c)) picks.push(c)
+        if (picks.length >= SELECTED_SOURCES_LIMIT) break
+      }
+      if (picks.length) selected = picks
+    } catch { /* احتياطي حتمي أدناه */ }
+  }
+  // إصلاح تغطية: أي جزء من السؤال لا تغطيه الاختيارات يُستبدل به أفضل مرشح له
+  if (partTokens.length && selected.length) {
+    const uncovered = findUncoveredParts(selected, partTokens, intents)
+    for (const idx of uncovered) {
+      const pt = partTokens[idx]
+      const sortedPool = [...pool].sort((a, b) => (b.score || 0) - (a.score || 0))
+      const best = sortedPool.find((c) => !selected.includes(c) && sourceCoversPart(c, pt, intents))
+      if (!best) continue
+      if (selected.length < SELECTED_SOURCES_LIMIT) selected.push(best)
+      else selected[selected.length - 1] = best
+    }
+  }
+  if (selected.length < SELECTED_SOURCES_LIMIT) {
+    for (const c of topDiverseSources(pool, SELECTED_SOURCES_LIMIT * 2)) {
+      if (!selected.includes(c)) selected.push(c)
+      if (selected.length >= SELECTED_SOURCES_LIMIT) break
+    }
+  }
+  return selected.slice(0, SELECTED_SOURCES_LIMIT)
+}
+
 /**
  * يفكّك حزم المنصات إلى مصادر منفردة بروابطها الحقيقية: كل سطر يُربط بمصدره
  * بسطره بالمطابقة بالرابط داخل النص أولًا، ثم بالعنوان بين قوسين (ويكيبيديا)،
@@ -1080,11 +1177,11 @@ export async function deepWebSearch(query, options = {}) {
 
   // تقييم الصلة: هل تغطي النتائج كل أجزاء السؤال؟ (flatten معرّفة أعلاه)
 
-  let merged = mergeSources(flattenCollectedResults(collected), semanticTokens, intents, maxSources)
+  let merged = mergeSources(flattenCollectedResults(collected), semanticTokens, intents, CANDIDATE_LIMIT)
   // فلترة دقة: حذف الضجيج دون عتبة الصلة (مع بقاء المباشر دائمًا)
   merged = merged.filter((m) => passesRelevance(m, semanticTokens, intents, 0.12, queryForTokens))
   const partTokens = parts.map((p) => tokensOf(p)).filter((t) => t.length)
-  merged = ensurePartCoverage(merged, partTokens, maxSources)
+  merged = ensurePartCoverage(merged, partTokens, CANDIDATE_LIMIT)
   let coveredParts = partTokens.filter((pt) => merged.some((m) => conceptCoverageScore(m.notes, pt) >= 0.5)).length
   let coverage = partTokens.length ? coveredParts / partTokens.length : (merged[0]?.score || 0)
 
@@ -1108,9 +1205,9 @@ export async function deepWebSearch(query, options = {}) {
       ])
       for (const s of jobs) if (s?.notes) collected.push(s)
     }))
-    merged = mergeSources(flattenCollectedResults(collected), semanticTokens, intents, maxSources)
+    merged = mergeSources(flattenCollectedResults(collected), semanticTokens, intents, CANDIDATE_LIMIT)
     merged = merged.filter((m) => passesRelevance(m, semanticTokens, intents, 0.12, queryForTokens))
-    merged = ensurePartCoverage(merged, partTokens, maxSources)
+    merged = ensurePartCoverage(merged, partTokens, CANDIDATE_LIMIT)
     coveredParts = partTokens.filter((pt) => merged.some((m) => conceptCoverageScore(m.notes, pt) >= 0.5)).length
     coverage = partTokens.length ? coveredParts / partTokens.length : (merged[0]?.score || 0)
   }
@@ -1139,53 +1236,66 @@ export async function deepWebSearch(query, options = {}) {
       ])
       for (const s of jobs) if (s?.notes) collected.push(s)
     }))
-    merged = mergeSources(flattenCollectedResults(collected), semanticTokens, intents, maxSources)
+    merged = mergeSources(flattenCollectedResults(collected), semanticTokens, intents, CANDIDATE_LIMIT)
     merged = merged.filter((m) => passesRelevance(m, semanticTokens, intents, 0.12, queryForTokens))
-    merged = ensurePartCoverage(merged, partTokens, maxSources)
+    merged = ensurePartCoverage(merged, partTokens, CANDIDATE_LIMIT)
     coveredParts = partTokens.filter((pt) => merged.some((m) => conceptCoverageScore(m.notes, pt) >= 0.5)).length
     coverage = partTokens.length ? coveredParts / partTokens.length : (merged[0]?.score || 0)
   }
 
   if (!merged.length) return null
 
-  // تنويع نهائي قسري: نطاق واحد بحد أقصى مرتين في الحزمة النهائية (والأفضل لكل جزء يبقى)
-  {
-    const counts = new Map()
-    const kept = []
-    const overflow = []
-    for (const m of merged) {
-      const h = (m.host || 'unknown').toLowerCase()
-      const c = counts.get(h) || 0
-      if (c < 2) { counts.set(h, c + 1); kept.push(m) } else overflow.push(m)
-    }
-    merged = [...kept, ...overflow].slice(0, maxSources)
-  }
+  // الاختيار النهائي: النموذج يختار أفضل 5 مصادر من حوض المرشحين الكبير
+  // (مع إصلاح تغطية الأجزاء واحتياطي حتمي)، ثم تُجلب نصوصها الكاملة ويُبنى عليها التفكير.
+  const candidatePool = merged
+  const selectedSources = await selectBestFiveSources(candidatePool, {
+    query: clean,
+    askModel: budgetExceeded() || signal?.aborted ? undefined : askModel,
+    signal,
+    timeoutMs: deep ? 25000 : 18000,
+    partTokens,
+    intents,
+  }).catch(() => candidatePool.slice(0, SELECTED_SOURCES_LIMIT))
+  const finalSources = (selectedSources.length ? selectedSources : candidatePool.slice(0, SELECTED_SOURCES_LIMIT)).filter((m) => m.url)
 
-  // جلب صفحات مختارة فعليًا من أفضل المصادر (نص كامل بدل سطر واحد) — حتى 5 بالتوازي وضمن المهلة
+  // تصفح فعلي: نص الصفحات المختارة كاملة بالتوازي وضمن المهلة (لا العناوين فقط)
   const fetched = []
-  if (!signal?.aborted && !budgetExceeded()) {
-    const topUrls = [...new Set(merged.map((m) => m.url).filter((u) => /^https:\/\//.test(u)))].slice(0, 5)
-    const pages = await Promise.all(topUrls.map((u) => fetchPageText(u).catch(() => null)))
+  if (!signal?.aborted && !budgetExceeded() && finalSources.length) {
+    const pages = await Promise.all(finalSources.map((m) => fetchPageText(m.url).catch(() => null)))
     for (const p of pages) if (p?.notes) fetched.push(p)
   }
 
   const lines = []
-  for (const m of merged) lines.push(`- ${m.notes}${m.url ? ` (${m.url})` : ''}`)
+  for (const m of finalSources) {
+    let noteText = String(m.notes || '')
+    if (m.url) {
+      const suffix = `(${m.url})`
+      const at = noteText.lastIndexOf(suffix)
+      if (at >= 0) noteText = noteText.slice(0, at).trim()
+    }
+    lines.push(`- ${noteText}${m.url ? ` (${m.url})` : ''}`)
+  }
   for (const f of fetched) {
     const host = f.sources?.[0]?.host || ''
     lines.push(`\n[نص الصفحة الكامل: ${f.title} — ${host}]\n${String(f.notes).slice(0, 2500)}`)
   }
 
+  const selectedCovered = partTokens.length
+    ? partTokens.filter((pt) => finalSources.some((m) => sourceCoversPart(m, pt, intents))).length
+    : coveredParts
+  const selectionNote = `اخترت أفضل ${finalSources.length} مصادر من ${candidatePool.length} مرشحًا بعد البحث والترتيب، وجلبت نصوصها الكاملة للتحقق.`
   const coverageText = partTokens.length
-    ? `تغطية أجزاء السؤال: ${coveredParts}/${partTokens.length} جزءًا مغطى بمصدر ذي صلة.${coverage < 0.6 ? ' التغطية منخفضة — الاحتياطي (Gemini Grounding) سيتدخل عند الإجابة.' : ''}`
-    : `أفضل مصدر يغطي ${Math.round((merged[0]?.score || 0) * 100)}% من كلمات السؤال.`
+    ? `تغطية أجزاء السؤال في المصادر المختارة: ${selectedCovered}/${partTokens.length} جزءًا مغطى بمصدر ذي صلة. ${selectionNote}${(partTokens.length && selectedCovered / partTokens.length < 0.6) ? ' التغطية منخفضة — الاحتياطي (Gemini Grounding) سيتدخل عند الإجابة.' : ''}`
+    : selectionNote
 
   const result = {
     kind: 'web-deep',
     title: `بحث شامل — ${clean}`.slice(0, 120),
     notes: lines.join('\n'),
-    sources: merged.map((m) => ({ title: m.title, url: m.url, host: m.host, kind: m.kind })).filter((s) => s.url),
-    coverage,
+    sources: finalSources.map((m) => ({ title: m.title, url: m.url, host: m.host, kind: m.kind })).filter((s) => s.url),
+    coverage: partTokens.length ? selectedCovered / partTokens.length : coverage,
+    candidateCount: candidatePool.length,
+    selectedCount: finalSources.length,
     plans: plansUsed,
     intents,
     coverageText,

@@ -124,7 +124,7 @@ async function trySearxngBase(base, q, lang = 'ar', timeoutMs = 7000) {
 }
 
 /** يدمج نتائج عدة نسخ بالتناوب حسب الرتبة (لا نسخة واحدة تفرض نتائجها) مع إزالة التكرار. */
-function interleaveSearxngSets(successes, limit = 16) {
+function interleaveSearxngSets(successes, limit = 30) {
   const sets = (successes || []).map((s) => s.items || []).filter((a) => a.length)
   if (!sets.length) return []
   const seen = new Set()
@@ -293,7 +293,7 @@ async function ddgLiteSearch(q) {
   const anchorRe = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi
   let m
   // eslint-disable-next-line no-cond-assign
-  while ((m = anchorRe.exec(html)) && items.length < 10) {
+  while ((m = anchorRe.exec(html)) && items.length < 20) {
     if (!/result-link/i.test(m[0])) continue
     const title = decodeHtml(m[2]).slice(0, 200)
     const realUrl = decodeDuckDuckGoUrl(m[1])
@@ -309,6 +309,51 @@ async function ddgLiteSearch(q) {
     items.push({ title, url: realUrl, snippet, engine: 'duckduckgo-lite', publishedDate: '' })
   }
   return items
+}
+
+/* ───────────── Marginalia (واجهة قديمة بخادم-رندر، فهرس ويب مستقل) ───────────── */
+// الواجهة الجديدة JS-only؛ القديمة تعيد HTML كاملًا بلا كلمة سر. فهرسها إنجليزي
+// أساسًا فيخدم الاستعلامات الدلالية الإنجليزية (Nablus population census...) ويوسّع الحوض.
+async function marginaliaSearch(q) {
+  const query = stripDomainRestrictions(q)
+  const url = `https://old-search.marginalia.nu/search?query=${encodeURIComponent(query)}`
+  const res = await fetch(url, {
+    headers: { 'User-Agent': UA, Accept: 'text/html,*/*' },
+    signal: AbortSignal.timeout(15000),
+    redirect: 'follow',
+  })
+  const html = await res.text()
+  if (!res.ok) throw new Error(`Marginalia ${res.status}`)
+  if (/No search results found|Showing 0 search results/i.test(html)) return []
+  const byUrl = new Map()
+  const anchorRe = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi
+  let m
+  // eslint-disable-next-line no-cond-assign
+  while ((m = anchorRe.exec(html)) && byUrl.size < 20) {
+    const href = m[1].replace(/&amp;/g, '&').trim()
+    if (!/^https?:\/\//i.test(href)) continue
+    let host = ''
+    try { host = new URL(href).hostname } catch { continue }
+    if (!host || /marginalia/i.test(host)) continue
+    let title = decodeHtml(m[2]).slice(0, 200)
+    const isUrlText = !title || /^https?:\/\//i.test(title)
+    if (isUrlText) {
+      let fallback = host
+      try { fallback = decodeURIComponent(new URL(href).pathname.split('/').filter(Boolean).pop() || host).replace(/[_-]+/g, ' ').trim() || host } catch { /* keep host */ }
+      title = fallback
+    }
+    const key = href.toLowerCase()
+    const prev = byUrl.get(key)
+    if (prev) {
+      const prevIsUrl = /^https?:\/\//i.test(prev.title) || prev.title === prev.host
+      if ((prevIsUrl && !isUrlText) || title.length > prev.title.length) prev.title = title.slice(0, 200)
+      continue
+    }
+    const tail = html.slice(anchorRe.lastIndex, anchorRe.lastIndex + 900)
+    const snippet = decodeHtml((/<p[^>]*>([\s\S]*?)<\/p>/i.exec(tail) || [])[1] || tail).slice(0, 420)
+    byUrl.set(key, { title: title || host, url: href, host, snippet, engine: 'marginalia', publishedDate: '' })
+  }
+  return [...byUrl.values()]
 }
 
 const WIKI_STOPWORDS = new Set(['ما', 'هو', 'هي', 'هل', 'كيف', 'كم', 'متى', 'من', 'في', 'على', 'عن', 'إلى', 'الي', 'مع', 'بين', 'قارن', 'كان', 'يكون', 'what', 'is', 'the', 'how', 'when', 'who', 'where', 'many', 'much'])
@@ -447,6 +492,7 @@ async function unifiedSearch(q, lang = 'ar') {
   const jobs = [
     searxngSearch(query, lang).then((r) => ({ items: r.items, via: 'searxng' })).catch(() => ({ items: [], via: 'searxng' })),
     ddgLiteSearch(query).then((items) => ({ items, via: 'ddglite' })).catch(() => ({ items: [], via: 'ddglite' })),
+    marginaliaSearch(query).then((items) => ({ items, via: 'marginalia' })).catch(() => ({ items: [], via: 'marginalia' })),
     bingNewsSearch(query, lang).then((items) => ({ items, via: 'bingnews' })).catch(() => ({ items: [], via: 'bingnews' })),
     gdeltSearch(query).then((items) => ({ items, via: 'gdelt' })).catch(() => ({ items: [], via: 'gdelt' })),
     wikiSearch(query, lang).then((pages) => ({
@@ -473,8 +519,9 @@ async function unifiedSearch(q, lang = 'ar') {
       merged.push({ ...it, url, host: hostOf(url), via: job.via })
     }
   }
-  // تنويع قسري: أول نتيجتين لكل مضيف أولًا، ثم الباقي — لا تهيمن ويكيبيديا وحدها
-  return diversifyItems(merged, 2, 16)
+  // تنويع قسري: أول نتيجتين لكل مضيف أولًا، ثم الباقي — لا تهيمن ويكيبيديا وحدها.
+  // الحوض واسع (حتى 30 من الخادم وحده) ليختار النموذج منه أفضل 5 لاحقًا في العميل.
+  return diversifyItems(merged, 2, 30)
 }
 
 export default async function searchApi(req, res) {
@@ -522,6 +569,11 @@ export default async function searchApi(req, res) {
       const items = await ddgLiteSearch(q)
       res.setHeader('Cache-Control', 'public, max-age=15, s-maxage=15')
       return res.status(200).json({ items, engine: 'ddglite' })
+    }
+    if (engine === 'marginalia') {
+      const items = await marginaliaSearch(q)
+      res.setHeader('Cache-Control', 'public, max-age=15, s-maxage=15')
+      return res.status(200).json({ items, engine: 'marginalia' })
     }
     if (engine === 'bingnews') {
       const lang = url.searchParams.get('lang') === 'en' ? 'en' : 'ar'

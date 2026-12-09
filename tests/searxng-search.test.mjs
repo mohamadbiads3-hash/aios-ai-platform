@@ -173,3 +173,31 @@ test('engine=all interleaves engines, strips restrictions and returns real diver
     assert.ok(seen.every((u) => !u.includes('site%3A')), 'site: restriction leaked to an engine')
   } finally { globalThis.fetch = origFetch }
 })
+
+test('marginalia handler parses old-interface results, dedupes and derives titles', async () => {
+  const { default: searchApi } = await import('../api/search.js')
+  const origFetch = globalThis.fetch
+  const html = `
+    <div class="search-result"><a href="https://www.pcbs.gov.ps/stats">عدد السكان المقدر في محافظة نابلس</a><p>ملخص إحصائي رسمي بعدد السكان منتصف العام</p></div>
+    <div class="search-result"><a href="https://www.pcbs.gov.ps/stats">الجهاز المركزي للإحصاء الفلسطيني — تقديرات السكان</a></div>
+    <div class="search-result"><a href="https://en.wikipedia.org/wiki/Nablus">https://en.wikipedia.org/wiki/Nablus</a><span>Nablus city</span><p>city in the West Bank with population data</p></div>`
+  globalThis.fetch = async (url) => {
+    const u = String(url)
+    if (u.includes('old-search.marginalia.nu')) return textResponse(html)
+    return textResponse('unexpected ' + u, 404, 'text/plain')
+  }
+  try {
+    const res = mockRes()
+    const q = encodeURIComponent('Nablus population census statistics')
+    await searchApi({ method: 'GET', url: `/api/search?q=${q}&engine=marginalia` }, res)
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body))
+    assert.equal(res.body.engine, 'marginalia')
+    const items = res.body.items || []
+    assert.equal(items.length, 2, JSON.stringify(items))
+    assert.equal(items[0].url, 'https://www.pcbs.gov.ps/stats')
+    assert.match(items[0].title, /الجهاز المركزي/)
+    assert.match(items[0].snippet, /ملخص إحصائي/)
+    assert.equal(items[1].url, 'https://en.wikipedia.org/wiki/Nablus')
+    assert.match(items[1].title, /Nablus/)
+  } finally { globalThis.fetch = origFetch }
+})
