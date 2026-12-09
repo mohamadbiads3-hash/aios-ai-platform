@@ -32,7 +32,7 @@ const DEEP_SLEEP_MS = 250
  * 1) مهلة إجمالية قصوى للبحث كله (لا تعليق أبدًا)
  * 2) بحث الأجزاء بالتوازي الكامل (لا تسلسلي)
  * 3) حذف نوم المصطنع بين الأجزاء
- * 4) تخزين مؤقت للنتائج (5 دقائق) حسب الاستعلام
+ * 4) تخزين مؤقت قصير جدًا (10 ثوانٍ) حسب الاستعلام — لا يعيد نتائج قديمة لسؤال جديد
  * 5) تخطي المنصات الميتة بعد أول فشل (circuit breaker)
  * 6) عتبة قبول دنيا للصلة (رفض الضجيج)
  * 7) جزاء التكرار عبر النطاقات (تنويع النطاقات)
@@ -51,8 +51,8 @@ const DEEP_SLEEP_MS = 250
  * 20) احتياطي Gemini Grounding عند ضعف التغطية (في طبقة المحادثة)
  */
 const SEARCH_BUDGET_MS = 45000
-// كاش قصير جدًا (45 ثانية) لالتقاط التكرار اللحظي فقط — لا يعيد نفس النتائج لسؤال جديد
-const SEARCH_CACHE_TTL_MS = 45 * 1000
+// كاش قصير جدًا (10 ثوانٍ) لالتقاط التكرار اللحظي فقط — كل سؤال جديد يبحث من جديد
+const SEARCH_CACHE_TTL_MS = 10 * 1000
 const searchCache = new Map()
 const deadPlatforms = new Map() // kind -> {until, fails} (circuit breaker مع إعادة محاولة دورية)
 
@@ -81,18 +81,35 @@ function platformFail(kind) {
 }
 function platformOk(kind) { deadPlatforms.delete(kind) }
 
-/** ينفّذ مهمة منصة مع circuit breaker خفيف: يتخطى الميتة 5–30 ثانية ثم يعيد المحاولة. */
+/**
+ * ينفّذ مهمة منصة مع circuit breaker خفيف: يتخطى الميتة 5–30 ثانية ثم يعيد المحاولة.
+ * نتيجة فارغة لاستعلام واحد لا تُجمّد المنصة (قد تكون الصياغة ضعيفة لا المنصة ميتة) —
+ * التجميد للاستثناءات الشبكية فقط، حتى لا تختفي منصات كاملة من أسئلة لاحقة.
+ */
 async function platformTask(kind, fn) {
   if (!platformAlive(kind)) return null
   try {
     const r = await fn()
     if (r) platformOk(kind)
-    else platformFail(kind)
     return r
   } catch {
     platformFail(kind)
     return null
   }
+}
+
+/**
+ * لا قيود على النطاقات أبدًا في أي استعلام يُرسل لمحرك بحث: نزيل site: وdomain:
+ * وinclude_domains وما شابه من كل الصياغات (بما فيها ما قد يكتبه مخطط النموذج)،
+ * فيشمل البحث جميع مواقع الويب المفتوحة ثم تُنقّى النتائج بالصلة والتنويع لاحقًا.
+ */
+export function sanitizeSearchQuery(text) {
+  return String(text || '')
+    .replace(/-\s*site:[^\s]+/gi, ' ')
+    .replace(/\bsite:[^\s]+/gi, ' ')
+    .replace(/\b(include_domains|allowed_domains|exclude_domains|domains?)\s*[:=]\s*[^\s,;]+/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
 }
 
 /** يستخرج أرقامًا وتواريخ بارزة من نص مصدر (لتعزيز الأسئلة الرقمية). */
@@ -196,15 +213,18 @@ export function planSubQueries(query) {
   // 6) منتج/إصدار: «ويندوز» + «احدث اصدار»
   const tech = clean.match(/(ويندوز|اندرويد|ايفون|ios|windows|android|iphone)\b[^?؟]*/i)
   if (tech) add(tech[0].trim())
-  // لا حد مصطنع ضيق: حتى 10 أجزاء (مدن/كيانات) بدل 4
-  return [...parts].slice(0, 10)
+  // لا حد مصطنع ضيق: حتى 10 أجزاء (مدن/كيانات) بدل 4 — كلها بلا قيود نطاقات
+  return [...parts].map((p) => sanitizeSearchQuery(p)).filter((p) => p.length >= 3).slice(0, 10)
 }
 
 /** صياغات بحث بديلة لجزء واحد: أصلية، كلمات مفتاحية، رقم/سنة، إنجليزية تقريبية. */
 export function queryVariants(part) {
-  const p = String(part || '').trim()
+  const p = sanitizeSearchQuery(part)
   const out = []
-  const push = (s) => { if (s && !out.includes(s)) out.push(s) }
+  const push = (s) => {
+    const clean = sanitizeSearchQuery(s)
+    if (clean && !out.includes(clean)) out.push(clean)
+  }
   push(p)
   const kw = keywordQuery(p)
   if (kw && kw !== p) push(kw)
@@ -297,9 +317,13 @@ function sourceWeight(source, queryTokens, intents) {
     if (nd.dates.length) w += 0.05
   }
   if ((intents.includes('stats') || intents.includes('event')) && hasNumber(source.notes)) w += 0.1
-  // مكافأة المواقع الرسمية/الموسوعات المعروفة قليلًا
+  // ويكيبيديا بعنوان لا يطابق أي كلمة من السؤال («القرن 21» لزلزال) تُعاقب بشدة
+  // حتى لا تتصدر مقالات غريبة نتائجَ مواقعَ حقيقية مطابقة
+  const isWiki = /wikipedia\.org/i.test(source.host || '') || source.kind === 'encyclopedia'
+  if (isWiki && !titleHit) w -= 0.45
+  // مكافأة المواقع الرسمية/الموسوعات المعروفة قليلًا (ويكيبيديا فقط عند مطابقة العنوان)
   const official = /(^|\.)gov\.|\.gov\b|wikipedia\.org|britannica|un\.org|who\.int|worldbank\.org|pcbs\.gov/i.test(source.host || '')
-  if (official) w += 0.05
+  if (official && (!isWiki || titleHit > 0)) w += 0.05
   return Math.max(0, Math.min(1, w))
 }
 
@@ -392,10 +416,10 @@ const SEARXNG_PUBLIC = [
 
 /** بحث موحّد عبر الخادم (SearXNG + Bing News + Wikipedia + DDG) — يصل لكل النطاقات. */
 async function unifiedViaServer(q, { signal } = {}) {
-  const term = String(q || '').trim()
+  const term = sanitizeSearchQuery(q)
   if (!term) return null
   try {
-    const data = await http.getJSON(`${apiBase()}/api/search?q=${encodeURIComponent(term)}&engine=all&lang=ar`, { signal, timeoutMs: 20000 })
+    const data = await http.getJSON(`${apiBase()}/api/search?q=${encodeURIComponent(term)}&engine=all&lang=ar`, { signal, timeoutMs: 30000 })
     const items = Array.isArray(data?.items) ? data.items : []
     if (!items.length) return null
     const lines = items.map((it) => `- ${it.title}${it.snippet ? ` — ${it.snippet}` : ''}${it.publishedDate ? ` (${it.publishedDate})` : ''} (${it.url})`)
@@ -414,7 +438,7 @@ async function unifiedViaServer(q, { signal } = {}) {
 
 /** بحث Bing News العام عبر الخادم — نتائج عربية حقيقية لكل النطاقات، بلا مفتاح. */
 async function bingNewsViaServer(q, { signal } = {}) {
-  const term = String(q || '').trim()
+  const term = sanitizeSearchQuery(q)
   if (!term) return null
   try {
     const data = await http.getJSON(`${apiBase()}/api/search?q=${encodeURIComponent(term)}&engine=bingnews&lang=ar`, { signal, timeoutMs: 15000 })
@@ -435,7 +459,7 @@ async function bingNewsViaServer(q, { signal } = {}) {
 }
 
 async function searxngViaServer(q, { signal } = {}) {
-  const term = String(q || '').trim()
+  const term = sanitizeSearchQuery(q)
   if (!term) return null
   try {
     const data = await http.getJSON(`${apiBase()}/api/search?q=${encodeURIComponent(term)}&engine=searxng&lang=ar`, { signal, timeoutMs: 15000 })
@@ -456,89 +480,132 @@ async function searxngViaServer(q, { signal } = {}) {
 }
 
 async function searxngDirect(q, { signal } = {}) {
-  const term = String(q || '').trim()
+  const term = sanitizeSearchQuery(q)
   if (!term) return null
-  for (const base of SEARXNG_PUBLIC) {
-    if (signal?.aborted) return null
+  const fetchBase = async (base) => {
+    if (signal?.aborted) return []
     try {
-      const url = `${base}/search?q=${encodeURIComponent(term)}&format=json&language=ar&categories=general,news`
-      // eslint-disable-next-line no-await-in-loop
-      const res = await http.fetch(url, { signal, timeoutMs: 12000, headers: { Accept: 'application/json' } })
-      if (!/json/i.test(res.contentType || '')) continue
+      // categories=general فقط: فئة news معطلة في نسخ كثيرة فترجع فارغة رغم عمل النسخة
+      const url = `${base}/search?q=${encodeURIComponent(term)}&format=json&language=ar&categories=general`
+      const res = await http.fetch(url, { signal, timeoutMs: 9000, headers: { Accept: 'application/json' } })
+      if (!/json/i.test(res.contentType || '')) return []
       const data = JSON.parse(res.body)
       const results = Array.isArray(data?.results) ? data.results : []
-      const items = results.filter((r) => /^https?:\/\//i.test(String(r.url || ''))).slice(0, 10)
+      return results.filter((r) => /^https?:\/\//i.test(String(r.url || ''))).slice(0, 10)
         .map((r) => ({ title: String(r.title || r.url), url: String(r.url), snippet: String(r.content || r.snippet || ''), engine: String(r.engine || '') }))
-      if (!items.length) continue
-      const lines = items.map((it) => `- ${it.title}${it.snippet ? ` — ${it.snippet}` : ''}${it.engine ? ` [${it.engine}]` : ''} (${it.url})`)
-      return {
-        kind: 'searxng',
-        title: `نتائج SearXNG — ${term}`.slice(0, 120),
-        notes: lines.join('\n'),
-        sources: items.map((it) => {
-          let host = base.replace(/^https?:\/\//, '')
-          try { host = new URL(it.url).hostname } catch { /* keep */ }
-          return { title: it.title, url: it.url, host }
-        }),
-      }
-    } catch { /* جرّب النسخة التالية */ }
+    } catch { return [] }
   }
-  return null
-}
-
-/** بحث DuckDuckGo عبر خادم التطبيق (/api/search) — تجاوز CORS عند الحاجة. */
-async function serverSearch(q, { signal } = {}) {
-  const term = String(q || '').trim()
-  if (!term) return null
-  try {
-    const data = await http.getJSON(`${apiBase()}/api/search?q=${encodeURIComponent(term)}`, { signal, timeoutMs: 15000 })
-    const items = Array.isArray(data?.items) ? data.items : []
-    if (!items.length) return null
-    const lines = items.map((it) => `- ${it.title}${it.snippet ? ` — ${it.snippet}` : ''} (${it.url})`)
-    return {
-      kind: 'web',
-      title: `نتائج بحث — ${term}`.slice(0, 120),
-      notes: lines.join('\n'),
-      sources: items.map((it) => {
-        let host = 'duckduckgo.com'
-        try { host = new URL(it.url).hostname } catch { /* keep */ }
-        return { title: it.title, url: it.url, host }
-      }),
+  // عدة نسخ بالتوازي ودمج بالتناوب: نسخ مختلفة بمحركات داخلية مختلفة ونطاقات مختلفة
+  const collect = async (bases) => {
+    const sets = (await Promise.all(bases.map(fetchBase))).filter((a) => a.length)
+    const seen = new Set()
+    const items = []
+    const maxLen = sets.reduce((m, a) => Math.max(m, a.length), 0)
+    for (let rank = 0; rank < maxLen; rank++) {
+      for (const set of sets) {
+        const it = set[rank]
+        const key = String(it?.url || '').trim().toLowerCase()
+        if (!it || !key || seen.has(key)) continue
+        seen.add(key)
+        items.push(it)
+      }
     }
-  } catch { return null }
+    return items
+  }
+  let items = await collect(SEARXNG_PUBLIC.slice(0, 4))
+  if (items.length < 3 && SEARXNG_PUBLIC.length > 4) {
+    const rest = await collect(SEARXNG_PUBLIC.slice(4))
+    const seen = new Set(items.map((it) => it.url.toLowerCase()))
+    items = [...items, ...rest.filter((it) => !seen.has(it.url.toLowerCase()))]
+  }
+  if (!items.length) return null
+  const lines = items.map((it) => `- ${it.title}${it.snippet ? ` — ${it.snippet}` : ''}${it.engine ? ` [${it.engine}]` : ''} (${it.url})`)
+  return {
+    kind: 'searxng',
+    title: `نتائج SearXNG — ${term}`.slice(0, 120),
+    notes: lines.join('\n'),
+    sources: items.map((it) => {
+      let host = 'searxng'
+      try { host = new URL(it.url).hostname } catch { /* keep */ }
+      return { title: it.title, url: it.url, host }
+    }),
+  }
 }
 
-/** Wikipedia عبر خادم التطبيق (/api/search?engine=wiki) عند توفّرها، وإلا مباشرة. */
-async function wikiViaServer(term, lang) {
+/**
+ * بحث ويب عام عبر خادم التطبيق: DuckDuckGo Lite أولًا (فهرس ويب حقيقي لكل النطاقات
+ * والمواضيع)، ثم DuckDuckGo Instant احتياطًا — تجاوز CORS عند الحاجة.
+ */
+async function serverSearch(q, { signal } = {}) {
+  const term = sanitizeSearchQuery(q)
+  if (!term) return null
+  const fetchItems = async (engineParam) => {
+    const suffix = engineParam ? `&engine=${engineParam}` : ''
+    const data = await http.getJSON(`${apiBase()}/api/search?q=${encodeURIComponent(term)}${suffix}&lang=ar`, { signal, timeoutMs: 18000 })
+    return Array.isArray(data?.items) ? data.items.filter((it) => /^https?:\/\//i.test(String(it?.url || ''))) : []
+  }
+  let items = []
+  try { items = await fetchItems('ddglite') } catch { /* جرّب Instant أدناه */ }
+  if (!items.length) {
+    try { items = await fetchItems('') } catch { return null }
+  }
+  if (!items.length) return null
+  const lines = items.map((it) => `- ${it.title}${it.snippet ? ` — ${it.snippet}` : ''} (${it.url})`)
+  return {
+    kind: 'web',
+    title: `نتائج بحث — ${term}`.slice(0, 120),
+    notes: lines.join('\n'),
+    sources: items.map((it) => {
+      let host = 'duckduckgo.com'
+      try { host = new URL(it.url).hostname } catch { /* keep */ }
+      return { title: it.title, url: it.url, host }
+    }),
+  }
+}
+
+/**
+ * Wikipedia عبر الخادم ثم مباشرة: قبول مشروط بعنوان يطابق كلمة جوهرية من الاستعلام.
+ * إن كان رد الخادم قويًا (صفحتان مطابقتان+) يُكتفى به؛ وإلا يُكمل بالبحث المباشر
+ * الغني بالجمل ذات الصلة — ولا تُقبل أبدًا صفحات لا يطابق عنوانها السؤال
+ * (كان غياب أي بديل يجعل مقالات غريبة مثل «القرن 21» نتائجَ زلزال).
+ */
+async function wikiViaServer(rawTerm, lang) {
+  const term = sanitizeSearchQuery(rawTerm)
+  const pageUrl = (p) => p.url || `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(String(p.title).replace(/ /g, '_'))}`
+  const toResult = (pages) => ({
+    kind: 'encyclopedia',
+    title: term,
+    notes: pages.map((p) => `- [${p.title}] ${String(p.extract || '').slice(0, 560)}`).join('\n'),
+    sources: pages.map((p) => ({ title: `ويكيبيديا: ${p.title}`, url: pageUrl(p), host: `${lang}.wikipedia.org` })),
+  })
+  let accepted = []
   try {
     const data = await http.getJSON(
       `${apiBase()}/api/search?q=${encodeURIComponent(term)}&engine=wiki&lang=${lang === 'en' ? 'en' : 'ar'}`,
       { timeoutMs: 15000 },
     )
     const pages = Array.isArray(data?.pages) ? data.pages : []
-    // قبول مشروط: عنوان الصفحة يجب أن يطابق كلمة جوهرية من الاستعلام،
-    // وإلا فالمقال عام («زلزال») ويُرفض لصالح بحث أكثر تحديدًا أدناه.
     const termTokens = tokensOf(term)
-    const accepted = pages.filter((p) => {
+    accepted = pages.filter((p) => {
       const tt = tokensOf(p.title || '')
-      return termTokens.some((t) => tt.includes(t))
+      return termTokens.some((t) => tt.includes(t) || tt.some((x) => x.includes(t) || t.includes(x)))
     })
-    const usePages = accepted.length ? accepted : pages
-    if (usePages.length) {
-      const lines = usePages.map((p) => `- [${p.title}] ${String(p.extract || '').slice(0, 560)}`)
-      return {
-        kind: 'encyclopedia',
-        title: term,
-        notes: lines.join('\n'),
-        sources: usePages.map((p) => ({
-          title: `ويكيبيديا: ${p.title}`,
-          url: p.url || `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(String(p.title).replace(/ /g, '_'))}`,
-          host: `${lang}.wikipedia.org`,
-        })),
-      }
-    }
   } catch { /* مباشر بالأسفل */ }
-  return wikiLookup(term, lang)
+  if (accepted.length >= 2) return toResult(accepted)
+  const direct = await wikiLookup(term, lang).catch(() => null)
+  if (direct?.notes) {
+    if (!accepted.length) return direct
+    const seen = new Set((direct.sources || []).map((s) => String(s.url || '').toLowerCase()))
+    const extraPages = accepted.filter((p) => !seen.has(pageUrl(p).toLowerCase()))
+    if (!extraPages.length) return direct
+    return {
+      kind: 'encyclopedia',
+      title: term,
+      notes: [direct.notes, ...extraPages.map((p) => `- [${p.title}] ${String(p.extract || '').slice(0, 560)}`)].join('\n'),
+      sources: [...(direct.sources || []), ...extraPages.map((p) => ({ title: `ويكيبيديا: ${p.title}`, url: pageUrl(p), host: `${lang}.wikipedia.org` }))],
+    }
+  }
+  return accepted.length ? toResult(accepted) : null
 }
 
 /** بحث كتب عبر Open Library (OpenAPI مفتوح بلا مفتاح). */
@@ -604,7 +671,7 @@ export async function planWithModel(query, askModel, { signal, timeoutMs = 12000
     if (signal?.aborted) return []
     const lines = String(text || '')
       .split(/\n+/)
-      .map((l) => l.replace(/^[-•*\d.)\s"]+/, '').replace(/["«»]+$/, '').trim())
+      .map((l) => sanitizeSearchQuery(l.replace(/^[-•*\d.)\s"]+/, '').replace(/["«»]+$/, '').trim()))
       .filter((l) => l.length >= 4 && l.length <= 180)
     return [...new Set(lines)].slice(0, 10)
   } catch { return [] }
@@ -640,13 +707,65 @@ export function findUncoveredParts(merged, partTokenLists, intents) {
   return uncovered
 }
 
+/**
+ * يفكّك حزم المنصات إلى مصادر منفردة بروابطها الحقيقية: كل سطر يُربط بمصدره
+ * بسطره بالمطابقة بالرابط داخل النص أولًا، ثم بالعنوان بين قوسين (ويكيبيديا)،
+ * ثم بترتيب السطر في الحزمة. المضيف يُشتق دائمًا من الرابط نفسه — كان كل سطر
+ * يُنسب لأول مصدر في الحزمة فتُحسب نطاقات مختلفة مضيفًا واحدًا وتُسقط روابطها.
+ */
+export function flattenCollectedResults(list) {
+  const out = []
+  for (const r of list || []) {
+    if (!r) continue
+    const srcs = Array.isArray(r.sources) ? r.sources : []
+    const byUrl = new Map()
+    for (const s of srcs) if (s?.url) byUrl.set(String(s.url).toLowerCase(), s)
+    const noteLines = String(r.notes || '').split('\n').filter(Boolean)
+    const isDirect = ['weather', 'time', 'currency'].includes(r.kind)
+    noteLines.forEach((line, idx) => {
+      const cleanLine = line.replace(/^-\s*/, '')
+      const urlInLine = cleanLine.match(/\((https?:\/\/[^)\s]+)\)/)?.[1] || ''
+      const bracketTitle = cleanLine.match(/^\[([^\]]+)\]/)?.[1] || ''
+      const normBracket = bracketTitle ? normAr(bracketTitle).replace(/^ويكيبيديا:\s*/, '') : ''
+      const matched = bracketTitle ? srcs.find((s) => {
+        const st = normAr(s.title || '').replace(/^ويكيبيديا:\s*/, '')
+        return st && normBracket && (st.includes(normBracket) || normBracket.includes(st))
+      }) : null
+      const byLineUrl = urlInLine ? byUrl.get(urlInLine.toLowerCase()) : null
+      const src = byLineUrl || matched || (urlInLine ? {} : (isDirect ? srcs[0] : srcs[idx])) || {}
+      let title = ''
+      if (bracketTitle) title = src.title || `ويكيبيديا: ${bracketTitle}`
+      else if (byLineUrl?.title) title = byLineUrl.title
+      else if (matched?.title) title = matched.title
+      else {
+        const prefix = cleanLine.split(/\s+—\s+/)[0].trim()
+        title = (prefix && prefix.length < 180 && prefix !== cleanLine) ? prefix : (r.title || prefix)
+      }
+      const url = urlInLine || src.url || ''
+      let host = ''
+      if (url) { try { host = new URL(url).hostname } catch { host = src.host || '' } } else host = src.host || ''
+      out.push({
+        title: String(title || r.title || host || 'مصدر ويب').slice(0, 220),
+        url,
+        host,
+        notes: cleanLine,
+        kind: r.kind,
+      })
+    })
+    if (!noteLines.length && r.notes) {
+      out.push({ title: r.title, url: srcs[0]?.url || '', host: srcs[0]?.host || '', notes: r.notes, kind: r.kind })
+    }
+  }
+  return out
+}
+
 export async function deepWebSearch(query, options = {}) {
   const { signal, deep = false, maxSources = 16, askModel } = options
-  const q = String(query || '').trim()
+  const q = sanitizeSearchQuery(query)
   if (!q) return null
   if (signal?.aborted) return null
 
-  // كاش: نفس الاستعلام خلال 5 دقائق يرجع فورًا بلا شبكة
+  // كاش لحظي فقط (10 ثوانٍ): نفس الاستعلام حرفيًا خلال لحظات يرجع فورًا بلا شبكة
   const cached = cacheGet(q)
   if (cached) return cached
 
@@ -660,30 +779,7 @@ export async function deepWebSearch(query, options = {}) {
   const queryTokens = tokensOf(clean)
   const queryForTokens = queryTokens.length ? queryTokens : keywordTokens(clean)
 
-  // تفكيك النتائج إلى مصادر منفردة بروابطها (يُعرّف مبكرًا لاستخدامه في المسار المباشر أيضًا)
-  const flatten = (list) => {
-    const out = []
-    for (const r of list) {
-      const noteLines = String(r.notes || '').split('\n').filter(Boolean)
-      const srcs = Array.isArray(r.sources) ? r.sources : []
-      for (const line of noteLines) {
-        const cleanLine = line.replace(/^-\s*/, '')
-        const urlInLine = cleanLine.match(/\((https?:\/\/[^)\s]+)\)/)?.[1] || ''
-        const bracketTitle = cleanLine.match(/^\[([^\]]+)\]/)?.[1] || ''
-        const matched = bracketTitle ? srcs.find((s) => normAr(s.title).includes(normAr(bracketTitle).replace(/^ويكيبيديا:\s*/, '')) || normAr(bracketTitle).includes(normAr(s.title).replace(/^ويكيبيديا:\s*/, ''))) : null
-        const src = matched || srcs[0] || {}
-        out.push({
-          title: bracketTitle ? `ويكيبيديا: ${bracketTitle}` : r.title,
-          url: urlInLine || src.url || '',
-          host: src.host || (urlInLine ? (() => { try { return new URL(urlInLine).hostname } catch { return '' } })() : ''),
-          notes: cleanLine,
-          kind: r.kind,
-        })
-      }
-      if (!noteLines.length && r.notes) out.push({ title: r.title, url: srcs[0]?.url || '', host: srcs[0]?.host || '', notes: r.notes, kind: r.kind })
-    }
-    return out
-  }
+  // تفكيك النتائج إلى مصادر منفردة بروابطها الحقيقية: flattenCollectedResults (أعلاه)
 
   // مسارات مباشرة (وقت/عملات/طقس) — للطقس: تُحسم أولًا وحدها (Open-Meteo) قبل أي بحث عام،
   // لأن سؤال الطقس إجابته رقمية فورية ولا تحتاج موسوعات. الباقي بالتوازي.
@@ -734,19 +830,19 @@ export async function deepWebSearch(query, options = {}) {
     }))
   }
 
-  // مخطّط النموذج الذاتي (إلزامي عند توفر النموذج): استعلامات ديناميكية من السؤال الفعلي
-  const modelPlans = await planWithModel(q, askModel, { signal, timeoutMs: deep ? 18000 : 12000 })
-  for (const mp of modelPlans) plansUsed.push(mp)
-
-  // كل الأجزاء (+خطط النموذج) بالتوازي الكامل + المسارات المباشرة (لا تسلسل ولا نوم)
-  const allParts = [...new Set([clean, ...parts, ...modelPlans])]
-  // سؤال مباشر خالص (طقس/وقت/عملات): النتيجة المباشرة وحدها تكفي — لا موسوعات ولا جولة ثانية
+  // مخطّط النموذج الذاتي: يبدأ فورًا بالتوازي مع بحث أجزاء السؤال الفعلي (لا يعطّل
+  // البحث ولا يحتكر البداية) — سؤال المستخدم الحقيقي يُبحث أولًا دائمًا، ثم تُضاف
+  // استعلامات النموذج الديناميكية (محليًا كان النموذج أم سحابيًا) لنفس الجولة.
   const directOnly = isWeatherQ || wantsTimeInfo(q) || wantsCurrencyInfo(q)
+  const modelPlansPromise = directOnly
+    ? Promise.resolve([])
+    : planWithModel(q, askModel, { signal, timeoutMs: deep ? 18000 : 12000 }).catch(() => [])
+  const deterministicParts = [...new Set([clean, ...parts].map((p) => sanitizeSearchQuery(p)).filter(Boolean))]
   if (directOnly) {
     const direct = await directPromise
     if (direct.length) {
       for (const d of direct) collected.push(d)
-      const flat = flatten(collected)
+      const flat = flattenCollectedResults(collected)
       const mergedDirect = mergeSources(flat, queryForTokens, intents, maxSources)
       const topKind = mergedDirect.find((m) => ['weather', 'time', 'currency'].includes(m.kind))?.kind
         || direct.find((d) => ['weather', 'time', 'currency'].includes(d.kind))?.kind
@@ -769,8 +865,18 @@ export async function deepWebSearch(query, options = {}) {
   }
   await Promise.all([
     directPromise.then((d) => { collected.push(...d) }),
-    ...allParts.map((p) => searchPart(p)),
+    ...deterministicParts.map((p) => searchPart(p)),
   ])
+  if (signal?.aborted) return null
+
+  // استعلامات النموذج (محلي/سحابي) تُضاف الآن بنفس المنصات — ديناميكية من السؤال الفعلي
+  const modelPlans = await modelPlansPromise
+  for (const mp of modelPlans) plansUsed.push(mp)
+  const extraModelParts = [...new Set(modelPlans.map((p) => sanitizeSearchQuery(p)).filter(Boolean))]
+    .filter((p) => !deterministicParts.includes(p))
+  if (extraModelParts.length && !budgetExceeded() && !signal?.aborted) {
+    await Promise.all(extraModelParts.map((p) => searchPart(p)))
+  }
   if (signal?.aborted) return null
 
   // مواقع رسمية حسب الموضوع (بالتوازي مع ما سبق عبر officialLookup الخفيفة)
@@ -781,7 +887,7 @@ export async function deepWebSearch(query, options = {}) {
 
   // تقييم الصلة: هل تغطي النتائج كل أجزاء السؤال؟ (flatten معرّفة أعلاه)
 
-  let merged = mergeSources(flatten(collected), queryForTokens, intents, maxSources)
+  let merged = mergeSources(flattenCollectedResults(collected), queryForTokens, intents, maxSources)
   // فلترة دقة: حذف الضجيج دون عتبة الصلة (مع بقاء المباشر دائمًا)
   merged = merged.filter((m) => passesRelevance(m, queryForTokens, intents))
   const partTokens = parts.map((p) => tokensOf(p)).filter((t) => t.length)
@@ -809,7 +915,7 @@ export async function deepWebSearch(query, options = {}) {
       ])
       for (const s of jobs) if (s?.notes) collected.push(s)
     }))
-    merged = mergeSources(flatten(collected), queryForTokens, intents, maxSources)
+    merged = mergeSources(flattenCollectedResults(collected), queryForTokens, intents, maxSources)
     merged = merged.filter((m) => passesRelevance(m, queryForTokens, intents))
     merged = ensurePartCoverage(merged, partTokens, maxSources)
     coveredParts = partTokens.filter((pt) => merged.some((m) => coverageScore(m.notes, pt) >= 0.5)).length
@@ -840,7 +946,7 @@ export async function deepWebSearch(query, options = {}) {
       ])
       for (const s of jobs) if (s?.notes) collected.push(s)
     }))
-    merged = mergeSources(flatten(collected), queryForTokens, intents, maxSources)
+    merged = mergeSources(flattenCollectedResults(collected), queryForTokens, intents, maxSources)
     merged = merged.filter((m) => passesRelevance(m, queryForTokens, intents))
     merged = ensurePartCoverage(merged, partTokens, maxSources)
     coveredParts = partTokens.filter((pt) => merged.some((m) => coverageScore(m.notes, pt) >= 0.5)).length

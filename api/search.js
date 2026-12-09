@@ -20,6 +20,36 @@ function decodeHtml(s) {
     .replace(/\s+/g, ' ').trim()
 }
 
+/**
+ * لا قيود على النطاقات أبدًا: نزيل أي site:/domain:/include_domains من الاستعلام
+ * قبل إرساله لأي محرك، حتى يبحث في الويب المفتوح كله لا في نطاقات محددة سلفًا.
+ */
+function stripDomainRestrictions(q) {
+  return String(q || '')
+    .replace(/-\s*site:[^\s]+/gi, ' ')
+    .replace(/\bsite:[^\s]+/gi, ' ')
+    .replace(/\b(include_domains|allowed_domains|exclude_domains|domains?)\s*[:=]\s*[^\s,;]+/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function hostOf(url) {
+  try { return new URL(String(url || '')).hostname } catch { return '' }
+}
+
+/** تنويع قسري: أول N لكل مضيف أولًا ثم الباقي — لا تهيمن ويكيبيديا أو نطاق واحد. */
+function diversifyItems(items, perHost = 2, limit = 16) {
+  const counts = new Map()
+  const first = []
+  const rest = []
+  for (const it of items || []) {
+    const h = (hostOf(it.url) || 'unknown').toLowerCase()
+    const c = counts.get(h) || 0
+    if (c < perHost) { counts.set(h, c + 1); first.push(it) } else rest.push(it)
+  }
+  return [...first, ...rest].slice(0, limit)
+}
+
 /* ───────────── SearXNG (الأساسي) ───────────── */
 // نسخ تحقق منها فعليًا أنها تعيد format=json (2026-12-08) — أولها يعمل حيًّا.
 // القائمة ثابتة قصيرة للسرعة؛ وعند فشلها كلها نكتشف تلقائيًا من searx.space.
@@ -49,7 +79,7 @@ async function discoverSearxngInstances(limit = 8) {
   try {
     const res = await fetch('https://searx.space/data/instances.json', {
       headers: { 'User-Agent': UA, Accept: 'application/json' },
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(6000),
     })
     if (!res.ok) return discoveredCache.list
     const data = await res.json()
@@ -64,52 +94,82 @@ async function discoverSearxngInstances(limit = 8) {
   } catch { return discoveredCache.list }
 }
 
-async function searxngSearch(q, lang = 'ar') {
-  const bases = searxngBaseList()
-  let lastError = null
-  const tryBase = async (base) => {
-    const url = `${base}/search?q=${encodeURIComponent(q)}&format=json&language=${lang === 'en' ? 'en' : 'ar'}&categories=general,news`
-    const res = await fetch(url, {
-      headers: { 'User-Agent': UA, Accept: 'application/json' },
-      signal: AbortSignal.timeout(12000),
-      redirect: 'follow',
+async function trySearxngBase(base, q, lang = 'ar', timeoutMs = 7000) {
+  // categories=general فقط: نسخ كثيرة تعطل فئة news فترجع 400 بلا نتائج رغم عملها
+  const url = `${base}/search?q=${encodeURIComponent(q)}&format=json&language=${lang === 'en' ? 'en' : 'ar'}&categories=general`
+  const res = await fetch(url, {
+    headers: { 'User-Agent': UA, Accept: 'application/json' },
+    signal: AbortSignal.timeout(timeoutMs),
+    redirect: 'follow',
+  })
+  const ct = String(res.headers.get('content-type') || '')
+  if (!res.ok || !/json/i.test(ct)) throw new Error(`SearXNG ${base} ${res.status} ${ct}`)
+  const data = await res.json().catch(() => null)
+  const results = Array.isArray(data?.results) ? data.results : []
+  const items = []
+  for (const r of results) {
+    const urlStr = String(r.url || '').trim()
+    if (!/^https?:\/\//i.test(urlStr)) continue
+    items.push({
+      title: decodeHtml(r.title || urlStr).slice(0, 200),
+      url: urlStr,
+      snippet: decodeHtml(r.content || r.snippet || '').slice(0, 420),
+      engine: String(r.engine || ''),
+      publishedDate: r.publishedDate ? String(r.publishedDate) : '',
     })
-    const ct = String(res.headers.get('content-type') || '')
-    if (!res.ok || !/json/i.test(ct)) throw new Error(`SearXNG ${base} ${res.status} ${ct}`)
-    const data = await res.json().catch(() => null)
-    const results = Array.isArray(data?.results) ? data.results : []
-    const items = []
-    for (const r of results) {
-      const urlStr = String(r.url || '').trim()
-      if (!/^https?:\/\//i.test(urlStr)) continue
-      items.push({
-        title: decodeHtml(r.title || urlStr).slice(0, 200),
-        url: urlStr,
-        snippet: decodeHtml(r.content || r.snippet || '').slice(0, 420),
-        engine: String(r.engine || ''),
-        publishedDate: r.publishedDate ? String(r.publishedDate) : '',
-      })
-      if (items.length >= 10) break
+    if (items.length >= 10) break
+  }
+  if (!items.length) throw new Error(`SearXNG ${base} فارغ`)
+  return { items, instance: base }
+}
+
+/** يدمج نتائج عدة نسخ بالتناوب حسب الرتبة (لا نسخة واحدة تفرض نتائجها) مع إزالة التكرار. */
+function interleaveSearxngSets(successes, limit = 16) {
+  const sets = (successes || []).map((s) => s.items || []).filter((a) => a.length)
+  if (!sets.length) return []
+  const seen = new Set()
+  const merged = []
+  const maxLen = Math.max(...sets.map((a) => a.length))
+  for (let rank = 0; rank < maxLen; rank++) {
+    for (const set of sets) {
+      const it = set[rank]
+      if (!it) continue
+      const key = String(it.url || '').trim().toLowerCase()
+      if (!key || seen.has(key)) continue
+      seen.add(key)
+      merged.push(it)
     }
-    if (!items.length) throw new Error(`SearXNG ${base} فارغ`)
-    return { items, instance: base }
   }
-  for (const base of bases) {
-    try {
-      // eslint-disable-next-line no-await-in-loop
-      return await tryBase(base)
-    } catch (e) { lastError = e }
+  return diversifyItems(merged, 3, limit)
+}
+
+/**
+ * بحث SearXNG متعدد النسخ بالتوازي: نسخ مختلفة تستعمل محركات داخلية مختلفة
+ * (Bing/Google/DDG/Brave...) فتتنوع النطاقات من نفس الاستعلام — لا أول نسخة فقط.
+ */
+async function searxngSearch(q, lang = 'ar') {
+  const query = stripDomainRestrictions(q)
+  const bases = searxngBaseList()
+  const attempt = async (list, timeoutMs = 7000) => {
+    const settled = await Promise.allSettled(list.map((b) => trySearxngBase(b, query, lang, timeoutMs)))
+    return settled.filter((s) => s.status === 'fulfilled' && s.value?.items?.length).map((s) => s.value)
   }
-  // فشلت القائمة الثابتة: اكتشاف تلقائي من searx.space ثم المحاولة
-  const discovered = await discoverSearxngInstances(8)
-  for (const base of discovered) {
-    if (bases.includes(base)) continue
-    try {
-      // eslint-disable-next-line no-await-in-loop
-      return await tryBase(base)
-    } catch (e) { lastError = e }
+  let successes = await attempt(bases.slice(0, 4))
+  let merged = interleaveSearxngSets(successes)
+  if (merged.length >= 4) return { items: merged, instance: successes[0].instance, instances: successes.map((s) => s.instance) }
+  if (bases.length > 4) {
+    successes = [...successes, ...(await attempt(bases.slice(4)))]
+    merged = interleaveSearxngSets(successes)
+    if (merged.length) return { items: merged, instance: successes[0]?.instance || bases[0], instances: successes.map((s) => s.instance) }
   }
-  throw lastError || new Error('SearXNG unavailable')
+  // فشلت القائمة الثابتة: اكتشاف تلقائي من searx.space ثم المحاولة بالتوازي أيضًا
+  const discovered = (await discoverSearxngInstances(8)).filter((b) => !bases.includes(b))
+  if (discovered.length) {
+    successes = [...successes, ...(await attempt(discovered, 6000))]
+    merged = interleaveSearxngSets(successes)
+  }
+  if (!merged.length) throw new Error('SearXNG unavailable')
+  return { items: merged, instance: successes[0]?.instance || bases[0], instances: successes.map((s) => s.instance) }
 }
 
 /* ───────────── Bing News RSS (بحث عام لكل النطاقات، بلا مفتاح) ───────────── */
@@ -193,16 +253,93 @@ async function ddgSearch(q) {
   return items
 }
 
-async function wikiSearch(q, lang) {
-  const host = lang === 'en' ? 'en.wikipedia.org' : 'ar.wikipedia.org'
-  const api = `https://${host}/w/api.php`
-  const searchUrl = `${api}?action=query&list=search&srsearch=${encodeURIComponent(q)}&srlimit=5&srprop=snippet&format=json&origin=*`
+/* ───────────── DuckDuckGo Lite (بحث ويب عام لكل النطاقات) ───────────── */
+// Instant API تعيد ملخصًا واحدًا فقط وغالبًا فارغة للأسئلة العامة؛ Lite تعيد
+// فهرس ويب حقيقيًا (مواقع رسمية وأخبار وصفحات منتجات). الروابط تُفك من
+// uddg= إلى الوجهة الحقيقية حتى تظهر للمستخدم روابط المصادر نفسها لا إعادة توجيه.
+function decodeDuckDuckGoUrl(href) {
+  const s = String(href || '').replace(/&amp;/g, '&').trim()
+  try {
+    const u = new URL(s, 'https://lite.duckduckgo.com')
+    const uddg = u.searchParams.get('uddg')
+    if (uddg) {
+      const decoded = decodeURIComponent(uddg)
+      if (/^https?:\/\//i.test(decoded)) return decoded
+    }
+    if (/^https?:\/\//i.test(s)) return s
+  } catch { /* keep original below */ }
+  return s
+}
+
+async function ddgLiteSearch(q) {
+  const query = stripDomainRestrictions(q)
+  const url = `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`
+  const res = await fetch(url, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36',
+      Accept: 'text/html,application/xhtml+xml,*/*',
+      'Accept-Language': 'ar,en-US;q=0.9',
+    },
+    signal: AbortSignal.timeout(12000),
+    redirect: 'follow',
+  })
+  const html = await res.text()
+  if (res.status === 202 || /Unfortunately, bots use DuckDuckGo|complete the following challenge/i.test(html)) {
+    throw new Error('DDG Lite challenge')
+  }
+  if (!res.ok) throw new Error(`DDG Lite ${res.status}`)
+  const items = []
+  const seen = new Set()
+  const anchorRe = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi
+  let m
+  // eslint-disable-next-line no-cond-assign
+  while ((m = anchorRe.exec(html)) && items.length < 10) {
+    if (!/result-link/i.test(m[0])) continue
+    const title = decodeHtml(m[2]).slice(0, 200)
+    const realUrl = decodeDuckDuckGoUrl(m[1])
+    if (!title || !/^https?:\/\//i.test(realUrl)) continue
+    let host = ''
+    try { host = new URL(realUrl).hostname } catch { continue }
+    if (!host || /(^|\.)duckduckgo\.com$/i.test(host)) continue
+    const key = realUrl.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    const tail = html.slice(anchorRe.lastIndex, anchorRe.lastIndex + 700)
+    const snippet = decodeHtml((/<td[^>]*class=["'][^"']*result-snippet[^"']*["'][^>]*>([\s\S]*?)<\/td>/i.exec(tail) || [])[1] || '').slice(0, 420)
+    items.push({ title, url: realUrl, snippet, engine: 'duckduckgo-lite', publishedDate: '' })
+  }
+  return items
+}
+
+const WIKI_STOPWORDS = new Set(['ما', 'هو', 'هي', 'هل', 'كيف', 'كم', 'متى', 'من', 'في', 'على', 'عن', 'إلى', 'الي', 'مع', 'بين', 'قارن', 'كان', 'يكون', 'what', 'is', 'the', 'how', 'when', 'who', 'where', 'many', 'much'])
+
+function wikiTokens(s) {
+  return String(s || '')
+    .normalize('NFKC')
+    .replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+    .toLowerCase()
+    .replace(/[?؟!.,:؛"«»()\[\]-]/g, ' ')
+    .split(/\s+/)
+    .map((w) => w.replace(/^(وال|فال|بال|كال|ال)/, '') || w)
+    .filter((w) => w.length >= 3 && !WIKI_STOPWORDS.has(w))
+}
+
+function wikiTitleRelevant(title, query) {
+  const tt = wikiTokens(title)
+  const qt = wikiTokens(query)
+  if (!tt.length || !qt.length) return false
+  return tt.some((t) => qt.some((x) => x === t || x.includes(t) || t.includes(x)))
+}
+
+async function wikiSearchOnce(term, host, api) {
+  const searchUrl = `${api}?action=query&list=search&srsearch=${encodeURIComponent(term)}&srlimit=8&srprop=snippet&format=json&origin=*`
   const res = await fetch(searchUrl, { headers: { 'User-Agent': UA, 'Api-User-Agent': UA }, signal: AbortSignal.timeout(12000) })
   if (!res.ok) throw new Error(`Wiki ${res.status}`)
   const data = await res.json()
-  const titles = (data?.query?.search || []).map((s) => s.title).filter(Boolean).slice(0, 3)
+  const titles = (data?.query?.search || []).map((s) => s.title).filter(Boolean).slice(0, 5)
   if (!titles.length) return []
-  const bodyUrl = `${api}?action=query&prop=extracts&exintro=1&explaintext=1&exlimit=3&titles=${encodeURIComponent(titles.join('|'))}&format=json&origin=*`
+  const bodyUrl = `${api}?action=query&prop=extracts&exintro=1&explaintext=1&exlimit=5&titles=${encodeURIComponent(titles.join('|'))}&format=json&origin=*`
   const res2 = await fetch(bodyUrl, { headers: { 'User-Agent': UA, 'Api-User-Agent': UA }, signal: AbortSignal.timeout(12000) })
   if (!res2.ok) throw new Error(`Wiki body ${res2.status}`)
   const body = await res2.json()
@@ -214,13 +351,48 @@ async function wikiSearch(q, lang) {
   }))
 }
 
+/**
+ * ويكيبيديا خادميًا بلا صفحات غريبة: نبحث بالعبارة الكاملة ثم بالكلمات الجوهرية،
+ * ولا نُبقي إلا صفحات يطابق عنوانها كلمة من السؤال (كانت «القرن 21» وأفلام
+ * تتصدر نتائج زلزال لعدم وجود أي فلترة عنوان).
+ */
+async function wikiSearch(q, lang) {
+  const clean = stripDomainRestrictions(q)
+  const host = lang === 'en' ? 'en.wikipedia.org' : 'ar.wikipedia.org'
+  const api = `https://${host}/w/api.php`
+  const keywordTerm = [...new Set(wikiTokens(clean))].join(' ')
+  const terms = [...new Set([clean, keywordTerm].filter(Boolean))]
+  const pages = []
+  const seenTitles = new Set()
+  let lastError = null
+  for (const term of terms) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      const found = await wikiSearchOnce(term, host, api)
+      for (const p of found) {
+        const key = String(p.title || '').toLowerCase()
+        if (!key || seenTitles.has(key)) continue
+        if (!wikiTitleRelevant(p.title, clean)) continue
+        seenTitles.add(key)
+        pages.push(p)
+      }
+      if (pages.length >= 2) break
+    } catch (e) { lastError = e }
+  }
+  if (!pages.length && lastError && terms.length === 1) throw lastError
+  return pages.slice(0, 3)
+}
+
 /** GDELT Doc API — أخبار عالمية لكل النطاقات (rate limit صارم: طلب واحد/٥ ثوانٍ). */
 let gdeltLastAt = 0
 async function gdeltSearch(q) {
   const wait = Math.max(0, 5200 - (Date.now() - gdeltLastAt))
   if (wait > 0) await new Promise((r) => setTimeout(r, wait))
   gdeltLastAt = Date.now()
-  const url = `https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(q)}&mode=artlist&maxrecords=10&format=json&timespan=3months&sort=datedesc`
+  // سنة صريحة في السؤال → نطاق تلك السنة كاملًا (timespan=3months كان يحجب أحداثًا قديمة)
+  const yearM = String(q).match(/\b(19|20)\d{2}\b/)
+  const range = yearM ? `&startdatetime=${yearM[0]}0101000000&enddatetime=${yearM[0]}1231235959` : '&timespan=3months'
+  const url = `https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(stripDomainRestrictions(q))}&mode=artlist&maxrecords=10&format=json${range}&sort=datedesc`
   const res = await fetch(url, {
     headers: { 'User-Agent': UA, Accept: 'application/json' },
     signal: AbortSignal.timeout(20000),
@@ -241,49 +413,44 @@ async function gdeltSearch(q) {
 }
 
 /**
- * بحث موحّد لكل النطاقات: يجمع SearXNG + Bing News RSS + GDELT + Wikipedia + DDG
- * بالتوازي في الخادم، يزيل التكرار بالرابط، ويرتّب مع جزاء سيطرة النطاق الواحد
- * (لا تهيمن ويكيبيديا وحدها). هذا هو المسار الأساسي الجديد للعميل.
- * الفشل الجزئي مقبول: أي منصة فاشلة تُصفّر بلا إسقاط الباقي.
+ * بحث موحّد لكل النطاقات: يجمع SearXNG (عدة نسخ) + DuckDuckGo Lite + Bing News RSS
+ * + GDELT + Wikipedia + DDG Instant بالتوازي في الخادم، يزيل التكرار بالرابط،
+ * ويدمج بالتناوب حسب الرتبة مع جزاء سيطرة النطاق الواحد (لا تهيمن ويكيبيديا وحدها).
+ * هذا هو المسار الأساسي للعميل. الفشل الجزئي مقبول: أي منصة فاشلة تُصفّر بلا إسقاط الباقي.
  */
 async function unifiedSearch(q, lang = 'ar') {
+  const query = stripDomainRestrictions(q)
   const jobs = [
-    searxngSearch(q, lang).then((r) => ({ items: r.items, via: 'searxng' })).catch(() => ({ items: [], via: 'searxng' })),
-    bingNewsSearch(q, lang).then((items) => ({ items, via: 'bingnews' })).catch(() => ({ items: [], via: 'bingnews' })),
-    gdeltSearch(q).then((items) => ({ items, via: 'gdelt' })).catch(() => ({ items: [], via: 'gdelt' })),
-    wikiSearch(q, lang).then((pages) => ({
+    searxngSearch(query, lang).then((r) => ({ items: r.items, via: 'searxng' })).catch(() => ({ items: [], via: 'searxng' })),
+    ddgLiteSearch(query).then((items) => ({ items, via: 'ddglite' })).catch(() => ({ items: [], via: 'ddglite' })),
+    bingNewsSearch(query, lang).then((items) => ({ items, via: 'bingnews' })).catch(() => ({ items: [], via: 'bingnews' })),
+    gdeltSearch(query).then((items) => ({ items, via: 'gdelt' })).catch(() => ({ items: [], via: 'gdelt' })),
+    wikiSearch(query, lang).then((pages) => ({
       items: pages.map((p) => ({ title: p.title, url: p.url, snippet: String(p.extract || '').slice(0, 420), engine: 'wikipedia', publishedDate: '' })),
       via: 'wiki',
     })).catch(() => ({ items: [], via: 'wiki' })),
-    ddgSearch(q).then((items) => ({ items, via: 'ddg' })).catch(() => ({ items: [], via: 'ddg' })),
+    ddgSearch(query).then((items) => ({ items, via: 'ddg' })).catch(() => ({ items: [], via: 'ddg' })),
   ]
   const settled = await Promise.all(jobs)
+  // دمج بالتناوب حسب الرتبة داخل كل محرك: أول نتيجة من كل محرك، ثم الثانية...
+  // (كان كل محرك يفرش نتائجه العشر أولًا فيقصي الباقين من سقف 14)
   const seen = new Set()
   const merged = []
-  for (const job of settled) {
-    for (const it of job.items || []) {
+  const maxLen = Math.max(0, ...settled.map((j) => (j.items || []).length))
+  for (let rank = 0; rank < maxLen; rank++) {
+    for (const job of settled) {
+      const it = (job.items || [])[rank]
+      if (!it) continue
       const url = String(it.url || '').trim()
       if (!/^https?:\/\//i.test(url)) continue
       const key = url.toLowerCase()
       if (seen.has(key)) continue
       seen.add(key)
-      merged.push({ ...it, via: job.via })
+      merged.push({ ...it, url, host: hostOf(url), via: job.via })
     }
   }
-  // تنويع قسري: أول 3 لكل مضيف أولًا، ثم الباقي — لا تهيمن ويكيبيديا وحدها
-  const hostCount = new Map()
-  for (const m of merged) {
-    let host = ''
-    try { host = new URL(m.url).hostname } catch { host = '' }
-    m.host = host
-  }
-  const diverse = []
-  const rest = []
-  for (const m of merged) {
-    const c = hostCount.get(m.host) || 0
-    if (c < 3) { hostCount.set(m.host, c + 1); diverse.push(m) } else rest.push(m)
-  }
-  return [...diverse, ...rest].slice(0, 14)
+  // تنويع قسري: أول نتيجتين لكل مضيف أولًا، ثم الباقي — لا تهيمن ويكيبيديا وحدها
+  return diversifyItems(merged, 2, 16)
 }
 
 export default async function searchApi(req, res) {
@@ -295,7 +462,7 @@ export default async function searchApi(req, res) {
   }
   try {
     const url = new URL(req.url || '/', 'http://aios.local')
-    const q = (url.searchParams.get('q') || '').trim()
+    const q = stripDomainRestrictions(url.searchParams.get('q') || '')
     const engine = (url.searchParams.get('engine') || 'ddg').toLowerCase()
     if (q.length < 2 || q.length > 300) {
       return res.status(400).json(engine === 'wiki' ? { pages: [] } : { items: [] })
@@ -303,37 +470,49 @@ export default async function searchApi(req, res) {
     if (engine === 'wiki') {
       const lang = url.searchParams.get('lang') === 'en' ? 'en' : 'ar'
       const pages = await wikiSearch(q, lang)
-      res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=300')
+      res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=60')
       return res.status(200).json({ pages })
     }
     if (engine === 'searxng') {
       const lang = url.searchParams.get('lang') === 'en' ? 'en' : 'ar'
-      // الأساسي: SearXNG؛ إن فشل (حظر/429) نرجع فورًا لبحث Bing News العام
-      // حتى لا يتعطل السؤال — العميل يرى engine:'bingnews' بوضوح في الرد.
+      // الأساسي: SearXNG متعدد النسخ؛ إن فشل كليًا (حظر/429) نرجع لبحث ويب عام
+      // (DuckDuckGo Lite ثم Bing News) حتى لا يتعطل السؤال ولا تنحصر النتائج.
       try {
-        const { items, instance } = await searxngSearch(q, lang)
-        res.setHeader('Cache-Control', 'public, max-age=120, s-maxage=120')
-        return res.status(200).json({ items, engine: 'searxng', instance })
+        const { items, instance, instances } = await searxngSearch(q, lang)
+        res.setHeader('Cache-Control', 'public, max-age=15, s-maxage=15')
+        return res.status(200).json({ items, engine: 'searxng', instance, instances: instances || [instance] })
       } catch {
+        try {
+          const lite = await ddgLiteSearch(q)
+          if (lite.length) {
+            res.setHeader('Cache-Control', 'public, max-age=15, s-maxage=15')
+            return res.status(200).json({ items: lite, engine: 'ddglite' })
+          }
+        } catch { /* جرّب Bing News أدناه */ }
         const items = await bingNewsSearch(q, lang)
-        res.setHeader('Cache-Control', 'public, max-age=120, s-maxage=120')
+        res.setHeader('Cache-Control', 'public, max-age=15, s-maxage=15')
         return res.status(200).json({ items, engine: 'bingnews' })
       }
+    }
+    if (engine === 'ddglite') {
+      const items = await ddgLiteSearch(q)
+      res.setHeader('Cache-Control', 'public, max-age=15, s-maxage=15')
+      return res.status(200).json({ items, engine: 'ddglite' })
     }
     if (engine === 'bingnews') {
       const lang = url.searchParams.get('lang') === 'en' ? 'en' : 'ar'
       const items = await bingNewsSearch(q, lang)
-      res.setHeader('Cache-Control', 'public, max-age=120, s-maxage=120')
+      res.setHeader('Cache-Control', 'public, max-age=15, s-maxage=15')
       return res.status(200).json({ items, engine: 'bingnews' })
     }
     if (engine === 'all') {
       const lang = url.searchParams.get('lang') === 'en' ? 'en' : 'ar'
       const items = await unifiedSearch(q, lang)
-      res.setHeader('Cache-Control', 'public, max-age=120, s-maxage=120')
+      res.setHeader('Cache-Control', 'public, max-age=15, s-maxage=15')
       return res.status(200).json({ items, engine: 'all' })
     }
     const items = await ddgSearch(q)
-    res.setHeader('Cache-Control', 'public, max-age=120, s-maxage=120')
+    res.setHeader('Cache-Control', 'public, max-age=15, s-maxage=15')
     return res.status(200).json({ items })
   } catch {
     return res.status(502).json({ error: { code: 'SEARCH_UPSTREAM_ERROR', message: 'تعذّر جلب نتائج البحث حاليًا.' }, items: [], pages: [] })

@@ -13,3 +13,163 @@ test('deepWebSearch prefers searxng kind in collected sources when present', asy
   const { deepWebSearch } = await import('../src/lib/searchEngine.js')
   assert.equal(typeof deepWebSearch, 'function')
 })
+
+function mockRes() {
+  return {
+    headers: {},
+    statusCode: null,
+    body: null,
+    setHeader(k, v) { this.headers[k] = v },
+    status(c) { this.statusCode = c; return this },
+    json(b) { this.body = b; return this },
+  }
+}
+
+function jsonResponse(obj, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: (n) => (String(n).toLowerCase() === 'content-type' ? 'application/json' : 'text/plain') },
+    json: async () => obj,
+    text: async () => JSON.stringify(obj),
+  }
+}
+
+function textResponse(text, status = 200, ct = 'text/html') {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: (n) => (String(n).toLowerCase() === 'content-type' ? ct : '') },
+    json: async () => { throw new Error('not json') },
+    text: async () => text,
+  }
+}
+
+const DDG_LITE_HTML = `
+  <table>
+    <tr>
+      <td><a class="result-link" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.pcbs.gov.ps%2Fstats&amp;rut=abc">الجهاز المركزي للإحصاء الفلسطيني</a></td>
+      <td class="result-snippet">عدد السكان المقدر في فلسطين منتصف العام</td>
+    </tr>
+    <tr>
+      <td><a class="result-link" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fsupport.microsoft.com%2Fwindows&amp;rut=def">إصدارات ويندوز — الدعم الرسمي</a></td>
+      <td class="result-snippet">سجل تحديثات إصدارات نظام التشغيل</td>
+    </tr>
+  </table>`
+
+test('ddglite handler decodes real destination URLs and strips site: restrictions', async () => {
+  const { default: searchApi } = await import('../api/search.js')
+  const origFetch = globalThis.fetch
+  const seen = []
+  globalThis.fetch = async (url) => {
+    seen.push(String(url))
+    return textResponse(DDG_LITE_HTML)
+  }
+  try {
+    const res = mockRes()
+    const q = encodeURIComponent('عدد سكان غزة site:pcbs.gov.ps')
+    await searchApi({ method: 'GET', url: `/api/search?q=${q}&engine=ddglite` }, res)
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body))
+    assert.equal(res.body.engine, 'ddglite')
+    const urls = (res.body.items || []).map((it) => it.url)
+    assert.deepEqual(urls, ['https://www.pcbs.gov.ps/stats', 'https://support.microsoft.com/windows'])
+    assert.ok((res.body.items || []).every((it) => !/duckduckgo\.com/i.test(new URL(it.url).hostname)))
+    assert.ok(seen.length >= 1 && !seen[0].includes('site%3A'), `site: leaked to engine: ${seen[0]}`)
+    assert.match(res.body.items[0].snippet, /السكان/)
+  } finally { globalThis.fetch = origFetch }
+})
+
+test('searxng handler merges several instances in parallel (not first-instance only)', async () => {
+  const { default: searchApi } = await import('../api/search.js')
+  const origFetch = globalThis.fetch
+  const seen = []
+  const byHost = {
+    'search.lumy.live': [
+      { title: 'A1', url: 'https://a.example/1', content: 'alpha result' },
+      { title: 'Shared', url: 'https://shared.example/x', content: 'shared result' },
+    ],
+    'searx.dresden.network': [
+      { title: 'B1', url: 'https://b.example/1', content: 'beta result' },
+      { title: 'Shared duplicate', url: 'https://shared.example/x', content: 'shared result' },
+    ],
+    'searx.be': [{ title: 'C1', url: 'https://c.example/1', content: 'gamma result' }],
+  }
+  globalThis.fetch = async (url) => {
+    const u = String(url)
+    seen.push(u)
+    const host = new URL(u).hostname
+    if (host === 'baresearch.org') return textResponse('blocked', 403, 'text/html')
+    const results = byHost[host]
+    if (results) return jsonResponse({ results })
+    return textResponse('unexpected', 404, 'text/plain')
+  }
+  try {
+    const res = mockRes()
+    const q = encodeURIComponent('عدد سكان غزة ونابلس')
+    await searchApi({ method: 'GET', url: `/api/search?q=${q}&engine=searxng&lang=ar` }, res)
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body))
+    assert.equal(res.body.engine, 'searxng')
+    const urls = (res.body.items || []).map((it) => it.url)
+    for (const expected of ['https://a.example/1', 'https://b.example/1', 'https://c.example/1', 'https://shared.example/x']) {
+      assert.ok(urls.includes(expected), `missing ${expected} in ${urls.join(',')}`)
+    }
+    assert.equal(urls.filter((u) => u === 'https://shared.example/x').length, 1, 'duplicate URL must be removed')
+    assert.ok(Array.isArray(res.body.instances) && res.body.instances.length >= 3, JSON.stringify(res.body.instances))
+    const searxCalls = seen.filter((u) => u.includes('/search?'))
+    assert.ok(searxCalls.length >= 3, `expected parallel instance calls, got ${searxCalls.join(' | ')}`)
+    assert.ok(searxCalls.every((u) => u.includes('categories=general') && !u.includes('general,news') && !u.includes('general%2Cnews')), searxCalls.join(' | '))
+  } finally { globalThis.fetch = origFetch }
+})
+
+test('engine=all interleaves engines, strips restrictions and returns real diverse URLs', async () => {
+  const { default: searchApi } = await import('../api/search.js')
+  const origFetch = globalThis.fetch
+  const seen = []
+  const bingRss = `<rss version="2.0"><channel>
+    <item><title>Reuters earthquake facts</title><link>https://www.reuters.com/world/eq-1</link><description>facts</description><pubDate>Mon, 06 Feb 2023 00:00:00 GMT</pubDate><source>Reuters</source></item>
+    <item><title>Youm7 earthquake update</title><link>https://www.youm7.com/story/1</link><description>update</description><pubDate>Mon, 06 Feb 2023 01:00:00 GMT</pubDate><source>Youm7</source></item>
+  </channel></rss>`
+  globalThis.fetch = async (url) => {
+    const raw = String(url)
+    seen.push(raw)
+    const u = new URL(raw)
+    const host = u.hostname
+    if (host === 'lite.duckduckgo.com') return textResponse(DDG_LITE_HTML)
+    if (host === 'www.bing.com' && u.pathname.includes('/news/search')) return textResponse(bingRss, 200, 'application/rss+xml')
+    if (host === 'api.gdeltproject.org') return jsonResponse({ articles: [] })
+    if (host === 'api.duckduckgo.com') return jsonResponse({ Results: [], RelatedTopics: [] })
+    if (host === 'ar.wikipedia.org') {
+      if (u.searchParams.get('list') === 'search') {
+        return jsonResponse({ query: { search: [{ title: 'غزة' }, { title: 'نابلس' }] } })
+      }
+      const titles = String(u.searchParams.get('titles') || '').split('|').filter(Boolean)
+      const pages = {}
+      titles.forEach((t, i) => { pages[String(i + 1)] = { title: t, extract: `مقال عن ${t} وعدد السكان والتاريخ.` } })
+      return jsonResponse({ query: { pages } })
+    }
+    // أي نسخة SearXNG أخرى: نتيجة واحدة مميزة لكل مضيف
+    if (u.pathname === '/search' && u.searchParams.get('format') === 'json') {
+      const slug = host.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase()
+      return jsonResponse({ results: [{ title: `SearXNG ${host}`, url: `https://${slug}.example/result`, content: 'نتيجة بحث عامة' }] })
+    }
+    return textResponse('unexpected ' + raw, 404, 'text/plain')
+  }
+  try {
+    const res = mockRes()
+    const q = encodeURIComponent('عدد سكان غزة ونابلس site:example.com')
+    await searchApi({ method: 'GET', url: `/api/search?q=${q}&engine=all&lang=ar` }, res)
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body))
+    assert.equal(res.body.engine, 'all')
+    const items = res.body.items || []
+    assert.ok(items.length >= 6, `expected >=6 items, got ${items.length}: ${JSON.stringify(items.map((i) => i.url))}`)
+    assert.ok(items.every((it) => /^https?:\/\//i.test(it.url)))
+    assert.ok(items.every((it) => !/duckduckgo\.com/i.test(new URL(it.url).hostname)), 'redirect hosts must be decoded away')
+    const hosts = new Set(items.map((it) => new URL(it.url).hostname))
+    for (const expectedHost of ['www.pcbs.gov.ps', 'support.microsoft.com', 'www.reuters.com', 'www.youm7.com', 'ar.wikipedia.org']) {
+      assert.ok(hosts.has(expectedHost), `missing host ${expectedHost} in ${[...hosts].join(',')}`)
+    }
+    const firstVias = new Set(items.slice(0, 6).map((it) => it.via))
+    assert.ok(firstVias.size >= 4, `first items must interleave engines, got ${[...firstVias].join(',')}`)
+    assert.ok(seen.every((u) => !u.includes('site%3A')), 'site: restriction leaked to an engine')
+  } finally { globalThis.fetch = origFetch }
+})

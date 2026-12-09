@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   planSubQueries, queryVariants, classifyIntent, coverageScore, mergeSources, ensurePartCoverage,
   passesRelevance, extractNumbersDates, findUncoveredParts, planWithModel, deepWebSearch,
+  sanitizeSearchQuery, flattenCollectedResults,
 } from '../src/lib/searchEngine.js'
 import { keywordTokens } from '../src/weblive.js'
 
@@ -153,4 +154,96 @@ test('mergeSources dedupes by url and ranks relevant first', () => {
   ], tokens, ['stats'])
   assert.equal(merged.length, 2)
   assert.match(merged[0].url, /wikipedia/)
+})
+
+test('sanitizeSearchQuery removes every domain restriction (site:, include_domains)', () => {
+  assert.equal(sanitizeSearchQuery('عدد سكان غزة site:pcbs.gov.ps'), 'عدد سكان غزة')
+  assert.equal(sanitizeSearchQuery('أحدث إصدار ويندوز -site:microsoft.com include_domains=bbc.com'), 'أحدث إصدار ويندوز')
+  assert.equal(sanitizeSearchQuery('windows 11 latest release'), 'windows 11 latest release')
+  const variants = queryVariants('عدد سكان غزة site:example.com')
+  assert.ok(variants.every((v) => !/site:/i.test(v)), JSON.stringify(variants))
+  assert.ok(variants.some((v) => /غزة|غزه/.test(v)), JSON.stringify(variants))
+})
+
+test('planWithModel strips domain restrictions from model-written queries', async () => {
+  const ask = async () => 'عدد سكان غزة site:pcbs.gov.ps\nأحدث إصدار ويندوز include_domains=microsoft.com\n'
+  const plans = await planWithModel('عدد سكان غزة وأحدث إصدار ويندوز', ask)
+  assert.equal(plans.length, 2, JSON.stringify(plans))
+  assert.ok(plans.every((p) => !/site:|include_domains/i.test(p)), JSON.stringify(plans))
+  assert.ok(plans.some((p) => /غزة|غزه/.test(p)), JSON.stringify(plans))
+})
+
+test('flattenCollectedResults binds each line to its own real URL, title and host', () => {
+  const flat = flattenCollectedResults([{
+    kind: 'web-all',
+    title: 'بحث شامل — عدد سكان غزة',
+    notes: '- الجهاز المركزي للإحصاء الفلسطيني — عدد السكان المقدر (https://www.pcbs.gov.ps/stats)\n- إصدارات ويندوز — الدعم الرسمي (https://support.microsoft.com/win)\n- مقال غزة — ويكيبيديا (https://ar.wikipedia.org/wiki/غزة)',
+    sources: [
+      { title: 'الجهاز المركزي للإحصاء الفلسطيني', url: 'https://www.pcbs.gov.ps/stats', host: 'www.pcbs.gov.ps' },
+      { title: 'إصدارات ويندوز', url: 'https://support.microsoft.com/win', host: 'support.microsoft.com' },
+      { title: 'ويكيبيديا: غزة', url: 'https://ar.wikipedia.org/wiki/غزة', host: 'ar.wikipedia.org' },
+    ],
+  }])
+  assert.equal(flat.length, 3, JSON.stringify(flat))
+  assert.deepEqual(flat.map((f) => f.host), ['www.pcbs.gov.ps', 'support.microsoft.com', 'ar.wikipedia.org'])
+  assert.deepEqual(flat.map((f) => f.url), ['https://www.pcbs.gov.ps/stats', 'https://support.microsoft.com/win', 'https://ar.wikipedia.org/wiki/غزة'])
+  assert.match(flat[0].title, /المركزي/)
+  assert.match(flat[1].title, /ويندوز/)
+})
+
+test('deepWebSearch executes model-planned queries and returns their real sources', async () => {
+  const origFetch = globalThis.fetch
+  const seen = []
+  let plannerPrompt = ''
+  const json = (obj) => ({ ok: true, status: 200, headers: { get: () => 'application/json' }, text: async () => JSON.stringify(obj) })
+  globalThis.fetch = async (url) => {
+    const u = String(url)
+    seen.push(u)
+    const parsed = new URL(u)
+    if (parsed.hostname === '127.0.0.1' && parsed.pathname === '/api/search') {
+      const engine = parsed.searchParams.get('engine') || ''
+      const q = parsed.searchParams.get('q') || ''
+      if (engine === 'all') {
+        return json(q.includes('نابلس')
+          ? { items: [{ title: 'سكان نابلس الرسمي', url: 'https://wafa.example/population', snippet: 'عدد سكان نابلس 388321 نسمة حسب إحصاءات 2017', engine: 'test' }] }
+          : { items: [] })
+      }
+      if (engine === 'wiki') {
+        return json({ pages: [
+          { title: 'نابلس', url: 'https://ar.wikipedia.org/wiki/نابلس', extract: 'عدد سكان نابلس 388321 نسمة حسب إحصاءات عام 2017' },
+          { title: 'عدد سكان نابلس', url: 'https://ar.wikipedia.org/wiki/عدد_سكان_نابلس', extract: 'يبلغ عدد سكان نابلس نحو 388321 نسمة وفق إحصاء 2017' },
+        ] })
+      }
+      return json({ items: [] })
+    }
+    if (parsed.pathname === '/api/news') return json({ items: [] })
+    if (parsed.hostname === 'api.duckduckgo.com') return json({})
+    if (parsed.hostname === 'r.jina.ai') {
+      return { ok: true, status: 200, headers: { get: () => 'text/plain' }, text: async () => 'Title: سكان نابلس\n\nعدد سكان نابلس 388321 نسمة حسب إحصاءات 2017.' }
+    }
+    if (u.includes('format=json')) return json({ results: [] }) // SearXNG direct: فارغ هنا
+    return json({})
+  }
+  try {
+    const ask = async (sys, usr) => {
+      plannerPrompt = usr
+      return 'نابلس 388321 إحصاء شامل site:wafa.example\n'
+    }
+    const res = await deepWebSearch('كم عدد سكان نابلس؟', { askModel: ask, deep: false })
+    assert.ok(res, 'expected deep search result')
+    assert.match(plannerPrompt, /نابلس/)
+    const decodedSeen = seen.map((u) => { try { return decodeURIComponent(u) } catch { return u } })
+    assert.ok(decodedSeen.some((u) => u.includes('نابلس 388321 إحصاء شامل')), decodedSeen.join('\n'))
+    assert.ok(decodedSeen.every((u) => !u.includes('site:')), 'site: restriction leaked into a search request')
+    assert.ok(res.sources.some((s) => s.url === 'https://wafa.example/population' && s.host === 'wafa.example'), JSON.stringify(res.sources))
+    assert.ok(res.plans.some((p) => /388321/.test(p) && !/site:/i.test(p)), JSON.stringify(res.plans))
+  } finally { globalThis.fetch = origFetch }
+})
+
+test('passesRelevance rejects a Wikipedia page whose title does not match the question', () => {
+  const tokens = keywordTokens('متى وقع زلزال تركيا وسوريا 2023 وعدد الوفيات')
+  const stray = { title: 'ويكيبيديا: القرن 21', url: 'https://ar.wikipedia.org/wiki/القرن_21', host: 'ar.wikipedia.org', notes: 'أحداث عام 2023 في العالم وسوريا وغيرها', kind: 'encyclopedia' }
+  const relevant = { title: 'ويكيبيديا: زلزال قهرمان مرعش 2023', url: 'https://ar.wikipedia.org/wiki/زلزال_قهرمان_مرعش_2023', host: 'ar.wikipedia.org', notes: 'وقع الزلزال في تركيا وسوريا عام 2023 وبلغ عدد الوفيات عشرات الآلاف', kind: 'encyclopedia' }
+  assert.equal(passesRelevance(stray, tokens, ['event']), false)
+  assert.equal(passesRelevance(relevant, tokens, ['event']), true)
 })
