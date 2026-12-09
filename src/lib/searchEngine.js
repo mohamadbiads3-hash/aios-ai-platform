@@ -327,13 +327,27 @@ function sourceWeight(source, queryTokens, intents) {
   return Math.max(0, Math.min(1, w))
 }
 
-/** عتبة قبول دنيا: يرفض الضجيج غير المرتبط تمامًا بالسؤال. */
+const GENERIC_intent_TOKENS = new Set([
+  'احدث', 'اخر', 'اخير', 'اصدار', 'اصداره', 'نسخه', 'تاريخ', 'متي', 'وقع', 'وقعت', 'عدد', 'سكان', 'كم', 'سعر', 'اسعار',
+  'نتيجه', 'فاز', 'خسر', 'تعادل', 'اهداف', 'مباراه', 'اليوم', 'الان', 'حاليا', 'جديد', 'حديث', 'الفرق', 'مقارنه', 'بين',
+  'قارن', 'ما', 'هو', 'هي', 'من', 'في', 'علي', 'عن', 'الي', 'سبب', 'اسباب', 'تعريف', 'اهميه', 'انواع', 'خصائص', 'معلومات', 'بحث',
+])
+
+/**
+ * عتبة قبول: يرفض الضجيج غير المرتبط بالسؤال، ويشترط ذكر كيان مميز من السؤال
+ * نفسه (مدينة/منتج/اسم) لا كلمات عامة فقط — «أحدث إصدار» وحدها تمرّر أخبار
+ * iOS لمسألة ويندوز، و«عدد سكان» وحدها تمرّر أي خبر عن مدينة أخرى.
+ */
 export function passesRelevance(source, queryTokens, intents, minScore = 0.12) {
-  const score = sourceWeight(source, queryTokens, intents)
-  if (score >= minScore) return true
   // مصادر مباشرة (طقس/عملات/وقت) تُقبل دائمًا
   if (['weather', 'currency', 'time'].includes(source.kind)) return true
-  return false
+  const text = `${source.title || ''} ${source.notes || ''}`
+  const entityTokens = (queryTokens || [])
+    .map((t) => String(t || '').replace(/^(وال|فال|بال|كال|ال|و)/, '') || String(t || ''))
+    .filter((t) => t.length >= 3 && !GENERIC_intent_TOKENS.has(t))
+  if (entityTokens.length && !entityTokens.some((t) => coverageScore(text, [t]) > 0)) return false
+  const score = sourceWeight(source, queryTokens, intents)
+  return score >= minScore
 }
 
 /** يدمج نتائج متعددة ويزيل التكرار حسب الرابط/العنوان، ويرتّب بالصلة مع تنويع نطاقات قسري. */

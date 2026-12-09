@@ -104,6 +104,17 @@ test('passesRelevance rejects off-topic noise but keeps direct results', () => {
   assert.equal(passesRelevance(direct, tokens, ['stats']), true)
 })
 
+test('passesRelevance requires a distinctive entity token, not generic words only', () => {
+  const winTokens = keywordTokens('ما أحدث إصدار من ويندوز وتاريخ إصداره؟')
+  const iosNews = { title: 'آبل توقف إصدار iOS 18.6.2 وتحذر من الترقية', url: 'https://example.com/ios', host: 'example.com', notes: 'أحدث إصدار وتاريخ الإصدار الجديد من نظام التشغيل', kind: 'web' }
+  const windowsNews = { title: 'إصدارات ويندوز 11 — سجل التحديثات', url: 'https://example.com/win', host: 'example.com', notes: 'آخر تحديث لإصدار ويندوز وتاريخ إصداره', kind: 'web' }
+  assert.equal(passesRelevance(iosNews, winTokens, ['tech']), false)
+  assert.equal(passesRelevance(windowsNews, winTokens, ['tech']), true)
+  const cityTokens = keywordTokens('عدد سكان نابلس')
+  const otherCity = { title: 'عدد سكان القاهرة اليوم', url: 'https://example.com/cairo', host: 'example.com', notes: 'عدد سكان المدينة وفق آخر إحصاء رسمي', kind: 'web' }
+  assert.equal(passesRelevance(otherCity, cityTokens, ['stats']), false)
+})
+
 test('extractNumbersDates pulls figures and dates from snippets', () => {
   const out = extractNumbersDates('انخفض عدد السكان بنحو 254,000 نسمة في 6 فبراير 2023 وبلغ 1.98 مليون')
   assert.ok(out.nums.length >= 1, JSON.stringify(out))
