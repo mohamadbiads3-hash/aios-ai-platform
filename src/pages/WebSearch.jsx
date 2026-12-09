@@ -8,7 +8,7 @@ import {
 } from '../weblive'
 import {
   deepWebSearch, ddgLiteDirect, searxngDirect, wikiExternalLinksLookup,
-  conceptCoverageScore,
+  conceptCoverageScore, distinctiveConceptKeys,
 } from '../lib/searchEngine'
 
 const HISTORY_KEY = 'aios_websearch_history'
@@ -116,10 +116,18 @@ function itemsFromPlatform(res, via) {
 function rankSerpItems(items, q) {
   const tokens = keywordTokens(q)
   const newsy = wantsNewsInfo(q)
+  const corePhrases = tokens
+    .filter((t) => distinctiveConceptKeys([t]).length)
+    .map((t) => normAr(t).replace(/[^\u0600-\u06FFa-z0-9 ]/gi, ' ').trim())
+    .filter(Boolean)
+  const cleanTitle = (t) => normAr(t).replace(/\(.*?\)/g, ' ').replace(/[^\u0600-\u06FFa-z0-9 ]/gi, ' ').replace(/\s+/g, ' ').trim()
   const scored = (items || []).map((it, i) => {
     let score = conceptCoverageScore(`${it.title} ${it.snippet}`, tokens) * 2 - i * 0.01
-    if (newsy && (it.via === 'news' || it.via === 'googlenews' || it.via === 'bingnews' || it.via === 'gdelt')) score += 0.3
+    if (newsy && (it.via === 'news' || it.via === 'googlenews' || it.via === 'bingnews' || it.via === 'gdelt')) score += 1.0
     if (newsy && it.via === 'wiki') score -= 0.15
+    // عنوان مطابق تمامًا لكيان السؤال («نابلس») قبل عناوين تحويه عرضًا (قرى نابلس)
+    const ct = cleanTitle(it.title)
+    if (corePhrases.some((p) => ct === p || ct.startsWith(`${p} `) || ct.startsWith(`${p}:`))) score += 0.5
     return { ...it, _score: score, _i: i }
   })
   return scored
