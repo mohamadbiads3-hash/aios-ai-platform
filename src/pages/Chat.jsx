@@ -718,7 +718,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
             }
           } catch { agentResult = null }
         }
-        const queries = agentResult ? [] : [typed]
+        const queries = agentResult ? [] : [agentQuery]
         const collected = []
         const mergedSources = []
         let lastGroundingText = ''
