@@ -218,7 +218,10 @@ const CONCEPT_GROUPS = [
 
 function baseToken(t) {
   const s = String(t || '')
-  return s.replace(/^(وال|فال|بال|كال|ال|و)/, '') || s
+  const long = s.replace(/^(وال|فال|بال|كال|ال)/, '')
+  if (long !== s) return long || s
+  // واو العطف المفردة تُجرّد فقط إن بقيت كلمة ذات معنى (≥3 أحرف): «وقع» لا تصبح «قع»
+  return s.startsWith('و') && s.length > 3 ? s.slice(1) : s
 }
 
 const CONCEPT_TOKEN_TO_ID = new Map()
@@ -227,14 +230,18 @@ for (const g of CONCEPT_GROUPS) {
   const terms = [...new Set((g.aliases || []).map((a) => normAr(String(a).trim())).filter(Boolean))]
   CONCEPT_TERMS.set(g.id, terms)
   for (const term of terms) {
-    if (!term.includes(' ')) CONCEPT_TOKEN_TO_ID.set(baseToken(term), g.id)
+    if (!term.includes(' ')) {
+      CONCEPT_TOKEN_TO_ID.set(term, g.id)
+      CONCEPT_TOKEN_TO_ID.set(baseToken(term), g.id)
+    }
   }
 }
 
 /** مفتاح مفهوم لكلمة: مرادفاتها كلها تعود لنفس المفهوم. */
 function conceptKeyForToken(t) {
-  const b = baseToken(String(t || ''))
-  return CONCEPT_TOKEN_TO_ID.get(b) || b
+  const raw = String(t || '')
+  const b = baseToken(raw)
+  return CONCEPT_TOKEN_TO_ID.get(b) || CONCEPT_TOKEN_TO_ID.get(raw) || b
 }
 
 function conceptKeysForTokens(tokens) {
@@ -473,7 +480,7 @@ function sourceWeight(source, queryTokens, intents) {
   // ويكيبيديا بعنوان لا يطابق أي كلمة من السؤال («القرن 21» لزلزال) تُعاقب بشدة
   // حتى لا تتصدر مقالات غريبة نتائجَ مواقعَ حقيقية مطابقة
   const isWiki = /wikipedia\.org/i.test(source.host || '') || source.kind === 'encyclopedia'
-  if (isWiki && !titleHit) w -= 0.45
+  if (isWiki && !titleHit) w -= 0.6
   // مكافأة المواقع الرسمية/الموسوعات المعروفة قليلًا (ويكيبيديا فقط عند مطابقة العنوان)
   const official = /(^|\.)gov\.|\.gov\b|wikipedia\.org|britannica|un\.org|who\.int|worldbank\.org|pcbs\.gov/i.test(source.host || '')
   if (official && (!isWiki || titleHit > 0)) w += 0.05
@@ -516,6 +523,10 @@ export function passesRelevance(source, queryTokens, intents, minScore = 0.12, g
   const tier1Keys = gateKeys.filter((k) => k.startsWith('geo-') || k === 'windows' || k === 'android' || k === 'iphone')
   const requiredKeys = tier1Keys.length ? tier1Keys : (namedKeys.length ? namedKeys : topicKeys)
   if (requiredKeys.length && !requiredKeys.some((k) => textHasConcept(text, k))) return false
+  // ويكيبيديا تحديدًا: عند وجود مكان/منتج في السؤال يجب أن يظهر مفهومه في
+  // عنوان المقال نفسه — مقال «القرن 21» يذكر سوريا في متنه لكنه ليس مصدرًا عنها
+  const isWikiSrc = /wikipedia\.org/i.test(source.host || '') || source.kind === 'encyclopedia'
+  if (isWikiSrc && tier1Keys.length && !gateKeys.some((k) => textHasConcept(source.title || '', k))) return false
   const score = sourceWeight(source, queryTokens, intents)
   return score >= minScore
 }

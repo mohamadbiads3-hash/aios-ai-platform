@@ -120,7 +120,7 @@ test('distinctiveConceptKeys isolates place/product concepts from generic intent
   assert.deepEqual(distinctiveConceptKeys(keywordTokens('عدد سكان نابلس')), ['geo-nablus'])
   assert.deepEqual(distinctiveConceptKeys(keywordTokens('ما أحدث إصدار من ويندوز وتاريخ إصداره؟')), ['windows'])
   assert.deepEqual(distinctiveConceptKeys(keywordTokens('أخبار اليوم')), [])
-  assert.deepEqual(distinctiveConceptKeys(keywordTokens('زلزال تركيا وسوريا وعدد الوفيات')).sort(), ['geo-syria', 'geo-turkey'])
+  assert.deepEqual(distinctiveConceptKeys(keywordTokens('زلزال تركيا وسوريا وعدد الوفيات')).sort(), ['earthquake', 'geo-syria', 'geo-turkey'])
 })
 
 test('conceptCoverageScore matches meaning across languages/synonyms, not letters', () => {
