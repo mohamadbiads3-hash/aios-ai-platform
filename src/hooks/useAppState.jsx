@@ -15,6 +15,7 @@ const DEFAULT_SETTINGS = {
   webSearch: true,
   googleGrounding: false, // بحث جوجل الأصلي داخل Gemini (Grounding) — يبحث النموذج بنفسه
   aiBrowse: false, // الذكاء يتصفح بنفسه عبر Google: يبحث ويفتح الصفحات ويقرؤها بنفسه
+  googleCseCx: '', // معرّف Google Programmable Search (عام): نتائج Google الرسمية داخل الموقع
   autoSpeak: false,
   showThinking: true, // تفكير النموذج والبحث ظاهر افتراضيًا — يُخفى فقط بطلب صريح
   autoRoute: true,

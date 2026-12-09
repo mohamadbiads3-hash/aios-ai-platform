@@ -685,7 +685,11 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
       let sources = []
       let directResult = null
       let agentResult = null
-      const wantWeb = !localToolText && !!settings.webSearch && !urlSources.length && (activeCaps.some((c) => c.id === 'web-search' || c.mode === 'web') || needsFreshInfo(typed) || wantsTimeInfo(typed) || /https?:\/\//.test(typed) || /^\s*\/(بحث|تصفح|search|browse)\b/.test(typed))
+      // بحث الويب احتياطي شامل: كل سؤال حقيقي (استفهامي/حديث/مقارن) يُدعّم بالأدلة
+      // قبل التوليد متى كان البحث مفعّلًا — عدا الكود والأدوات المحلية الحتمية.
+      const creativeOrCode = activeCaps.some((c) => c.mode === 'code')
+      const factualQ = /(?:^|\s)(?:ما|من|أين|اين|متى|كم|لماذا|كيف|هل)(?=\s|$)/.test(typed) || /(أفضل|أرخص|أطول|أكبر|أحدث|آخر|اليوم|سعر|طقس|نتيجة|أخبار)/.test(typed)
+      const wantWeb = !localToolText && !!settings.webSearch && !creativeOrCode && !urlSources.length && (activeCaps.some((c) => c.id === 'web-search' || c.mode === 'web') || needsFreshInfo(typed) || wantsTimeInfo(typed) || factualQ || settings.aiBrowse || /https?:\/\//.test(typed) || /^\s*\/(بحث|تصفح|search|browse)\b/.test(typed))
       if (wantWeb) {
         setStage(convId, assistantMsg.id, STAGE_LABEL.search, 'active')
         /* البحث العميق: جولة بحث واحدة واسعة داخل المحرك (مخطط نموذج + ناقد تغطية

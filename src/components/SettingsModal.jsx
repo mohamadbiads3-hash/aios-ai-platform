@@ -338,6 +338,20 @@ export default function SettingsModal({ open, onClose }) {
                   <span className={`block w-3.5 h-3.5 rounded-full bg-white transition-transform ${settings.aiBrowse ? '-translate-x-3.5' : 'translate-x-0'}`} />
                 </span>
               </button>
+              <div className="px-2.5 py-2 rounded-lg border border-white/[0.07]">
+                <label htmlFor="aios-google-cse-cx" className="flex items-center gap-1.5 text-[11px] text-slate-200">
+                  <Icon name="Globe" size={12} className="text-sky-300" /> معرّف Google Programmable Search ‏(CX) — لنتائج Google الرسمية داخل الموقع
+                </label>
+                <input
+                  id="aios-google-cse-cx"
+                  value={settings.googleCseCx || ''}
+                  onChange={(e) => setSettings({ googleCseCx: e.target.value.trim() })}
+                  placeholder="مثال: 0176d7829d3a1a2b3:xyz123"
+                  dir="ltr"
+                  className="field mt-1.5 w-full rounded-lg px-2.5 py-2 text-[11px] text-slate-100 outline-none text-left"
+                />
+                <p className="text-[9px] text-slate-500 mt-1 leading-relaxed">من programmablesearchengine.google.com مع تفعيل «البحث في الويب كله» ومفتاح API في الخادم ‏(GOOGLE_CSE_API_KEY). اتركه فارغًا لاستخدام بقيّة المحركات.</p>
+              </div>
               <button
                 onClick={() => setSettings({ autoSpeak: !settings.autoSpeak })}
                 className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-white/[0.07] hover:bg-white/[0.04] transition-colors"

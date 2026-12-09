@@ -400,6 +400,27 @@ export default function WebSearch() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams])
 
+  // عنصر Google Programmable Search الرسمي المضمّن (يعمل عند ضبط CX في الإعدادات):
+  // نتائج Google الحقيقية تظهر داخل الصفحة نفسها باستعلام الوكيل الحالي.
+  useEffect(() => {
+    const cx = String(settings.googleCseCx || '').trim()
+    if (!cx) return
+    const go = () => {
+      try {
+        const goFn = window.google?.search?.cse?.element?.go
+        if (goFn && activeQuery) goFn('searchresults-only', { query: activeQuery })
+      } catch { /* عنصر جوجل غير متاح */ }
+    }
+    if (document.getElementById('aios-google-cse')) { go(); return }
+    const s = document.createElement('script')
+    s.id = 'aios-google-cse'
+    s.async = true
+    s.src = `https://cse.google.com/cse.js?cx=${encodeURIComponent(cx)}`
+    s.onload = go
+    s.onerror = () => {}
+    document.head.appendChild(s)
+  }, [settings.googleCseCx, activeQuery])
+
   const switchMode = (next) => {
     setMode(next)
     if (activeQuery) runSearch(activeQuery, next)
@@ -637,6 +658,15 @@ export default function WebSearch() {
                 <Icon name="Brain" size={15} />
                 {deepLoading ? 'جارٍ التصفح العميق…' : 'بحث عميق: تصفح أفضل المصادر'}
               </button>
+              <a
+                href={`https://www.google.com/search?q=${encodeURIComponent(activeQuery)}&hl=ar&gl=EG`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[42px] px-4 rounded-full bg-white/[0.06] border border-white/10 text-slate-100 text-[13px] font-bold flex items-center gap-1.5 hover:bg-white/[0.1] transition-colors"
+              >
+                <Icon name="ExternalLink" size={15} />
+                فتح في Google Chrome
+              </a>
             </div>
 
             <p className="mt-3 text-[11.5px] text-slate-500">
@@ -644,6 +674,16 @@ export default function WebSearch() {
                 ? `جارٍ البحث عن «${activeQuery}» في كل المحركات…`
                 : `${results.length} نتيجة عن «${activeQuery}» خلال ${elapsed.toFixed(1)} ثانية`}
             </p>
+
+            {/* نتائج Google الرسمية المضمّنة (تظهر عند ضبط CX في الإعدادات) */}
+            {!!String(settings.googleCseCx || '').trim() && (
+              <section aria-label="نتائج Google الرسمية" className="mt-4 rounded-2xl glass p-4 overflow-hidden">
+                <h2 className="text-[14px] font-extrabold text-white flex items-center gap-2">
+                  <Icon name="Globe" size={16} className="text-sky-300" /> نتائج Google الرسمية — مضمّنة
+                </h2>
+                <div className="gcse-searchresults-only mt-2" />
+              </section>
+            )}
 
             {/* بطاقة مباشرة: طقس/وقت/عملات */}
             {directCard?.kind === 'weather' && directCard.data?.current ? (
