@@ -95,36 +95,54 @@ async function discoverSearxngInstances(limit = 8) {
 }
 
 async function trySearxngBase(base, q, lang = 'ar', timeoutMs = 7000) {
-  // categories=general فقط: نسخ كثيرة تعطل فئة news فترجع 400 بلا نتائج رغم عملها
-  const url = `${base}/search?q=${encodeURIComponent(q)}&format=json&language=${lang === 'en' ? 'en' : 'ar'}&categories=general`
-  const res = await fetch(url, {
-    headers: { 'User-Agent': UA, Accept: 'application/json' },
-    signal: AbortSignal.timeout(timeoutMs),
-    redirect: 'follow',
-  })
-  const ct = String(res.headers.get('content-type') || '')
-  if (!res.ok || !/json/i.test(ct)) throw new Error(`SearXNG ${base} ${res.status} ${ct}`)
-  const data = await res.json().catch(() => null)
-  const results = Array.isArray(data?.results) ? data.results : []
-  const items = []
-  for (const r of results) {
-    const urlStr = String(r.url || '').trim()
-    if (!/^https?:\/\//i.test(urlStr)) continue
-    items.push({
-      title: decodeHtml(r.title || urlStr).slice(0, 200),
-      url: urlStr,
-      snippet: decodeHtml(r.content || r.snippet || '').slice(0, 420),
-      engine: String(r.engine || ''),
-      publishedDate: r.publishedDate ? String(r.publishedDate) : '',
+  // categories=general فقط: نسخ كثيرة تعطل فئة news فترجع 400 بلا نتائج رغم عملها.
+  // صفحات متعددة بالتوازي (pageno 1..3) بلا سقف صفحة أولى — كجوجل يعمّق النتائج.
+  const fetchPage = async (pageno) => {
+    const url = `${base}/search?q=${encodeURIComponent(q)}&format=json&language=${lang === 'en' ? 'en' : 'ar'}&categories=general&pageno=${pageno}`
+    const res = await fetch(url, {
+      headers: { 'User-Agent': UA, Accept: 'application/json' },
+      signal: AbortSignal.timeout(timeoutMs),
+      redirect: 'follow',
     })
-    if (items.length >= 25) break
+    const ct = String(res.headers.get('content-type') || '')
+    if (!res.ok || !/json/i.test(ct)) throw new Error(`SearXNG ${base} p${pageno} ${res.status} ${ct}`)
+    const data = await res.json().catch(() => null)
+    const results = Array.isArray(data?.results) ? data.results : []
+    const pageItems = []
+    for (const r of results) {
+      const urlStr = String(r.url || '').trim()
+      if (!/^https?:\/\//i.test(urlStr)) continue
+      pageItems.push({
+        title: decodeHtml(r.title || urlStr).slice(0, 200),
+        url: urlStr,
+        snippet: decodeHtml(r.content || r.snippet || '').slice(0, 420),
+        engine: String(r.engine || ''),
+        publishedDate: r.publishedDate ? String(r.publishedDate) : '',
+      })
+      if (pageItems.length >= 25) break
+    }
+    return pageItems
+  }
+  const settled = await Promise.allSettled([1, 2, 3].map((p) => fetchPage(p)))
+  const items = []
+  const seen = new Set()
+  for (const s of settled) {
+    if (s.status !== 'fulfilled') continue
+    for (const it of s.value) {
+      const key = it.url.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      items.push(it)
+      if (items.length >= 50) break
+    }
+    if (items.length >= 50) break
   }
   if (!items.length) throw new Error(`SearXNG ${base} فارغ`)
   return { items, instance: base }
 }
 
 /** يدمج نتائج عدة نسخ بالتناوب حسب الرتبة (لا نسخة واحدة تفرض نتائجها) مع إزالة التكرار. */
-function interleaveSearxngSets(successes, limit = 30) {
+function interleaveSearxngSets(successes, limit = 60) {
   const sets = (successes || []).map((s) => s.items || []).filter((a) => a.length)
   if (!sets.length) return []
   const seen = new Set()
@@ -233,11 +251,10 @@ async function bingNewsSearch(q, lang = 'ar') {
 async function bingWebSearch(q, lang = 'ar') {
   const query = stripDomainRestrictions(q)
   const latin = /[a-z]/i.test(query) && !/[\u0600-\u06FF]/.test(query)
-  // العربية عبر Bing RSS (ar-EG) تعيد قمامة موضعية (محولات/مطاعم) — تُصفّر هنا
-  // ولا تُلوّث الحوض؛ البحث العربي تعتمد محركاته الأخرى الدلالية.
-  if (!latin && lang !== 'en') return []
-  const setlang = 'en-US'
-  const cc = 'US'
+  // بلا حجب حسب اللغة: العربية بمعاملات EG والإنجليزية بمعاملات US؛
+  // الترتيب الدلالي في العميل يقدّم المطابق ويؤخّر الباقي بدل حذفه هنا.
+  const setlang = latin || lang === 'en' ? 'en-US' : 'ar-EG'
+  const cc = latin || lang === 'en' ? 'US' : 'EG'
   const url = `https://www.bing.com/search?q=${encodeURIComponent(query)}&format=rss&setlang=${setlang}&cc=${cc}`
   const res = await fetch(url, {
     headers: { 'User-Agent': UA, Accept: 'application/rss+xml, application/xml, text/xml' },
@@ -323,7 +340,7 @@ async function googleCseSearch(q, lang = 'ar') {
 }
 
 async function ddgSearch(q) {
-  const url = `https://api.duckduckgo.com/?q=${encodeURIComponent(q)}&format=json&no_html=1&skip_disambig=1`
+  const url = `https://api.duckduckgo.com/?q=${encodeURIComponent(q)}&format=json&no_html=1`
   const res = await fetch(url, {
     headers: { 'User-Agent': UA, Accept: 'application/json' },
     signal: AbortSignal.timeout(12000),
@@ -369,41 +386,55 @@ function decodeDuckDuckGoUrl(href) {
 
 async function ddgLiteSearch(q) {
   const query = stripDomainRestrictions(q)
-  const url = `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`
-  const res = await fetch(url, {
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36',
-      Accept: 'text/html,application/xhtml+xml,*/*',
-      'Accept-Language': 'ar,en-US;q=0.9',
-    },
-    signal: AbortSignal.timeout(12000),
-    redirect: 'follow',
-  })
-  const html = await res.text()
-  if (res.status === 202 || /Unfortunately, bots use DuckDuckGo|complete the following challenge/i.test(html)) {
-    throw new Error('DDG Lite challenge')
+  const headers = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36',
+    Accept: 'text/html,application/xhtml+xml,*/*',
+    'Accept-Language': 'ar,en-US;q=0.9',
   }
-  if (!res.ok) throw new Error(`DDG Lite ${res.status}`)
+  const fetchPage = async (offset) => {
+    const suffix = offset > 0 ? `&s=${offset}` : ''
+    const url = `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}${suffix}`
+    const res = await fetch(url, {
+      headers,
+      signal: AbortSignal.timeout(12000),
+      redirect: 'follow',
+    })
+    const html = await res.text()
+    if (res.status === 202 || /Unfortunately, bots use DuckDuckGo|complete the following challenge/i.test(html)) {
+      throw new Error('DDG Lite challenge')
+    }
+    if (!res.ok) throw new Error(`DDG Lite ${res.status}`)
+    return html
+  }
   const items = []
   const seen = new Set()
-  const anchorRe = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi
-  let m
-  // eslint-disable-next-line no-cond-assign
-  while ((m = anchorRe.exec(html)) && items.length < 20) {
-    if (!/result-link/i.test(m[0])) continue
-    const title = decodeHtml(m[2]).slice(0, 200)
-    const realUrl = decodeDuckDuckGoUrl(m[1])
-    if (!title || !/^https?:\/\//i.test(realUrl)) continue
-    let host = ''
-    try { host = new URL(realUrl).hostname } catch { continue }
-    if (!host || /(^|\.)duckduckgo\.com$/i.test(host)) continue
-    const key = realUrl.toLowerCase()
-    if (seen.has(key)) continue
-    seen.add(key)
-    const tail = html.slice(anchorRe.lastIndex, anchorRe.lastIndex + 700)
-    const snippet = decodeHtml((/<td[^>]*class=["'][^"']*result-snippet[^"']*["'][^>]*>([\s\S]*?)<\/td>/i.exec(tail) || [])[1] || '').slice(0, 420)
-    items.push({ title, url: realUrl, snippet, engine: 'duckduckgo-lite', publishedDate: '' })
+  const parseHtml = (html) => {
+    const anchorRe = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi
+    let m
+    // eslint-disable-next-line no-cond-assign
+    while ((m = anchorRe.exec(html)) && items.length < 60) {
+      if (!/result-link/i.test(m[0])) continue
+      const title = decodeHtml(m[2]).slice(0, 200)
+      const realUrl = decodeDuckDuckGoUrl(m[1])
+      if (!title || !/^https?:\/\//i.test(realUrl)) continue
+      let host = ''
+      try { host = new URL(realUrl).hostname } catch { continue }
+      if (!host || /(^|\.)duckduckgo\.com$/i.test(host)) continue
+      const key = realUrl.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      const tail = html.slice(anchorRe.lastIndex, anchorRe.lastIndex + 700)
+      const snippet = decodeHtml((/<td[^>]*class=["'][^"']*result-snippet[^"']*["'][^>]*>([\s\S]*?)<\/td>/i.exec(tail) || [])[1] || '').slice(0, 420)
+      items.push({ title, url: realUrl, snippet, engine: 'duckduckgo-lite', publishedDate: '' })
+    }
   }
+  // صفحات lite متعددة بالتوازي (s=0,10,20) مع إزالة التكرار بينها
+  const settled = await Promise.allSettled([0, 10, 20].map((o) => fetchPage(o)))
+  let anyOk = false
+  for (const s of settled) {
+    if (s.status === 'fulfilled') { anyOk = true; parseHtml(s.value) }
+  }
+  if (!anyOk) throw new Error('DDG Lite unavailable')
   return items
 }
 
@@ -498,28 +529,38 @@ function wikiTitleRelevant(title, query) {
 }
 
 async function wikiSearchOnce(term, host, api) {
-  const searchUrl = `${api}?action=query&list=search&srsearch=${encodeURIComponent(term)}&srlimit=20&srprop=snippet&format=json&origin=*`
+  const searchUrl = `${api}?action=query&list=search&srsearch=${encodeURIComponent(term)}&srlimit=50&srprop=snippet&format=json&origin=*`
   const res = await fetch(searchUrl, { headers: { 'User-Agent': UA, 'Api-User-Agent': UA }, signal: AbortSignal.timeout(12000) })
   if (!res.ok) throw new Error(`Wiki ${res.status}`)
   const data = await res.json()
-  const titles = (data?.query?.search || []).map((s) => s.title).filter(Boolean).slice(0, 10)
-  if (!titles.length) return []
+  const hits = (data?.query?.search || []).filter((s) => s.title)
+  if (!hits.length) return []
+  const snippetByTitle = new Map(hits.map((s) => [String(s.title), decodeHtml(s.snippet || '').slice(0, 600)]))
+  const titles = hits.map((s) => s.title).slice(0, 10)
+  const wikiPageUrl = (title) => `https://${host}/wiki/${encodeURIComponent(String(title).replace(/ /g, '_'))}`
   const bodyUrl = `${api}?action=query&prop=extracts&exintro=1&explaintext=1&exlimit=10&titles=${encodeURIComponent(titles.join('|'))}&format=json&origin=*`
   const res2 = await fetch(bodyUrl, { headers: { 'User-Agent': UA, 'Api-User-Agent': UA }, signal: AbortSignal.timeout(12000) })
   if (!res2.ok) throw new Error(`Wiki body ${res2.status}`)
   const body = await res2.json()
   const pages = Object.values(body?.query?.pages || {})
-  return pages.filter((p) => p.extract).map((p) => ({
+  const withExtracts = pages.filter((p) => p.extract).map((p) => ({
     title: p.title,
-    url: `https://${host}/wiki/${encodeURIComponent(String(p.title).replace(/ /g, '_'))}`,
+    url: wikiPageUrl(p.title),
     extract: String(p.extract).replace(/\s+/g, ' ').trim().slice(0, 1200),
   }))
+  const haveExtract = new Set(withExtracts.map((p) => String(p.title).toLowerCase()))
+  // بقية نتائج البحث (حتى 50) بمقتطفاتها كما هي — بلا إسقاط، الترتيب في العميل
+  const snippetOnly = hits
+    .map((s) => s.title)
+    .filter((t) => !haveExtract.has(String(t).toLowerCase()))
+    .map((t) => ({ title: t, url: wikiPageUrl(t), extract: snippetByTitle.get(String(t)) || '' }))
+  return [...withExtracts, ...snippetOnly]
 }
 
 /**
- * ويكيبيديا خادميًا بلا صفحات غريبة: نبحث بالعبارة الكاملة ثم بالكلمات الجوهرية،
- * ولا نُبقي إلا صفحات يطابق عنوانها كلمة من السؤال (كانت «القرن 21» وأفلام
- * تتصدر نتائج زلزال لعدم وجود أي فلترة عنوان).
+ * ويكيبيديا خادميًا بلا إسقاط: نبحث بالعبارة الكاملة ثم بالكلمات الجوهرية،
+ * وتعود كل النتائج (حتى 50) مع تقديم ما يطابق عنوانه السؤال أولًا في الترتيب
+ * — لا حذف من الخادم، والترتيب الدلالي الكامل في العميل.
  */
 async function wikiSearch(q, lang) {
   const clean = stripDomainRestrictions(q)
@@ -537,15 +578,18 @@ async function wikiSearch(q, lang) {
       for (const p of found) {
         const key = String(p.title || '').toLowerCase()
         if (!key || seenTitles.has(key)) continue
-        if (!wikiTitleRelevant(p.title, clean)) continue
         seenTitles.add(key)
         pages.push(p)
       }
-      if (pages.length >= 2) break
+      if (pages.length >= 25) break
     } catch (e) { lastError = e }
   }
   if (!pages.length && lastError && terms.length === 1) throw lastError
-  return pages.slice(0, 10)
+  const relevantFirst = [
+    ...pages.filter((p) => wikiTitleRelevant(p.title, clean)),
+    ...pages.filter((p) => !wikiTitleRelevant(p.title, clean)),
+  ]
+  return relevantFirst.slice(0, 50)
 }
 
 /**
@@ -583,7 +627,7 @@ async function googleNewsSearch(q, lang = 'ar') {
       engine: source || 'google-news',
       publishedDate: pub,
     })
-    if (items.length >= 20) break
+    if (items.length >= 50) break
   }
   return items
 }
@@ -597,7 +641,7 @@ async function gdeltSearch(q) {
   // سنة صريحة في السؤال → نطاق تلك السنة كاملًا (timespan=3months كان يحجب أحداثًا قديمة)
   const yearM = String(q).match(/\b(19|20)\d{2}\b/)
   const range = yearM ? `&startdatetime=${yearM[0]}0101000000&enddatetime=${yearM[0]}1231235959` : '&timespan=3months'
-  const url = `https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(stripDomainRestrictions(q))}&mode=artlist&maxrecords=50&format=json${range}&sort=datedesc`
+  const url = `https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(stripDomainRestrictions(q))}&mode=artlist&maxrecords=100&format=json${range}&sort=datedesc`
   const res = await fetch(url, {
     headers: { 'User-Agent': UA, Accept: 'application/json' },
     signal: AbortSignal.timeout(20000),
@@ -614,7 +658,7 @@ async function gdeltSearch(q) {
       engine: String(a.domain || 'gdelt'),
       publishedDate: a.seendate ? String(a.seendate) : '',
     }))
-    .slice(0, 50)
+    .slice(0, 100)
 }
 
 /**
@@ -660,8 +704,8 @@ async function unifiedSearch(q, lang = 'ar') {
     }
   }
   // تنويع قسري: أول نتيجتين لكل مضيف أولًا، ثم الباقي — لا تهيمن ويكيبيديا وحدها.
-  // الحوض واسع بلا سقف عملي ضيق (حتى 100 من الخادم وحده) ليختار النموذج منه أفضل 5 لاحقًا في العميل.
-  return diversifyItems(merged, 2, 100)
+  // الحوض واسع بلا سقف عملي ضيق (حتى 200 من الخادم وحده) ليختار النموذج منه أفضل 5 لاحقًا في العميل.
+  return diversifyItems(merged, 2, 200)
 }
 
 export default async function searchApi(req, res) {
@@ -675,7 +719,7 @@ export default async function searchApi(req, res) {
     const url = new URL(req.url || '/', 'http://aios.local')
     const q = stripDomainRestrictions(url.searchParams.get('q') || '')
     const engine = (url.searchParams.get('engine') || 'ddg').toLowerCase()
-    if (q.length < 2 || q.length > 300) {
+    if (q.length < 2 || q.length > 1000) {
       return res.status(400).json(engine === 'wiki' ? { pages: [] } : { items: [] })
     }
     if (engine === 'wiki') {

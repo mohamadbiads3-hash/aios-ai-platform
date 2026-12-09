@@ -226,18 +226,25 @@ test('bingweb handler parses web RSS results with US locale for Latin queries', 
   } finally { globalThis.fetch = origFetch }
 })
 
-test('bingweb handler returns [] for Arabic queries without calling Bing (localized garbage)', async () => {
+test('bingweb handler serves Arabic queries with EG locale (ranked downstream, never dropped here)', async () => {
   const { default: searchApi } = await import('../api/search.js')
   const origFetch = globalThis.fetch
-  let called = false
-  globalThis.fetch = async () => { called = true; throw new Error('must not be called for Arabic bingweb') }
+  const seen = []
+  const rss = `<rss version="2.0"><channel>
+    <item><title>عدد سكان نابلس حسب الجهاز المركزي</title><link>https://www.pcbs.gov.ps/stats</link><description>تقديرات السكان</description></item>
+  </channel></rss>`
+  globalThis.fetch = async (url) => {
+    seen.push(String(url))
+    return textResponse(rss, 200, 'application/rss+xml')
+  }
   try {
     const res = mockRes()
     const q = encodeURIComponent('عدد سكان نابلس')
     await searchApi({ method: 'GET', url: `/api/search?q=${q}&engine=bingweb&lang=ar` }, res)
     assert.equal(res.statusCode, 200, JSON.stringify(res.body))
-    assert.deepEqual(res.body.items, [])
-    assert.equal(called, false)
+    assert.equal(res.body.items.length, 1)
+    assert.equal(res.body.items[0].url, 'https://www.pcbs.gov.ps/stats')
+    assert.ok(seen[0].includes('cc=EG'), seen[0])
   } finally { globalThis.fetch = origFetch }
 })
 

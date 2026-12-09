@@ -55,7 +55,7 @@ const SEARCH_BUDGET_MS = 45000
 const SEARCH_CACHE_TTL_MS = 10 * 1000
 // حوض المرشحين قبل الاختيار: البحث يجمع مئات النتائج من كل المنصات بلا سقف ضيق،
 // ثم يختار النموذج أفضل 5 منها (لا تُعرض النتائج الأولى كما هي).
-const CANDIDATE_LIMIT = 250
+const CANDIDATE_LIMIT = 500
 const SELECTED_SOURCES_LIMIT = 5
 const searchCache = new Map()
 const deadPlatforms = new Map() // kind -> {until, fails} (circuit breaker مع إعادة محاولة دورية)
@@ -679,16 +679,32 @@ export async function searxngDirect(q, { signal } = {}) {
   if (!term) return null
   const fetchBase = async (base) => {
     if (signal?.aborted) return []
-    try {
-      // categories=general فقط: فئة news معطلة في نسخ كثيرة فترجع فارغة رغم عمل النسخة
-      const url = `${base}/search?q=${encodeURIComponent(term)}&format=json&language=ar&categories=general`
-      const res = await http.fetch(url, { signal, timeoutMs: 9000, headers: { Accept: 'application/json' } })
-      if (!/json/i.test(res.contentType || '')) return []
-      const data = JSON.parse(res.body)
-      const results = Array.isArray(data?.results) ? data.results : []
-      return results.filter((r) => /^https?:\/\//i.test(String(r.url || ''))).slice(0, 20)
-        .map((r) => ({ title: String(r.title || r.url), url: String(r.url), snippet: String(r.content || r.snippet || ''), engine: String(r.engine || '') }))
-    } catch { return [] }
+    // صفحات 1..3 بالتوازي من نفس النسخة (بلا سقف صفحة أولى) مع إزالة التكرار
+    const fetchPage = async (pageno) => {
+      try {
+        // categories=general فقط: فئة news معطلة في نسخ كثيرة فترجع فارغة رغم عمل النسخة
+        const url = `${base}/search?q=${encodeURIComponent(term)}&format=json&language=ar&categories=general&pageno=${pageno}`
+        const res = await http.fetch(url, { signal, timeoutMs: 9000, headers: { Accept: 'application/json' } })
+        if (!/json/i.test(res.contentType || '')) return []
+        const data = JSON.parse(res.body)
+        const results = Array.isArray(data?.results) ? data.results : []
+        return results.filter((r) => /^https?:\/\//i.test(String(r.url || ''))).slice(0, 25)
+          .map((r) => ({ title: String(r.title || r.url), url: String(r.url), snippet: String(r.content || r.snippet || ''), engine: String(r.engine || '') }))
+      } catch { return [] }
+    }
+    const pages = await Promise.all([1, 2, 3].map((p) => fetchPage(p)))
+    const seen = new Set()
+    const merged = []
+    for (const page of pages) {
+      for (const it of page) {
+        const key = it.url.toLowerCase()
+        if (seen.has(key)) continue
+        seen.add(key)
+        merged.push(it)
+        if (merged.length >= 60) return merged
+      }
+    }
+    return merged
   }
   // عدة نسخ بالتوازي ودمج بالتناوب: نسخ مختلفة بمحركات داخلية مختلفة ونطاقات مختلفة
   const collect = async (bases) => {
@@ -767,18 +783,13 @@ export async function ddgLiteDirect(q, { signal } = {}) {
   const term = sanitizeSearchQuery(q)
   if (!term) return null
   try {
-    const res = await http.fetch(`https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(term)}`, {
-      signal, timeoutMs: 12000, headers: { Accept: 'text/html,*/*' },
-    })
-    const html = String(res.body || '')
-    if (res.status === 202 || /Unfortunately, bots use DuckDuckGo|complete the following challenge/i.test(html)) return null
-    if (res.status < 200 || res.status >= 300 || !html) return null
     const items = []
     const seen = new Set()
+    const parseHtml = (html) => {
     const anchorRe = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi
     let m
     // eslint-disable-next-line no-cond-assign
-    while ((m = anchorRe.exec(html)) && items.length < 20) {
+    while ((m = anchorRe.exec(html)) && items.length < 60) {
       if (!/result-link/i.test(m[0])) continue
       const title = String(m[2] || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim().slice(0, 200)
       let realUrl = String(m[1] || '').replace(/&amp;/g, '&').trim()
@@ -801,6 +812,22 @@ export async function ddgLiteDirect(q, { signal } = {}) {
       const snippet = String((/<td[^>]*class=["'][^"']*result-snippet[^"']*["'][^>]*>([\s\S]*?)<\/td>/i.exec(tail) || [])[1] || '')
         .replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim().slice(0, 420)
       items.push({ title, url: realUrl, snippet, host })
+    }
+    }
+    // صفحات lite متعددة بالتوازي (بلا سقف صفحة أولى) مع إزالة التكرار بينها
+    const fetchPage = async (offset) => {
+      const suffix = offset > 0 ? `&s=${offset}` : ''
+      const res = await http.fetch(`https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(term)}${suffix}`, {
+        signal, timeoutMs: 12000, headers: { Accept: 'text/html,*/*' },
+      })
+      const html = String(res.body || '')
+      if (res.status === 202 || /Unfortunately, bots use DuckDuckGo|complete the following challenge/i.test(html)) return ''
+      if (res.status < 200 || res.status >= 300 || !html) return ''
+      return html
+    }
+    const settled = await Promise.allSettled([0, 10, 20].map((o) => fetchPage(o)))
+    for (const s of settled) {
+      if (s.status === 'fulfilled' && s.value) parseHtml(s.value)
     }
     if (!items.length) return null
     const lines = items.map((it) => `- ${it.title}${it.snippet ? ` — ${it.snippet}` : ''} (${it.url})`)
@@ -901,11 +928,13 @@ async function wikiViaServer(rawTerm, lang) {
     )
     const pages = Array.isArray(data?.pages) ? data.pages : []
     const termTokens = tokensOf(term)
-    accepted = pages.filter((p) => {
+    const isRelevantTitle = (p) => {
       const tt = tokensOf(p.title || '')
       // مطابقة مفاهيم: عنوان إنجليزي («Gaza») يفي كلمة عربية («غزة») والعكس
       return termTokens.some((t) => textHasConcept(p.title || '', conceptKeyForToken(t)) || tt.includes(t) || tt.some((x) => x.includes(t) || t.includes(x)))
-    })
+    }
+    // بلا إسقاط: كل الصفحات تدخل الحوض، والمطابقة عنوانيًا تُقدَّم أولًا فقط
+    accepted = [...pages.filter(isRelevantTitle), ...pages.filter((p) => !isRelevantTitle(p))]
   } catch { /* مباشر بالأسفل */ }
   if (accepted.length >= 2) return toResult(accepted)
   const direct = await wikiLookup(term, lang).catch(() => null)
