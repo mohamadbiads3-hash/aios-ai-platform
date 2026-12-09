@@ -35,32 +35,79 @@ const DROP = new Set([
   'what', 'is', 'the', 'weather', 'today', 'now', 'in', 'temperature', 'forecast', 'tomorrow', 'like',
 ])
 
-/** يستخرج أسماء أماكن محتملة من سؤال عربي/إنجليزي. */
+/**
+ * يستخرج أسماء أماكن محتملة من سؤال عربي/إنجليزي.
+ * مهم: المرشحات الأولى من النص الأصلي كما كتبه المستخدم (بالتاء المربوطة مثلًا:
+ * «باقة الغربية») لأن التطبيع (ة←ه) يجعل Open-Meteo يعيد صفر نتائج لأسماء كثيرة،
+ * والنسخ المطبّعة تأتي أخيرًا كاحتياط فقط.
+ */
 export function placeCandidates(query) {
-  let s = normAr(query)
-  s = s.replace(WEATHER_RE, ' ')
-  s = s.replace(/[?؟،,.!:؛"'()]/g, ' ')
-  const words = s.split(/\s+/).filter(Boolean)
+  const raw = String(query || '').replace(/[?؟،,.!:؛"'()]/g, ' ')
+  const words = raw.split(/\s+/).filter(Boolean)
   const kept = []
   const keptStripped = []
   for (const w of words) {
-    if (DROP.has(w)) continue
+    const nw = normAr(w)
+    if (!nw || DROP.has(nw) || DROP.has(w) || WEATHER_RE.test(nw)) continue
     kept.push(w)
     const stripped = w.replace(/^(بال|ب|فى|في|ل|ال)/, '') || w
-    if (!DROP.has(stripped)) keptStripped.push(stripped)
+    if (!DROP.has(normAr(stripped)) && !DROP.has(stripped)) keptStripped.push(stripped)
   }
   const out = []
-  /* الاسم كما كتبه المستخدم أولاً (القدس ≠ قدس في البحث الجغرافي)، ثم المجرّدة كاحتياط */
   if (kept.length) out.push(kept.join(' '))
   if (keptStripped.length) out.push(keptStripped.join(' '))
   for (let i = kept.length - 1; i >= 0; i--) out.push(kept[i])
   for (let i = keptStripped.length - 1; i >= 0; i--) out.push(keptStripped[i])
+  const normKept = normAr(kept.join(' '))
+  if (normKept) out.push(normKept)
+  for (const w of kept) out.push(normAr(w))
   const seen = new Set()
   return out.filter((x) => {
     if (!x || seen.has(x)) return false
     seen.add(x)
     return true
   })
+}
+
+function geoNormName(s) {
+  return normAr(String(s || ''))
+    .replace(/[^\u0600-\u06FFa-z0-9 ]/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w.replace(/^(وال|فال|بال|كال|ال)/, '') || w)
+    .join(' ')
+}
+
+/**
+ * يختار نتيجة التحديد الجغرافي الأقرب لاسم المرشح لا الأولى دائمًا
+ * (بحث «باقة» وحده يعيد باقة الحطب أولًا قبل باقة الغربية).
+ */
+function pickGeocodingResult(results, candidate) {
+  const list = Array.isArray(results) ? results.filter((r) => r && typeof r.latitude === 'number' && typeof r.longitude === 'number') : []
+  if (!list.length) return null
+  const cand = geoNormName(candidate)
+  const candTokens = new Set(cand.split(/\s+/).filter(Boolean))
+  let best = null
+  let bestScore = -1
+  for (const r of list) {
+    const name = geoNormName(r.name)
+    const toks = new Set(name.split(/\s+/).filter(Boolean))
+    let score = 0
+    if (name && name === cand) score = 100
+    else {
+      let overlap = 0
+      for (const t of candTokens) if (toks.has(t)) overlap += 1
+      score = overlap * 20 + (toks.size && [...toks].every((t) => candTokens.has(t)) ? 15 : 0)
+    }
+    if (score > bestScore) { bestScore = score; best = r }
+  }
+  return best || list[0]
+}
+
+function cleanPlaceName(s) {
+  return String(s || '').replace(/[\u200e\u200f]+/g, '').replace(/[,\s]+$/, '').trim()
 }
 
 const WEATHER_CODES = {
@@ -89,10 +136,11 @@ export async function weatherLookup(query) {
   for (const place of places) {
     try {
       const geo = await http.getJSON(
-        `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(place)}&count=1&language=ar&format=json`,
+        `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(place)}&count=5&language=ar&format=json`,
       )
-      const city = geo?.results?.[0]
+      const city = pickGeocodingResult(geo?.results, place)
       if (!city) continue
+      const cityName = cleanPlaceName(city.name)
       const data = await http.getJSON(
         `https://api.open-meteo.com/v1/forecast?latitude=${city.latitude}&longitude=${city.longitude}` +
           '&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m' +
@@ -101,7 +149,7 @@ export async function weatherLookup(query) {
       )
       const cur = data?.current
       if (!cur) continue
-      const label = [city.name, city.admin1, city.country].filter(Boolean).join('، ')
+      const label = [cityName, city.admin1, city.country].filter(Boolean).join('، ')
       const lines = [
         `- المدينة: ${label} (${round(city.latitude)}°، ${round(city.longitude)}°)`,
         `- الآن: ${codeText(cur.weather_code)} · الحرارة ${round(cur.temperature_2m)}°م (محسوسة ${round(cur.apparent_temperature)}°م)`,
@@ -119,11 +167,11 @@ export async function weatherLookup(query) {
       lines.push(`- وقت القياس: ${cur.time || new Date().toISOString()} (توقيت ${data.timezone || 'المدينة'})`)
       return {
         kind: 'weather',
-        title: `الطقس — ${city.name}`,
+        title: `الطقس — ${cityName}`,
         notes: lines.join('\n'),
         sources: [
-          { title: `توقّعات Open-Meteo لـ${city.name}`, url: 'https://open-meteo.com/', host: 'open-meteo.com' },
-          { title: `ويكيبيديا: ${city.name}`, url: `https://ar.wikipedia.org/wiki/${encodeURIComponent(city.name)}`, host: 'ar.wikipedia.org' },
+          { title: `توقّعات Open-Meteo لـ${cityName}`, url: 'https://open-meteo.com/', host: 'open-meteo.com' },
+          { title: `ويكيبيديا: ${cityName}`, url: `https://ar.wikipedia.org/wiki/${encodeURIComponent(cityName)}`, host: 'ar.wikipedia.org' },
         ],
       }
     } catch (err) {
@@ -158,13 +206,13 @@ export async function timeLookup(query) {
   for (const p of places) {
     try {
       const geo = await http.getJSON(
-        `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(p)}&count=1&language=ar&format=json`,
+        `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(p)}&count=5&language=ar&format=json`,
       )
-      const city = geo?.results?.[0]
+      const city = pickGeocodingResult(geo?.results, p)
       if (city?.timezone) {
         place = city
         tz = city.timezone
-        label = [city.name, city.admin1, city.country].filter(Boolean).join('، ')
+        label = [cleanPlaceName(city.name), city.admin1, city.country].filter(Boolean).join('، ')
         break
       }
     } catch { /* جرّب المرشح التالي، وإلا منطقة المتصفح الزمنية */ }

@@ -53,6 +53,42 @@ test('weatherLookup resolves القدس (not المصدر) via geocoding order',
   assert.match(result.notes, /18°م/)
 })
 
+test('placeCandidates preserves the original ة spelling first (باقة الغربية لا تصبح باقه)', () => {
+  const candidates = placeCandidates('طقس باقة الغربية')
+  assert.equal(candidates[0], 'باقة الغربية')
+  assert.ok(candidates.includes('باقه الغربيه'), 'normalized form kept only as fallback')
+  assert.ok(candidates.indexOf('باقة الغربية') < candidates.indexOf('باقه الغربيه'))
+})
+
+test('weatherLookup resolves باقة الغربية by best geocoding match, not first result', async () => {
+  const calls = []
+  globalThis.fetch = async (url) => {
+    const u = String(url)
+    calls.push(u)
+    if (u.includes('geocoding-api.open-meteo.com')) {
+      const name = new URL(u).searchParams.get('name') || ''
+      if (name === 'باقة الغربية') {
+        return fakeResponse(JSON.stringify({ results: [
+          { name: 'باقة الحطب', admin1: 'الضفة الغربية', latitude: 32.2, longitude: 35.11, timezone: 'Asia/Hebron' },
+          { name: 'باقة الغربية‎', admin1: 'منطقة حيفا', country: 'إسرائيل', latitude: 32.42, longitude: 35.04, timezone: 'Asia/Jerusalem' },
+        ] }))
+      }
+      return fakeResponse(JSON.stringify({ results: [] }))
+    }
+    if (u.includes('api.open-meteo.com')) {
+      return fakeResponse(JSON.stringify({ timezone: 'Asia/Jerusalem', current: { temperature_2m: 21, apparent_temperature: 20, relative_humidity_2m: 55, weather_code: 2, wind_speed_10m: 9, time: '2026-12-09T12:00' }, daily: { time: ['2026-12-09'], temperature_2m_max: [24], temperature_2m_min: [15], precipitation_probability_max: [20] } }))
+    }
+    throw new Error('unexpected url ' + u)
+  }
+  const result = await weatherLookup('طقس باقة الغربية')
+  assert.ok(result, 'expected weather result for Baqa al-Gharbiyye')
+  assert.match(result.notes, /باقة الغربية/)
+  assert.match(result.notes, /21°م/)
+  assert.doesNotMatch(result.notes, /باقة الحطب/)
+  const firstGeo = calls.find((u) => u.includes('geocoding-api'))
+  assert.equal(new URL(firstGeo).searchParams.get('name'), 'باقة الغربية')
+})
+
 test('placeCandidates keeps the user-written place name first (القدس لا تصبح قدس)', () => {
   const candidates = placeCandidates('ما الطقس اليوم في القدس؟')
   assert.ok(candidates[0].includes('القدس'), `first candidate should keep القدس as written, got: ${candidates[0]}`)
