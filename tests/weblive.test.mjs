@@ -24,6 +24,24 @@ afterEach(() => {
   globalThis.fetch = originalFetch
 })
 
+test('fetchUrlText falls through short Jina stub responses to the server fetch fallback', async () => {
+  globalThis.fetch = async (url) => {
+    const u = String(url)
+    if (u.includes('r.jina.ai')) return fakeResponse('Title: Google News\n\nGoogle News', 'text/plain')
+    if (u.includes('/api/fetch')) {
+      return fakeResponse(JSON.stringify({
+        title: 'مقال حقيقي',
+        text: 'عدد سكان أستراليا يتجاوز 28 مليون نسمة حسب المكتب الأسترالي للإحصاءات. '.repeat(8),
+      }))
+    }
+    return fakeResponse(JSON.stringify({}))
+  }
+  const res = await fetchUrlText('https://news.google.com/rss/articles/TOKEN123')
+  assert.ok(res, 'expected a page result')
+  assert.match(res.notes, /28 مليون نسمة/)
+  assert.ok(res.notes.length >= 250, `expected long rescued text, got ${res.notes.length} chars`)
+})
+
 test('placeCandidates ignores source-request words (لا يلتقط «المصدر» كمكان)', () => {
   const candidates = placeCandidates('ما حالة الطقس اليوم في القدس؟ واذكر المصدر.')
   assert.ok(candidates[0].includes('القدس'), `first candidate should be القدس, got: ${candidates[0]}`)

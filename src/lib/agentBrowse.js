@@ -378,6 +378,8 @@ export async function agentBrowseSearch(query, { askModel, signal, onStep, maxSt
       action = parseAgentAction(text)
     } catch (e) {
       if (signal?.aborted) return null
+      // تحديد معدل المزود: إعادة المحاولة تحرق الحصة — اقطع للتوليف/البديل فورًا
+      if (/429|rate.?limit|too many|تجاوزت الحد|request.?limit/i.test(String(e?.message || ''))) break
       badResponses += 1
       feedback = `تعذّر استدعاء النموذج (${e?.message || 'خطأ'}). حاول خطوة أبسط أو أنهِ إن كانت لديك صفحات مفتوحة.`
       if (badResponses >= 3) break

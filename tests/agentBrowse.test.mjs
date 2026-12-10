@@ -135,6 +135,24 @@ test('agent rejects stub-empty pages and empty finishes, then answers from a rea
   } finally { globalThis.fetch = origFetch }
 })
 
+test('agent breaks fast on provider rate-limit and answers from evidence of visited page', async () => {
+  const origFetch = globalThis.fetch
+  stubWeb()
+  let calls = 0
+  const askModel = async () => {
+    calls += 1
+    if (calls === 1) return '{"action":"open","url":"https://ar.wikipedia.org/wiki/Nablus"}'
+    throw new Error('429 rate limit exceeded')
+  }
+  try {
+    const res = await agentBrowseSearch('عدد سكان نابلس', { askModel })
+    assert.ok(res)
+    assert.deepEqual(res.sources.map((s) => s.url), ['https://ar.wikipedia.org/wiki/Nablus'])
+    assert.match(res.answer, /388,321/)
+    assert.ok(calls <= 3, `expected fast break, got ${calls} model calls`)
+  } finally { globalThis.fetch = origFetch }
+})
+
 test('agent loop returns null when the model is unavailable (caller falls back)', async () => {
   const origFetch = globalThis.fetch
   stubWeb()
