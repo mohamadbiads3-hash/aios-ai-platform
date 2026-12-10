@@ -251,24 +251,26 @@ async function searchWebRaw(q, signal, googleCseCx) {
   ])
   const seen = new Set()
   const out = []
+  const isNewsStubUrl = (u) => { try { return new URL(u).hostname === 'news.google.com' } catch { return false } }
   for (const list of [domItems, cseSettled.v, newsSettled.v]) {
     for (const it of list || []) {
       if (!it?.url || !/^https?:\/\//i.test(it.url)) continue
-      // روابط news.google.com التحويلية: صفحتها قشرة JS لا تُجلب من أي قارئ
-      // (مُتحقق حيًّا عبر Jina والخادم معًا) — تُحذف من مرشحات الوكيل نهائيًا.
-      try { if (new URL(it.url).hostname === 'news.google.com') continue } catch { /* مرر */ }
       const key = it.url.toLowerCase()
       if (seen.has(key)) continue
       seen.add(key)
       out.push(it)
     }
   }
+  // روابط news.google.com التحويلية قشرية لا تُجلب: تُحذف عندما توجد بدائل
+  // مباشرة، وتبقى إن كانت وحدها (أفضل من صفر نتائج) أو عند قصد إخباري.
+  const newsyTerm = /أخبار|اخبار|عاجل|اليوم|آخر|اخر|أحدث|احدث|latest|breaking|news|today/i.test(term)
+  const directOut = out.filter((it) => !isNewsStubUrl(it.url))
+  const merged = (!newsyTerm && directOut.length) ? directOut : out
   // إعادة ترتيب خفيفة بمفاهيم الاستعلام نفسه: ما يطابق كلمات بحث النموذج
   // يتقدم (يساعد النماذج الضعيفة على اختيار الفتح الصحيح)، مع بقاء Google أولًا.
   const toks = keywordTokens(term)
-  if (toks.length && out.length > 1) {
-    const newsyTerm = /أخبار|اخبار|عاجل|اليوم|آخر|اخر|أحدث|احدث|latest|breaking|news|today/i.test(term)
-    return out
+  if (toks.length && merged.length > 1) {
+    return merged
       .map((it, i) => ({
         it,
         s: conceptCoverageScore(`${it.title} ${it.snippet}`, toks) * 1.5
@@ -280,7 +282,7 @@ async function searchWebRaw(q, signal, googleCseCx) {
       .sort((a, b) => b.s - a.s)
       .map((x) => x.it)
   }
-  return out
+  return merged
 }
 
 async function callModel(askModel, sys, usr, timeoutMs = 45000) {
@@ -361,6 +363,7 @@ export async function agentBrowseSearch(query, { askModel, signal, onStep, maxSt
         searchesDone.push(question)
         lastResults = presentResults(primed)
         step(`بحثتُ في Google عن: ${question} — وجدت ${lastResults.length} نتيجة`)
+        feedback = `لديك ${lastResults.length} نتيجة جاهزة في القائمة بالأسفل: افتح أقرب رابط مباشر بـ{"action":"open","url":"<الرابط>"} دون بحث جديد، إلا إن كانت كلها غير مناسبة.`
       }
     } catch { /* النموذج سيبحث بنفسه */ }
   }
@@ -414,8 +417,16 @@ export async function agentBrowseSearch(query, { askModel, signal, onStep, maxSt
       const q2 = sanitizeSearchQuery(action.query)
       if (!q2) { feedback = 'استعلام البحث فارغ. اكتب استعلامًا محددًا.'; continue }
       if (searches >= maxSearches) { feedback = `بلغت حد البحث (${maxSearches}). افتح من النتائج الحالية أو أنهِ بـfinish.`; continue }
-      if (searchesDone.some((s) => normAr(s) === normAr(q2)
-        || (keywordTokens(s).sort().join(' ') === keywordTokens(q2).sort().join(' ') && keywordTokens(q2).length))) { feedback = 'كررت نفس الاستعلام. جرّب صياغة أو زاوية مختلفة.'; continue }
+      const tokSet = (s) => new Set(keywordTokens(s))
+      const isDup = searchesDone.some((s) => {
+        if (normAr(s) === normAr(q2)) return true
+        const a = tokSet(s); const b = tokSet(q2)
+        if (!a.size || !b.size) return false
+        let inter = 0
+        for (const t of b) if (a.has(t)) inter += 1
+        return inter / (a.size + b.size - inter) >= 0.7
+      })
+      if (isDup) { feedback = 'كررت نفس الاستعلام. جرّب صياغة أو زاوية مختلفة.'; continue }
       searches += 1
       searchesDone.push(q2)
       step(`بحثتُ (بقرار النموذج) عن: ${q2}`)

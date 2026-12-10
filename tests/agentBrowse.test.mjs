@@ -172,6 +172,51 @@ test('agent dedupes rephrased repeat of the primed query by token set', async ()
   } finally { globalThis.fetch = origFetch }
 })
 
+test('agent dedupes near-identical rephrases of the primed query (Jaccard)', async () => {
+  const origFetch = globalThis.fetch
+  stubWeb()
+  const queue = [
+    '{"action":"search","query":"عاصمة أستراليا وعدد السكان الحالي"}',
+    '{"action":"open","url":"https://ar.wikipedia.org/wiki/Nablus"}',
+    '{"action":"finish","answer":"الجواب من المصدر [1] بمعلومات موثقة كاملة هنا."}',
+  ]
+  const askModel = async () => queue.shift() || '{"action":"finish","answer":""}'
+  try {
+    const res = await agentBrowseSearch('ما عاصمة أستراليا وعدد السكان؟', { askModel })
+    assert.ok(res)
+    assert.equal(res.searches, 0)
+  } finally { globalThis.fetch = origFetch }
+})
+
+test('agent keeps news redirect results when they are the only results available', async () => {
+  const origFetch = globalThis.fetch
+  globalThis.fetch = async (url) => {
+    const u = String(url)
+    if (u.includes('/api/search')) {
+      return fakeResponse(JSON.stringify({
+        items: [
+          { title: 'خبر أستراليا', url: 'https://news.google.com/rss/articles/TOKEN', snippet: 'عاصمة أستراليا', host: 'news.google.com', via: 'googlenews' },
+        ],
+      }))
+    }
+    if (u.includes('r.jina.ai')) {
+      return fakeResponse(`Title: خبر\n\n${'نص مقال كامل عن عاصمة أستراليا وعدد سكانها حسب المصادر الرسمية الموثوقة. '.repeat(6)}`, 'text/plain')
+    }
+    if (u.includes('lite.duckduckgo.com')) return fakeResponse('<html></html>', 'text/html')
+    return fakeResponse(JSON.stringify({}))
+  }
+  const queue = [
+    '{"action":"open","url":"https://news.google.com/rss/articles/TOKEN"}',
+    '{"action":"finish","answer":"عاصمة أستراليا هي المعنية في هذا الخبر [1] بمعلومات كاملة."}',
+  ]
+  const askModel = async () => queue.shift() || '{"action":"finish","answer":""}'
+  try {
+    const res = await agentBrowseSearch('ما عاصمة أستراليا؟', { askModel })
+    assert.ok(res)
+    assert.deepEqual(res.sources.map((s) => s.url), ['https://news.google.com/rss/articles/TOKEN'])
+  } finally { globalThis.fetch = origFetch }
+})
+
 test('agent loop returns null when the model is unavailable (caller falls back)', async () => {
   const origFetch = globalThis.fetch
   stubWeb()
