@@ -270,6 +270,29 @@ test('googlenews handler parses Google News RSS items with publisher source', as
   } finally { globalThis.fetch = origFetch }
 })
 
+test('googlenews handler auto-selects en-US locale for Latin queries even with lang=ar', async () => {
+  const { default: searchApi } = await import('../api/search.js')
+  const origFetch = globalThis.fetch
+  const rss = `<rss version="2.0"><channel>
+    <item><title>Capital of Australia population - ABC</title><link>https://news.google.com/rss/articles/xyz</link><description>desc</description><pubDate>Wed, 09 Dec 2026 10:00:00 GMT</pubDate><source>ABC</source></item>
+  </channel></rss>`
+  let seenUrl = ''
+  globalThis.fetch = async (url) => {
+    seenUrl = String(url)
+    if (seenUrl.includes('news.google.com/rss/search')) return textResponse(rss, 200, 'application/rss+xml')
+    return textResponse('unexpected', 404, 'text/plain')
+  }
+  try {
+    const res = mockRes()
+    const q = encodeURIComponent('capital city and population of Australia 2024')
+    await searchApi({ method: 'GET', url: `/api/search?q=${q}&engine=googlenews&lang=ar` }, res)
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body))
+    assert.match(seenUrl, /hl=en-US/)
+    assert.match(seenUrl, /ceid=US:en/)
+    assert.equal(res.body.items.length, 1)
+  } finally { globalThis.fetch = origFetch }
+})
+
 test('brave handler uses the server env key when configured and returns [] without one', async () => {
   const { default: searchApi } = await import('../api/search.js')
   const origFetch = globalThis.fetch

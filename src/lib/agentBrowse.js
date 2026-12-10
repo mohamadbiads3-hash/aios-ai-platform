@@ -209,14 +209,14 @@ export async function googleCseDomSearch(q, { signal, googleCseCx } = {}) {
   try { ctl.el.clearAllResults?.() } catch { /* ignore */ }
   let executedAt = Date.now()
   try { ctl.el.execute(term) } catch { return [] }
-  const deadline = Date.now() + 30000
+  const deadline = Date.now() + 45000
   let reExecuted = false
   while (Date.now() < deadline) {
     if (signal?.aborted) return []
     const items = readCseAnchors(ctl.box)
     const sig = items.slice(0, 5).map((x) => x.url).join('|')
-    if (items.length >= 2 && (sig !== prevSig || Date.now() - executedAt > 8000)) return items.slice(0, 20)
-    if (!items.length && !reExecuted && Date.now() - executedAt > 12000) {
+    if (items.length >= 2 && (sig !== prevSig || Date.now() - executedAt > 10000)) return items.slice(0, 20)
+    if (!items.length && !reExecuted && Date.now() - executedAt > 18000) {
       reExecuted = true
       executedAt = Date.now()
       try { ctl.el.execute(term) } catch { /* ignore */ }
@@ -244,11 +244,20 @@ async function searchWebRaw(q, signal, googleCseCx) {
       via: it.via || engine,
     })).filter((it) => /^https?:\/\//i.test(it.url))
   }
-  const [domItems, cseSettled, newsSettled] = await Promise.all([
-    googleCseDomSearch(term, { signal, googleCseCx }).catch(() => []),
+  const domP = googleCseDomSearch(term, { signal, googleCseCx }).catch(() => [])
+  const [cseSettled, newsSettled] = await Promise.all([
     fetchEngine('googlecse').then((v) => ({ ok: true, v })).catch(() => ({ ok: false, v: [] })),
     fetchEngine('googlenews').then((v) => ({ ok: true, v })).catch(() => ({ ok: false, v: [] })),
   ])
+  // DOM جوجل قد يتأخر عشرات الثوانٍ على بعض الشبكات: إن أعادت المحركات السريعة
+  // نتائج لا ننتظره، وإن كانت فارغة ننتظره كاملًا (هو أملنا الوحيد غالبًا).
+  let domItems = await Promise.race([
+    domP,
+    new Promise((r) => setTimeout(() => r([]), 12000)),
+  ])
+  if (!domItems.length && !cseSettled.v.length && !newsSettled.v.length && !signal?.aborted) {
+    domItems = await domP.catch(() => [])
+  }
   const seen = new Set()
   const out = []
   const isNewsStubUrl = (u) => { try { return new URL(u).hostname === 'news.google.com' } catch { return false } }

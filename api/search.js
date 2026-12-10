@@ -611,9 +611,14 @@ async function wikiSearch(q, lang) {
  */
 async function googleNewsSearch(q, lang = 'ar') {
   const query = stripDomainRestrictions(q)
-  const hl = lang === 'en' ? 'en-US' : 'ar'
-  const gl = lang === 'en' ? 'US' : 'EG'
-  const ceid = lang === 'en' ? 'US:en' : 'EG:ar'
+  // لغة الاستعلام نفسها تحسم locale: استعلام لاتيني بـ hl=ar يعيد صفر نتائج
+  // (مُتحقق حيًّا) — النماذج المحلية تبحث بالإنجليزية غالبًا.
+  const latinCount = (query.match(/[a-zA-Z]/g) || []).length
+  const arabicCount = (query.match(/[\u0600-\u06FF]/g) || []).length
+  const useEn = lang === 'en' || (latinCount > arabicCount && arabicCount < 3)
+  const hl = useEn ? 'en-US' : 'ar'
+  const gl = useEn ? 'US' : 'EG'
+  const ceid = useEn ? 'US:en' : 'EG:ar'
   const url = `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=${hl}&gl=${gl}&ceid=${ceid}`
   const res = await fetch(url, {
     headers: { 'User-Agent': UA, Accept: 'application/rss+xml, application/xml, text/xml' },
