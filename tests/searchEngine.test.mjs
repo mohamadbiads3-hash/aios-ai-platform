@@ -4,7 +4,7 @@ import {
   planSubQueries, queryVariants, classifyIntent, coverageScore, mergeSources, ensurePartCoverage,
   passesRelevance, extractNumbersDates, findUncoveredParts, planWithModel, deepWebSearch,
   sanitizeSearchQuery, flattenCollectedResults, conceptCoverageScore, selectBestFiveSources,
-  ddgLiteDirect, wikiExternalLinksLookup, distinctiveConceptKeys,
+  ddgLiteDirect, wikiExternalLinksLookup, distinctiveConceptKeys, extractEvidence,
 } from '../src/lib/searchEngine.js'
 import { keywordTokens } from '../src/weblive.js'
 
@@ -168,6 +168,15 @@ test('queryVariants includes semantic English formulations for stats and tech qu
   assert.ok(synonymQ.some((v) => v.toLowerCase() === 'nablus population census statistics'), JSON.stringify(synonymQ))
   const winSyn = queryVariants('ما آخر نسخة ويندوز ومتى نزلت؟')
   assert.ok(winSyn.some((v) => v === 'Windows latest version release date official'), JSON.stringify(winSyn))
+  const capQ = queryVariants('ما عاصمة أستراليا؟')
+  assert.ok(capQ.some((v) => /capital city/i.test(v)), JSON.stringify(capQ))
+})
+
+test('extractEvidence picks the answering sentence (entity + number) over filler', () => {
+  const text = 'نابلس مدينة فلسطينية تقع في الضفة الغربية ويزورها السياح كثيرًا. يُقدّر عدد سكان نابلس بقرابة 388,321 نسمة حسب إحصاءات عام 2017. الطقس اليوم مشمس والأسواق مفتوحة حتى المساء.'
+  const ev = extractEvidence(text, keywordTokens('عدد سكان نابلس'), ['stats'])
+  assert.match(ev, /388,321/)
+  assert.doesNotMatch(ev, /الطقس اليوم مشمس/)
 })
 
 test('findUncoveredParts treats an English population source as covering an Arabic part', () => {
@@ -311,6 +320,7 @@ test('deepWebSearch executes model-planned queries and returns their real source
     assert.ok(decodedSeen.every((u) => !u.includes('site:')), 'site: restriction leaked into a search request')
     assert.ok(res.sources.some((s) => s.url === 'https://wafa.example/population' && s.host === 'wafa.example'), JSON.stringify(res.sources))
     assert.ok(res.plans.some((p) => /388321/.test(p) && !/site:/i.test(p)), JSON.stringify(res.plans))
+    assert.ok(res.evidence?.length >= 1 && res.evidence.some((e) => /388321/.test(e.text)), JSON.stringify(res.evidence))
   } finally { globalThis.fetch = origFetch }
 })
 

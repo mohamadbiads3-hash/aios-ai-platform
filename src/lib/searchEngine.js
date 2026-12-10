@@ -298,6 +298,8 @@ function semanticExpansionTerms(part, kwInput) {
   if (keySet.has('gold')) add(geoEn.length ? `${geoEn.join(' ')} gold price today` : `${kw} gold price today`)
   else if (keySet.has('price')) add(geoEn.length ? `${geoEn.join(' ')} price today` : `${kw} price today official`)
   if (keySet.has('result')) add(geoEn.length ? `${geoEn.join(' ')} match result score` : `${kw} match result score`)
+  if (keySet.has('capital')) add(geoEn.length ? `${geoEn.join(' ')} capital city` : `${kw} capital city`)
+  if (keySet.has('founded')) add(geoEn.length ? `${geoEn.join(' ')} founded established date` : `${kw} founded established date`)
   if (keySet.has('latest') && keySet.has('release') && !keySet.has('windows') && !keySet.has('android') && !keySet.has('iphone')) add(`${kw} latest version release date`)
   return out
 }
@@ -595,6 +597,31 @@ export function ensurePartCoverage(merged, partTokenLists, limit = 16) {
   }
   picked.sort((a, b) => (b.score || 0) - (a.score || 0))
   return picked.slice(0, limit)
+}
+
+/**
+ * استخراج أدلة مركزة من نص صفحة مجلوبة: أفضل الجمل/الفقرات بمفاهيم السؤال
+ * (وبأرقامها عند الأسئلة الرقمية) بدل أول النص الذي قد لا يحوي الجواب أصلًا.
+ */
+export function extractEvidence(text, queryTokens, intents = [], maxChars = 900) {
+  const raw = String(text || '')
+  if (!raw.trim()) return ''
+  const chunks = raw.split(/(?<=[.!؟?\n])\s+|\n+/).map((s) => s.replace(/\s+/g, ' ').trim()).filter((s) => s.length >= 25)
+  if (!chunks.length) return raw.replace(/\s+/g, ' ').trim().slice(0, maxChars)
+  const scored = chunks.map((c, i) => {
+    let s = conceptCoverageScore(c, queryTokens) * 2
+    if ((intents.includes('stats') || intents.includes('event')) && (hasNumber(c) || extractNumbersDates(c).dates.length)) s += 0.6
+    return { c, i, s }
+  }).filter((x) => x.s > 0)
+  const pool = (scored.length ? scored : chunks.map((c, i) => ({ c, i, s: 0 })))
+    .sort((a, b) => b.s - a.s || a.i - b.i).slice(0, 3).sort((a, b) => a.i - b.i)
+  let out = ''
+  for (const x of pool) {
+    const piece = out ? `${out} ${x.c}` : x.c
+    if (piece.length > maxChars) break
+    out = piece
+  }
+  return (out || pool[0]?.c || '').slice(0, maxChars)
 }
 
 /* ───────────── منصات البحث ───────────── */
@@ -1433,10 +1460,10 @@ export async function deepWebSearch(query, options = {}) {
   const finalSources = (selectedSources.length ? selectedSources : candidatePool.slice(0, SELECTED_SOURCES_LIMIT)).filter((m) => m.url)
 
   // تصفح فعلي: نص الصفحات المختارة كاملة بالتوازي وضمن المهلة (لا العناوين فقط)
-  const fetched = []
+  const fetchedPairs = []
   if (!signal?.aborted && !budgetExceeded() && finalSources.length) {
     const pages = await Promise.all(finalSources.map((m) => fetchPageText(m.url).catch(() => null)))
-    for (const p of pages) if (p?.notes) fetched.push(p)
+    finalSources.forEach((source, i) => { if (pages[i]?.notes) fetchedPairs.push({ source, page: pages[i] }) })
   }
 
   const lines = []
@@ -1449,9 +1476,24 @@ export async function deepWebSearch(query, options = {}) {
     }
     lines.push(`- ${noteText}${m.url ? ` (${m.url})` : ''}`)
   }
-  for (const f of fetched) {
-    const host = f.sources?.[0]?.host || ''
-    lines.push(`\n[نص الصفحة الكامل: ${f.title} — ${host}]\n${String(f.notes).slice(0, 2500)}`)
+  // أدلة مركزة من الصفحات المفتوحة أولًا: الجمل المجيبة فعليًا عن السؤال
+  const evidence = []
+  for (const { source, page } of fetchedPairs) {
+    const ev = extractEvidence(page.notes, semanticTokens, intents)
+    if (ev) evidence.push({ title: source.title, url: source.url, host: source.host, text: ev })
+  }
+  for (const m of finalSources) {
+    if (!fetchedPairs.some((p) => p.source === m)) {
+      const ev = extractEvidence(m.notes, semanticTokens, intents)
+      if (ev) evidence.push({ title: m.title, url: m.url, host: m.host, text: ev })
+    }
+  }
+  evidence.forEach((ev, i) => {
+    lines.push(`\n[دليل ${i + 1} — ${ev.title} (${ev.host})]\n${ev.text} (${ev.url})`)
+  })
+  for (const { source, page } of fetchedPairs) {
+    const host = page.sources?.[0]?.host || source.host || ''
+    lines.push(`\n[نص الصفحة الكامل: ${page.title} — ${host}]\n${String(page.notes).slice(0, 2500)}`)
   }
 
   const selectedCovered = partTokens.length
@@ -1467,6 +1509,7 @@ export async function deepWebSearch(query, options = {}) {
     title: `بحث شامل — ${clean}`.slice(0, 120),
     notes: lines.join('\n'),
     sources: finalSources.map((m) => ({ title: m.title, url: m.url, host: m.host, kind: m.kind })).filter((s) => s.url),
+    evidence,
     coverage: partTokens.length ? selectedCovered / partTokens.length : coverage,
     candidateCount: candidatePool.length,
     selectedCount: finalSources.length,

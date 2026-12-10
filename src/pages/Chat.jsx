@@ -685,6 +685,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
       let sources = []
       let directResult = null
       let agentResult = null
+      let webEvidence = null
       // بحث الويب احتياطي شامل: كل سؤال حقيقي (استفهامي/حديث/مقارن) يُدعّم بالأدلة
       // قبل التوليد متى كان البحث مفعّلًا — عدا الكود والأدوات المحلية الحتمية.
       const creativeOrCode = activeCaps.some((c) => c.mode === 'code')
@@ -757,6 +758,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
               appendSearchThought(convId, assistantMsg.id, `بحثت في ${s.host} — ${s.title}`, s.host)
             }
             if (look.data?.coverageText) appendSearchThought(convId, assistantMsg.id, look.data.coverageText)
+            if (look.data?.evidence?.length && !webEvidence) webEvidence = look.data.evidence
             // النتيجة المباشرة الأولى (طقس/وقت/عملات) لا تُستبدل أبدًا بجولة لاحقة
             if (['time', 'weather', 'currency'].includes(look.via) && !directResult) directResult = look
             for (const s of look.sources) {
@@ -819,7 +821,9 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
         finalText = localToolText
       } else if (missingModel) {
         setStage(convId, assistantMsg.id, STAGE_LABEL.search, notes ? 'done' : 'fail')
-        finalText = notes
+        finalText = webEvidence?.length
+          ? `### أهم المعلومات من المصادر\n\n**الموضوع:** ${typed}\n\n${webEvidence.map((ev, i) => `**${i + 1}. [${ev.title}](${ev.url})** (${ev.host})\n${ev.text}`).join('\n\n')}\n\n---\n_هذه أدلة مستخرجة من الصفحات المفتوحة فعليًا — اختر نموذجًا من الإعدادات للحصول على إجابة محلّلة كاملة._`
+          : notes
           ? `### نتائج بحث الويب\n\n**الموضوع:** ${typed}\n\n${notes}\n\n---\n_عُرضت نتائج البحث فقط لعدم اختيار نموذج بعد — اختر نموذجًا من الإعدادات للحصول على إجابة محلّلة من هذه النتائج._`
           : urlNotesText
             ? `### محتوى الرابط المجلب فعليًا\n${urlNotesText}\n\n---\n_جُلب هذا المحتوى من الرابط مباشرة — اختر نموذجًا من الإعدادات للحصول على إجابة محلّلة منه._`
