@@ -821,10 +821,16 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
         finalText = localToolText
       } else if (missingModel) {
         setStage(convId, assistantMsg.id, STAGE_LABEL.search, notes ? 'done' : 'fail')
-        finalText = webEvidence?.length
-          ? `### أهم المعلومات من المصادر\n\n**الموضوع:** ${typed}\n\n${webEvidence.map((ev, i) => `**${i + 1}. [${ev.title}](${ev.url})** (${ev.host})\n${ev.text}`).join('\n\n')}\n\n---\n_هذه أدلة مستخرجة من الصفحات المفتوحة فعليًا — اختر نموذجًا من الإعدادات للحصول على إجابة محلّلة كاملة._`
-          : notes
-          ? `### نتائج بحث الويب\n\n**الموضوع:** ${typed}\n\n${notes}\n\n---\n_عُرضت نتائج البحث فقط لعدم اختيار نموذج بعد — اختر نموذجًا من الإعدادات للحصول على إجابة محلّلة من هذه النتائج._`
+        const sourceLineItems = String(notes || '').split('\n').filter((l) => l.startsWith('- ')).slice(0, 5).map((line) => {
+          const body = line.replace(/^-\s*/, '').trim()
+          const url = body.match(/\((https?:\/\/[^)\s]+)\)\s*$/)?.[1] || ''
+          const text = url ? body.slice(0, body.lastIndexOf(`(${url})`)).trim() : body
+          const title = text.split(' — ')[0].trim() || url
+          return { title, text, url }
+        }).filter((x) => x.url)
+        const evidenceItems = webEvidence?.length ? webEvidence : sourceLineItems
+        finalText = evidenceItems.length
+          ? `### أهم المعلومات من المصادر\n\n**الموضوع:** ${typed}\n\n${evidenceItems.map((ev, i) => `**${i + 1}. [${ev.title}](${ev.url})** (${ev.host || ''})\n${ev.text}`).join('\n\n')}\n\n---\n_هذه أدلة مستخرجة من الصفحات المفتوحة فعليًا — اختر نموذجًا من الإعدادات للحصول على إجابة محلّلة كاملة._`
           : urlNotesText
             ? `### محتوى الرابط المجلب فعليًا\n${urlNotesText}\n\n---\n_جُلب هذا المحتوى من الرابط مباشرة — اختر نموذجًا من الإعدادات للحصول على إجابة محلّلة منه._`
             : `### لم يُعثر على نتائج\n\nتعذّر جلب معلومات من الويب عن: ${typed}. أعد صياغة الطلب أو تحقق من الاتصال.`
