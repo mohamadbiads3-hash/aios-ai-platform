@@ -447,9 +447,17 @@ export default function WebSearch() {
     if (lastGoogleCseQRef.current === query) return undefined
     lastGoogleCseQRef.current = query
     let cancelled = false
-    googleCseDomSearch(query, { googleCseCx: settings.googleCseCx || undefined })
-      .then((items) => { if (!cancelled && items?.length) setGoogleCseItems(items.slice(0, 10)) })
-      .catch(() => {})
+    ;(async () => {
+      // باك-إند CSE قد يتأخر (شوهِد >25 ثانية على IP مُعلّمة): حتى 3 محاولات
+      for (let attempt = 0; attempt < 3 && !cancelled; attempt += 1) {
+        // eslint-disable-next-line no-await-in-loop
+        const items = await googleCseDomSearch(query, { googleCseCx: settings.googleCseCx || undefined }).catch(() => [])
+        if (cancelled) return
+        if (items?.length) { setGoogleCseItems(items.slice(0, 10)); return }
+        // eslint-disable-next-line no-await-in-loop
+        await new Promise((r) => setTimeout(r, 4000))
+      }
+    })().catch(() => {})
     return () => { cancelled = true }
   }, [settings.googleCseCx, activeQuery])
 

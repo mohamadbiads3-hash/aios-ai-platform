@@ -131,13 +131,19 @@ async function ensureCseControl(cx) {
   const promise = (async () => {
     let box = document.getElementById('aios-cse-box')
     if (!box) {
+      // غلاف خارج الشاشة مقصوص الارتفاع: جوجل قد يصفّر position/left للحاوية
+      // المدّعاة نفسها (شوهِدت تغطي الصفحة)، فلا يُترك لها أي منفذ بصري.
+      const wrap = document.createElement('div')
+      wrap.id = 'aios-cse-wrap'
+      wrap.setAttribute('aria-hidden', 'true')
+      wrap.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:900px;height:0;overflow:hidden;pointer-events:none'
+      document.body.appendChild(wrap)
       box = document.createElement('div')
       box.id = 'aios-cse-box'
       box.className = 'gcse-searchresults-only'
       box.setAttribute('aria-hidden', 'true')
-      // خارج الشاشة لكن مرئي الحجم: Google قد يتجاهل عناصر display:none كاملة
-      box.style.cssText = 'position:absolute;left:-9999px;top:-9999px;width:900px;height:120px;overflow:hidden;background:#fff'
-      document.body.appendChild(box)
+      box.style.cssText = 'width:900px;background:#fff'
+      wrap.appendChild(box)
     }
     const loaded = await loadCseScript(cx).catch(() => false)
     if (!loaded) return null
@@ -203,14 +209,14 @@ export async function googleCseDomSearch(q, { signal, googleCseCx } = {}) {
   try { ctl.el.clearAllResults?.() } catch { /* ignore */ }
   let executedAt = Date.now()
   try { ctl.el.execute(term) } catch { return [] }
-  const deadline = Date.now() + 25000
+  const deadline = Date.now() + 30000
   let reExecuted = false
   while (Date.now() < deadline) {
     if (signal?.aborted) return []
     const items = readCseAnchors(ctl.box)
     const sig = items.slice(0, 5).map((x) => x.url).join('|')
     if (items.length >= 2 && (sig !== prevSig || Date.now() - executedAt > 8000)) return items.slice(0, 20)
-    if (!items.length && !reExecuted && Date.now() - executedAt > 9000) {
+    if (!items.length && !reExecuted && Date.now() - executedAt > 12000) {
       reExecuted = true
       executedAt = Date.now()
       try { ctl.el.execute(term) } catch { /* ignore */ }
