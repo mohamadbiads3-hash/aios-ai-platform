@@ -447,6 +447,11 @@ export async function agentBrowseSearch(query, { askModel, signal, onStep, maxSt
           : 'كررت نفس الاستعلام. جرّب صياغة أو زاوية مختلفة.'
         continue
       }
+      // بحثان دون أي فتح والناتج جاهزة: البحث الثالث محظور — افتح الآن قسرًا
+      if (searches >= 2 && !visited.length && lastResults.length >= 3) {
+        feedback = 'توقف عن البحث: لديك نتائج كافية معروضة. افتح الآن أحد روابطها مباشرة بـ{"action":"open","url":"<الرابط>"} — لا تقبل أي خطوة أخرى قبل الفتح.'
+        continue
+      }
       searches += 1
       searchesDone.push(q2)
       step(`بحثتُ (بقرار النموذج) عن: ${q2}`)

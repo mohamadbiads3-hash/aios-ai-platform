@@ -233,6 +233,25 @@ test('agent dedupes the exact live rephrase (primed وكم/عدد variants)', as
   } finally { globalThis.fetch = origFetch }
 })
 
+test('agent forces an open after two searches without any visit', async () => {
+  const origFetch = globalThis.fetch
+  stubWeb()
+  const queue = [
+    '{"action":"search","query":"عدد سكان نابلس التعداد الرسمي الأخير"}',
+    '{"action":"search","query":"نابلس عدد السكان إحصاء 2017"}',
+    '{"action":"search","query":"مدينة نابلس سكانها كم"}',
+    '{"action":"open","url":"https://ar.wikipedia.org/wiki/Nablus"}',
+    '{"action":"finish","answer":"عدد سكان نابلس 388,321 نسمة حسب إحصاءات 2017 [1]."}',
+  ]
+  const askModel = async () => queue.shift() || '{"action":"finish","answer":""}'
+  try {
+    const res = await agentBrowseSearch('كم عدد سكان نابلس؟', { askModel })
+    assert.ok(res)
+    assert.equal(res.searches, 2)
+    assert.deepEqual(res.sources.map((s) => s.url), ['https://ar.wikipedia.org/wiki/Nablus'])
+  } finally { globalThis.fetch = origFetch }
+})
+
 test('agent loop returns null when the model is unavailable (caller falls back)', async () => {
   const origFetch = globalThis.fetch
   stubWeb()
