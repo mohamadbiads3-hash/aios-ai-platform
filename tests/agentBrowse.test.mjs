@@ -19,6 +19,7 @@ function stubWeb() {
           { title: 'نابلس', url: 'https://ar.wikipedia.org/wiki/Nablus', snippet: 'مدينة فلسطينية كبيرة', host: 'ar.wikipedia.org', via: 'wiki' },
           { title: 'طقس نابلس اليوم', url: 'https://example.com/weather', snippet: 'أمطار', host: 'example.com', via: 'bingnews' },
           { title: 'خبر نابلس العاجل', url: 'https://tiny.example/news-stub', snippet: 'آخر أخبار نابلس', host: 'tiny.example', via: 'googlenews' },
+          { title: 'نابلس اليوم عاجل', url: 'https://news.google.com/rss/articles/TOKEN', snippet: 'آخر تطورات نابلس', host: 'news.google.com', via: 'googlenews' },
         ],
       }))
     }
@@ -120,6 +121,7 @@ test('agent rejects stub-empty pages and empty finishes, then answers from a rea
   stubWeb()
   const queue = [
     '{"action":"search","query":"عدد سكان نابلس إحصاء رسمي"}',
+    '{"action":"open","url":"https://news.google.com/rss/articles/TOKEN"}',
     '{"action":"open","url":"https://tiny.example/news-stub"}',
     '{"action":"open","url":"https://ar.wikipedia.org/wiki/Nablus"}',
     '{"action":"finish","answer":""}',

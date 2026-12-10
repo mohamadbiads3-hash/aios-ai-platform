@@ -254,6 +254,9 @@ async function searchWebRaw(q, signal, googleCseCx) {
   for (const list of [domItems, cseSettled.v, newsSettled.v]) {
     for (const it of list || []) {
       if (!it?.url || !/^https?:\/\//i.test(it.url)) continue
+      // روابط news.google.com التحويلية: صفحتها قشرة JS لا تُجلب من أي قارئ
+      // (مُتحقق حيًّا عبر Jina والخادم معًا) — تُحذف من مرشحات الوكيل نهائيًا.
+      try { if (new URL(it.url).hostname === 'news.google.com') continue } catch { /* مرر */ }
       const key = it.url.toLowerCase()
       if (seen.has(key)) continue
       seen.add(key)
@@ -449,7 +452,12 @@ export async function agentBrowseSearch(query, { askModel, signal, onStep, maxSt
     // تُرفض ولا تُحتسب مقروءة حتى لا تُسمم التوليف النهائي.
     if (String(page.notes).replace(/\s+/g, ' ').trim().length < 250) {
       openedUrls.add(known.url.toLowerCase())
-      feedback = 'الصفحة التي فتحتها عادت شبه فارغة بلا محتوى مقروء (رابط تحويلي غالبًا). افتح رابطًا مباشرًا آخر من النتائج.'
+      const alts = [...presented.values()]
+        .filter((r) => !openedUrls.has(r.url.toLowerCase()))
+        .slice(0, 3)
+        .map((r) => `${r.host}: ${r.url}`)
+        .join(' | ')
+      feedback = `الصفحة التي فتحتها عادت شبه فارغة بلا محتوى مقروء (رابط تحويلي غالبًا). افتح رابطًا مباشرًا آخر من النتائج الجاهزة${alts ? ` مثل: ${alts}` : ''} بدل بحث جديد.`
       step(`صفحة ${known.host} فارغة تقريبًا — أجرّب رابطًا آخر`, known.host)
       continue
     }
