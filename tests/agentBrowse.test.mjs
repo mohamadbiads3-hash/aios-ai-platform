@@ -97,6 +97,22 @@ test('agent loop rejects hallucinated URLs not present in search results', async
   } finally { globalThis.fetch = origFetch }
 })
 
+test('agent opens from primed Google results with a fuzzy-copied URL and no model search', async () => {
+  const origFetch = globalThis.fetch
+  stubWeb()
+  const queue = [
+    '{"action":"open","url":"http://www.ar.wikipedia.org/wiki/Nablus/"}',
+    '{"action":"finish","answer":"عدد سكان نابلس 388,321 نسمة [1]."}',
+  ]
+  const askModel = async () => queue.shift() || '{"action":"finish","answer":""}'
+  try {
+    const res = await agentBrowseSearch('عدد سكان نابلس', { askModel })
+    assert.ok(res)
+    assert.equal(res.searches, 0)
+    assert.deepEqual(res.sources.map((s) => s.url), ['https://ar.wikipedia.org/wiki/Nablus'])
+  } finally { globalThis.fetch = origFetch }
+})
+
 test('agent loop returns null when the model is unavailable (caller falls back)', async () => {
   const origFetch = globalThis.fetch
   stubWeb()

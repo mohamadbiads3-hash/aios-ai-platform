@@ -12,7 +12,7 @@ import {
 } from '../lib/searchEngine'
 import { useApp } from '../hooks/useAppState'
 import { ollamaChat, keyedCloudChat, cloudChat } from '../engine'
-import { agentBrowseSearch } from '../lib/agentBrowse'
+import { agentBrowseSearch, GOOGLE_DEMO_CX } from '../lib/agentBrowse'
 
 const HISTORY_KEY = 'aios_websearch_history'
 const SUGGESTIONS = [
@@ -324,6 +324,8 @@ export default function WebSearch() {
   const abortRef = useRef(null)
   const deepAbortRef = useRef(null)
   const lastAutoQRef = useRef('')
+  const cseBoxRef = useRef(null)
+  const cseElementNameRef = useRef('')
 
   const remember = (q) => {
     setHistory((prev) => {
@@ -435,25 +437,56 @@ export default function WebSearch() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams])
 
-  // عنصر Google Programmable Search الرسمي المضمّن (يعمل عند ضبط CX في الإعدادات):
-  // نتائج Google الحقيقية تظهر داخل الصفحة نفسها باستعلام الوكيل الحالي.
+  // عنصر Google Programmable Search الرسمي بواجهة render() الحديثة (التحليل
+  // التلقائي للوسوم لم يعد يعمل — مُتحقق منه حيًّا): يُرندر مرة داخل الحاوية
+  // المرئية بالأسفل ثم يُنفّذ الاستعلام الحالي عند كل تغيير، بمحرك المستخدم
+  // CX إن ضبطه وإلا التجريبي الرسمي لجوجل.
   useEffect(() => {
-    const cx = String(settings.googleCseCx || '').trim()
-    if (!cx) return
-    const go = () => {
+    const query = String(activeQuery || '').trim()
+    if (!query) return undefined
+    let cancelled = false
+    const cx = String(settings.googleCseCx || '').trim() || GOOGLE_DEMO_CX
+    const apiOf = () => { try { return window.google?.search?.cse?.element || null } catch { return null } }
+    const boot = async () => {
+      if (!apiOf()?.render) {
+        if (!document.getElementById('aios-google-cse') && !document.getElementById('aios-cse-element')) {
+          const s = document.createElement('script')
+          s.id = 'aios-google-cse'
+          s.async = true
+          s.src = `https://cse.google.com/cse.js?cx=${encodeURIComponent(cx)}`
+          document.head.appendChild(s)
+        }
+        const waitUntil = Date.now() + 12000
+        while (!apiOf()?.render && Date.now() < waitUntil && !cancelled) {
+          // eslint-disable-next-line no-await-in-loop
+          await new Promise((r) => setTimeout(r, 400))
+        }
+      }
+      const api = apiOf()
+      const box = cseBoxRef.current
+      if (cancelled || !api?.render || !box) return
+      if (!box.querySelector('.gsc-control-cse')) {
+        const before = new Set()
+        try { Object.keys(api.getAllElements?.() || {}).forEach((k) => before.add(k)) } catch { /* ignore */ }
+        try { api.render({ divContainer: box, tag: 'searchresults-only' }) } catch { /* ignore */ }
+        try {
+          const fresh = Object.keys(api.getAllElements?.() || {}).filter((k) => k.startsWith('searchresults-only') && !before.has(k))
+          if (fresh.length) cseElementNameRef.current = fresh[fresh.length - 1]
+        } catch { /* ignore */ }
+      }
+      if (!cseElementNameRef.current) {
+        try {
+          const names = Object.keys(api.getAllElements?.() || {}).filter((k) => k.startsWith('searchresults-only'))
+          if (names.length) cseElementNameRef.current = names[names.length - 1]
+        } catch { /* ignore */ }
+      }
       try {
-        const goFn = window.google?.search?.cse?.element?.go
-        if (goFn && activeQuery) goFn('searchresults-only', { query: activeQuery })
+        const el = cseElementNameRef.current ? api.getElement?.(cseElementNameRef.current) : null
+        el?.execute?.(query)
       } catch { /* عنصر جوجل غير متاح */ }
     }
-    if (document.getElementById('aios-google-cse')) { go(); return }
-    const s = document.createElement('script')
-    s.id = 'aios-google-cse'
-    s.async = true
-    s.src = `https://cse.google.com/cse.js?cx=${encodeURIComponent(cx)}`
-    s.onload = go
-    s.onerror = () => {}
-    document.head.appendChild(s)
+    boot().catch(() => {})
+    return () => { cancelled = true }
   }, [settings.googleCseCx, activeQuery])
 
   const switchMode = (next) => {
@@ -499,10 +532,11 @@ export default function WebSearch() {
           askModel: askAgentModel,
           signal: controller.signal,
           onStep: (line) => setAgentTrace((prev) => [...prev, line].slice(-30)),
-          maxSteps: settings.provider === 'local' ? 8 : 10,
+          maxSteps: settings.provider === 'local' ? 10 : 12,
           maxSearches: settings.provider === 'local' ? 3 : 4,
           maxOpens: 5,
           googleCseCx: settings.googleCseCx || undefined,
+          modelTimeoutMs: settings.provider === 'local' ? 90000 : 60000,
         })
       } catch { agentRes = null }
       if (controller.signal.aborted) return
@@ -864,13 +898,13 @@ export default function WebSearch() {
               </section>
             )}
 
-            {/* نتائج Google الرسمية المضمّنة (تظهر عند ضبط CX في الإعدادات) */}
-            {mode !== 'chrome' && !!String(settings.googleCseCx || '').trim() && (
+            {/* نتائج Google الرسمية المضمّنة بواجهة render() الحديثة */}
+            {mode !== 'chrome' && !!activeQuery && (
               <section aria-label="نتائج Google الرسمية" className="mt-4 rounded-2xl glass p-4 overflow-hidden">
                 <h2 className="text-[14px] font-extrabold text-white flex items-center gap-2">
                   <Icon name="Globe" size={16} className="text-sky-300" /> نتائج Google الرسمية — مضمّنة
                 </h2>
-                <div className="gcse-searchresults-only mt-2" />
+                <div ref={cseBoxRef} className="mt-2 min-h-[120px]" />
               </section>
             )}
 
