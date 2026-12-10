@@ -122,24 +122,27 @@ async function loadCseScript(cx) {
   })
 }
 
-/** حاوية مخفية + عنصر searchresults-only مُرندر — يُنشأ مرة واحدة لكل صفحة. */
+/** حاوية مخفية + عنصر searchresults-only مُرندر — يُنشأ مرة واحدة لكل صفحة.
+ *  الحاوية يجب أن تحمل كلاس gcse-searchresults-only وتُوجد قبل تحميل السكربت:
+ *  اكتشاف حيًّا أن render() لا يُسجّل أي عنصر لحاوية أُنشئت بعد التحميل أو بلا الكلاس. */
 async function ensureCseControl(cx) {
   if (typeof window === 'undefined' || typeof document === 'undefined') return null
   if (cseState?.promise) return cseState.promise
   const promise = (async () => {
-    const loaded = await loadCseScript(cx).catch(() => false)
-    if (!loaded) return null
-    const api = cseApi()
-    if (!api?.render) return null
     let box = document.getElementById('aios-cse-box')
     if (!box) {
       box = document.createElement('div')
       box.id = 'aios-cse-box'
+      box.className = 'gcse-searchresults-only'
       box.setAttribute('aria-hidden', 'true')
       // خارج الشاشة لكن مرئي الحجم: Google قد يتجاهل عناصر display:none كاملة
       box.style.cssText = 'position:absolute;left:-9999px;top:-9999px;width:900px;height:120px;overflow:hidden;background:#fff'
       document.body.appendChild(box)
     }
+    const loaded = await loadCseScript(cx).catch(() => false)
+    if (!loaded) return null
+    const api = cseApi()
+    if (!api?.render) return null
     const before = new Set(registeredCseNames(api))
     try { api.render({ divContainer: box, tag: 'searchresults-only' }) } catch { /* رُندر مسبقًا */ }
     let names = registeredCseNames(api).filter((n) => n.startsWith('searchresults-only'))

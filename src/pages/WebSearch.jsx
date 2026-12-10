@@ -12,7 +12,7 @@ import {
 } from '../lib/searchEngine'
 import { useApp } from '../hooks/useAppState'
 import { ollamaChat, keyedCloudChat, cloudChat } from '../engine'
-import { agentBrowseSearch, GOOGLE_DEMO_CX } from '../lib/agentBrowse'
+import { agentBrowseSearch, googleCseDomSearch } from '../lib/agentBrowse'
 
 const HISTORY_KEY = 'aios_websearch_history'
 const SUGGESTIONS = [
@@ -324,8 +324,8 @@ export default function WebSearch() {
   const abortRef = useRef(null)
   const deepAbortRef = useRef(null)
   const lastAutoQRef = useRef('')
-  const cseBoxRef = useRef(null)
-  const cseElementNameRef = useRef('')
+  const [googleCseItems, setGoogleCseItems] = useState([])
+  const lastGoogleCseQRef = useRef('')
 
   const remember = (q) => {
     setHistory((prev) => {
@@ -437,71 +437,19 @@ export default function WebSearch() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams])
 
-  // عنصر Google Programmable Search الرسمي بواجهة render() الحديثة (التحليل
-  // التلقائي للوسوم لم يعد يعمل — مُتحقق منه حيًّا): يُرندر مرة داخل الحاوية
-  // المرئية بالأسفل ثم يُنفّذ الاستعلام الحالي عند كل تغيير، بمحرك المستخدم
-  // CX إن ضبطه وإلا التجريبي الرسمي لجوجل.
+  // نتائج Google الرسمية عبر العنصر المشترك نفسه الذي يستخدمه وكيل التصفح
+  // (render()+execute من agentBrowse): صفحة واحدة لا تسمح إلا بعنصر جوجل واحد
+  // مُسجّل قبل التحميل، فنقرأ نتائجه من DOM ونعرضها بقوالبنا — نفس النتائج،
+  // بلا تضارب عناصر. تظهر عند وصولها (باك-إند جوجل قد يتأخر ثوانٍ).
   useEffect(() => {
     const query = String(activeQuery || '').trim()
     if (!query) return undefined
+    if (lastGoogleCseQRef.current === query) return undefined
+    lastGoogleCseQRef.current = query
     let cancelled = false
-    const cx = String(settings.googleCseCx || '').trim() || GOOGLE_DEMO_CX
-    const apiOf = () => { try { return window.google?.search?.cse?.element || null } catch { return null } }
-    const boot = async () => {
-      const apiOf2 = () => { try { return window.google?.search?.cse?.element || null } catch { return null } }
-      if (!apiOf2()?.render) {
-        // الانتظار الحقيقي على __gcse.callback: وجود render() الوهمي لا يعني
-        // اكتمال تهيئة عنصر JS بعد — الرندر قبله لا يُسجّل شيئًا أبدًا.
-        let readyResolve = null
-        const readyP = new Promise((r) => { readyResolve = r })
-        try {
-          const prev = window.__gcse || {}
-          window.__gcse = { ...prev, callback: () => readyResolve(true) }
-        } catch { /* ignore */ }
-        if (!document.getElementById('aios-google-cse') && !document.getElementById('aios-cse-element')) {
-          const s = document.createElement('script')
-          s.id = 'aios-google-cse'
-          s.async = true
-          s.src = `https://cse.google.com/cse.js?cx=${encodeURIComponent(cx)}`
-          document.head.appendChild(s)
-        }
-        await Promise.race([
-          readyP,
-          new Promise((r) => setTimeout(r, 20000)),
-        ])
-        if (cancelled) return
-      }
-      const api = apiOf()
-      const box = cseBoxRef.current
-      if (cancelled || !api?.render || !box) return
-      // رندر مع إعادة محاولة حتى 30 ثانية: التسجيل وبناء DOM قد يتأخران
-      const renderDeadline = Date.now() + 30000
-      while (Date.now() < renderDeadline && !cancelled) {
-        if (!box.querySelector('.gsc-control-cse')) {
-          const before = new Set()
-          try { Object.keys(api.getAllElements?.() || {}).forEach((k) => before.add(k)) } catch { /* ignore */ }
-          try { api.render({ divContainer: box, tag: 'searchresults-only' }) } catch { /* ignore */ }
-          try {
-            const fresh = Object.keys(api.getAllElements?.() || {}).filter((k) => k.startsWith('searchresults-only') && !before.has(k))
-            if (fresh.length) cseElementNameRef.current = fresh[fresh.length - 1]
-          } catch { /* ignore */ }
-        }
-        if (box.querySelector('.gsc-control-cse')) break
-        // eslint-disable-next-line no-await-in-loop
-        await new Promise((r) => setTimeout(r, 2500))
-      }
-      if (!cseElementNameRef.current && box.querySelector('.gsc-control-cse')) {
-        try {
-          const names = Object.keys(api.getAllElements?.() || {}).filter((k) => k.startsWith('searchresults-only'))
-          if (names.length) cseElementNameRef.current = names[names.length - 1]
-        } catch { /* ignore */ }
-      }
-      try {
-        const el = cseElementNameRef.current ? api.getElement?.(cseElementNameRef.current) : null
-        el?.execute?.(query)
-      } catch { /* عنصر جوجل غير متاح */ }
-    }
-    boot().catch(() => {})
+    googleCseDomSearch(query, { googleCseCx: settings.googleCseCx || undefined })
+      .then((items) => { if (!cancelled && items?.length) setGoogleCseItems(items.slice(0, 10)) })
+      .catch(() => {})
     return () => { cancelled = true }
   }, [settings.googleCseCx, activeQuery])
 
@@ -914,13 +862,23 @@ export default function WebSearch() {
               </section>
             )}
 
-            {/* نتائج Google الرسمية المضمّنة بواجهة render() الحديثة */}
-            {mode !== 'chrome' && !!activeQuery && (
+            {/* نتائج Google الرسمية من العنصر المضمّن المشترك (نفس نتائج الوكيل) */}
+            {mode !== 'chrome' && googleCseItems.length > 0 && (
               <section aria-label="نتائج Google الرسمية" className="mt-4 rounded-2xl glass p-4 overflow-hidden">
                 <h2 className="text-[14px] font-extrabold text-white flex items-center gap-2">
                   <Icon name="Globe" size={16} className="text-sky-300" /> نتائج Google الرسمية — مضمّنة
                 </h2>
-                <div ref={cseBoxRef} className="mt-2 min-h-[120px]" />
+                <div className="mt-2 space-y-3">
+                  {googleCseItems.map((it) => (
+                    <article key={it.url}>
+                      <p className="text-[11px] text-slate-500">{it.host}</p>
+                      <a href={it.url} target="_blank" rel="noopener noreferrer" onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); enterSite(it.url) }} className="text-[14px] font-semibold text-sky-300 hover:underline underline-offset-4 leading-snug block">
+                        {it.title}
+                      </a>
+                      {it.snippet && <p className="text-[12.5px] text-slate-400 leading-relaxed line-clamp-2">{it.snippet}</p>}
+                    </article>
+                  ))}
+                </div>
               </section>
             )}
 
