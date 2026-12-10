@@ -155,6 +155,23 @@ test('agent breaks fast on provider rate-limit and answers from evidence of visi
   } finally { globalThis.fetch = origFetch }
 })
 
+test('agent dedupes rephrased repeat of the primed query by token set', async () => {
+  const origFetch = globalThis.fetch
+  stubWeb()
+  const queue = [
+    '{"action":"search","query":"ما هي عدد سكان نابلس"}',
+    '{"action":"open","url":"https://ar.wikipedia.org/wiki/Nablus"}',
+    '{"action":"finish","answer":"عدد سكان نابلس 388,321 نسمة [1]."}',
+  ]
+  const askModel = async () => queue.shift() || '{"action":"finish","answer":""}'
+  try {
+    const res = await agentBrowseSearch('كم عدد سكان نابلس؟', { askModel })
+    assert.ok(res)
+    assert.equal(res.searches, 0)
+    assert.deepEqual(res.sources.map((s) => s.url), ['https://ar.wikipedia.org/wiki/Nablus'])
+  } finally { globalThis.fetch = origFetch }
+})
+
 test('agent loop returns null when the model is unavailable (caller falls back)', async () => {
   const origFetch = globalThis.fetch
   stubWeb()

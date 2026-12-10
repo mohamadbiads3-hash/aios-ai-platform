@@ -701,7 +701,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
         // تصفح ذاتي: النموذج نفسه يبحث في Google ويفتح الصفحات ويقرؤها (أمر /تصفح
         // أو إعداد aiBrowse أو قدرة الباحث المعمّق) — المصادر هي المفتوحة فعليًا فقط،
         // وعند تعذر النموذج/جوجل يعود للمسار العادي أدناه كاحتياط.
-        const browseCmd = /^\s*\/(تصفح|browse)\b/i.test(typed)
+        const browseCmd = /^\s*\/(تصفح|browse)(?=\s|$)/i.test(typed)
         const agentQuery = browseCmd ? (typed.replace(/^\s*\/(تصفح|browse)\s*/i, '').trim() || typed) : typed
         const agentMode = !isDirectOnlyQ && (browseCmd || settings.aiBrowse || activeCap?.pipeline === 'deep-research')
         if (agentMode) {

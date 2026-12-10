@@ -414,7 +414,8 @@ export async function agentBrowseSearch(query, { askModel, signal, onStep, maxSt
       const q2 = sanitizeSearchQuery(action.query)
       if (!q2) { feedback = 'استعلام البحث فارغ. اكتب استعلامًا محددًا.'; continue }
       if (searches >= maxSearches) { feedback = `بلغت حد البحث (${maxSearches}). افتح من النتائج الحالية أو أنهِ بـfinish.`; continue }
-      if (searchesDone.some((s) => normAr(s) === normAr(q2))) { feedback = 'كررت نفس الاستعلام. جرّب صياغة أو زاوية مختلفة.'; continue }
+      if (searchesDone.some((s) => normAr(s) === normAr(q2)
+        || (keywordTokens(s).sort().join(' ') === keywordTokens(q2).sort().join(' ') && keywordTokens(q2).length))) { feedback = 'كررت نفس الاستعلام. جرّب صياغة أو زاوية مختلفة.'; continue }
       searches += 1
       searchesDone.push(q2)
       step(`بحثتُ (بقرار النموذج) عن: ${q2}`)
