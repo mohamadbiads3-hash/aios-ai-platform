@@ -285,7 +285,14 @@ async function bingWebSearch(q, lang = 'ar') {
     })
     if (items.length >= 20) break
   }
-  return items
+  // relevancy guard: Bing RSS بالعربية يعيد صفحات لا علاقة لها بالاستعلام
+  // (محولات/خرائط) — يُبقى فقط ما يشارك الاستعلام كلمة جوهرية واحدة على الأقل.
+  const qTokens = query.toLowerCase().split(/[^a-z0-9\u0600-\u06FF]+/i).filter((t) => t.length >= 3)
+  if (!qTokens.length) return items
+  return items.filter((it) => {
+    const hay = `${it.title} ${it.snippet}`.toLowerCase()
+    return qTokens.some((t) => hay.includes(t))
+  })
 }
 
 /**
@@ -692,7 +699,20 @@ async function unifiedSearch(q, lang = 'ar') {
     })).catch(() => ({ items: [], via: 'wiki' })),
     ddgSearch(query).then((items) => ({ items, via: 'ddg' })).catch(() => ({ items: [], via: 'ddg' })),
   ]
-  const settled = await Promise.all(jobs)
+  const settledRaw = await Promise.all(jobs)
+  // أخبار جوجل ثانيًا فقط عند القصد الإخباري؛ في الأسئلة الخالدة (إحصاء/تعريف)
+  // تتأخر بعد ويكيبيديا حتى لا تتصدر أخبار الحوادث الجارية نتائجَ مطابقة مباشرة.
+  const newsy = /أخبار|اخبار|عاجل|اليوم|آخر|اخر|أحدث|احدث|latest|breaking|news/i.test(query)
+  let settled = settledRaw
+  if (!newsy) {
+    const gnIdx = settledRaw.findIndex((j) => j.via === 'googlenews')
+    if (gnIdx >= 0) {
+      settled = [...settledRaw]
+      const [gn] = settled.splice(gnIdx, 1)
+      const wi = settled.findIndex((j) => j.via === 'wiki')
+      settled.splice(wi >= 0 ? wi + 1 : settled.length, 0, gn)
+    }
+  }
   // دمج بالتناوب حسب الرتبة داخل كل محرك: أول نتيجة من كل محرك، ثم الثانية...
   // (كان كل محرك يفرش نتائجه العشر أولًا فيقصي الباقين من سقف 14)
   const seen = new Set()

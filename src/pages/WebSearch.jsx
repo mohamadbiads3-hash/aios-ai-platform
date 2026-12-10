@@ -121,6 +121,12 @@ function itemsFromPlatform(res, via) {
 function rankSerpItems(items, q) {
   const tokens = keywordTokens(q)
   const newsy = wantsNewsInfo(q)
+  const qNorm = normAr(q)
+  // عقوبات نية: من لا يذكر مفهوم الجواب نفسه (سكان/عاصمة/مخترع) يتأخر كثيرًا
+  const intentChecks = []
+  if (/سكان|تعداد|نسمة|population|census/.test(qNorm)) intentChecks.push(['سكان', 'population', 'census'])
+  if (/عاصمة|عاصمه|capital/.test(qNorm)) intentChecks.push(['عاصمة', 'capital'])
+  if (/مخترع|اخترع|invent/.test(qNorm)) intentChecks.push(['مخترع', 'اخترع', 'inventor', 'invented'])
   const corePhrases = tokens
     .filter((t) => distinctiveConceptKeys([t]).length)
     .map((t) => normAr(t).replace(/[^\u0600-\u06FFa-z0-9 ]/gi, ' ').trim())
@@ -130,6 +136,9 @@ function rankSerpItems(items, q) {
     let score = conceptCoverageScore(`${it.title} ${it.snippet}`, tokens) * 2 - i * 0.01
     if (newsy && (it.via === 'news' || it.via === 'googlenews' || it.via === 'bingnews' || it.via === 'gdelt')) score += 1.0
     if (it.via === 'googlecse') score += 1.5 // نتائج Google الرسمية أولًا عند تفعيل مفتاحها
+    for (const toks of intentChecks) {
+      if (conceptCoverageScore(`${it.title} ${it.snippet}`, toks) === 0) score -= 0.8
+    }
     if (newsy && it.via === 'wiki') score -= 0.15
     // عنوان مطابق تمامًا لكيان السؤال («نابلس») قبل عناوين تحويه عرضًا (قرى نابلس)
     const ct = cleanTitle(it.title)

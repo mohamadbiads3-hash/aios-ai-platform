@@ -487,7 +487,8 @@ function sourceWeight(source, queryTokens, intents) {
   const official = /(^|\.)gov\.|\.gov\b|wikipedia\.org|britannica|un\.org|who\.int|worldbank\.org|pcbs\.gov/i.test(source.host || '')
   if (official && (!isWiki || titleHit > 0)) w += 0.05
   // جوجل افتراضيًا أولًا: نتائج Google (CSE الرسمي/الأخبار/عنصر الصفحة) تتقدم عند تساوي الصلة
-  if (source.kind === 'googlecse' || source.kind === 'googlenews' || source.kind === 'googlecse-dom') w += 0.12
+  if (source.kind === 'googlecse' || source.kind === 'googlecse-dom') w += 0.12
+  else if (source.kind === 'googlenews' && (intents.includes('news') || intents.includes('fresh'))) w += 0.12
   return Math.max(0, Math.min(1, w))
 }
 
