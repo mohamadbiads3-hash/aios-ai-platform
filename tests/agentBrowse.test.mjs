@@ -18,13 +18,15 @@ function stubWeb() {
         items: [
           { title: 'نابلس', url: 'https://ar.wikipedia.org/wiki/Nablus', snippet: 'مدينة فلسطينية كبيرة', host: 'ar.wikipedia.org', via: 'wiki' },
           { title: 'طقس نابلس اليوم', url: 'https://example.com/weather', snippet: 'أمطار', host: 'example.com', via: 'bingnews' },
+          { title: 'خبر نابلس العاجل', url: 'https://tiny.example/news-stub', snippet: 'آخر أخبار نابلس', host: 'tiny.example', via: 'googlenews' },
         ],
       }))
     }
     if (u.includes('lite.duckduckgo.com')) return fakeResponse('<html></html>', 'text/html')
     if (u.includes('format=json')) return fakeResponse(JSON.stringify({ results: [] }))
     if (u.includes('r.jina.ai')) {
-      return fakeResponse('Title: نابلس\n\nيُقدّر عدد سكان نابلس بقرابة 388,321 نسمة حسب إحصاءات عام 2017.', 'text/plain')
+      if (u.includes('tiny.example')) return fakeResponse('Title: Google News\n\nGoogle News', 'text/plain')
+      return fakeResponse('Title: نابلس\n\nنابلس مدينة فلسطينية كبيرة تقع في شمال الضفة الغربية ويبلغ عدد سكانها مئات الآلاف. تُعد نابلس مركزًا تجاريًا وثقافيًا مهمًا في المنطقة منذ مئات السنين وتشتهر بأسواقها القديمة. يُقدّر عدد سكان نابلس بقرابة 388,321 نسمة حسب إحصاءات عام 2017 الرسمية. تضم المدينة جامعات ومعالم تاريخية كثيرة يقصدها الزوار من كل مكان. وتتميز بجبالها المحيطة وأجوائها المعتدلة في معظم فصول السنة.', 'text/plain')
     }
     return fakeResponse(JSON.stringify({}))
   }
@@ -110,6 +112,26 @@ test('agent opens from primed Google results with a fuzzy-copied URL and no mode
     assert.ok(res)
     assert.equal(res.searches, 0)
     assert.deepEqual(res.sources.map((s) => s.url), ['https://ar.wikipedia.org/wiki/Nablus'])
+  } finally { globalThis.fetch = origFetch }
+})
+
+test('agent rejects stub-empty pages and empty finishes, then answers from a real page', async () => {
+  const origFetch = globalThis.fetch
+  stubWeb()
+  const queue = [
+    '{"action":"search","query":"عدد سكان نابلس إحصاء رسمي"}',
+    '{"action":"open","url":"https://tiny.example/news-stub"}',
+    '{"action":"open","url":"https://ar.wikipedia.org/wiki/Nablus"}',
+    '{"action":"finish","answer":""}',
+    '{"action":"finish","answer":"عدد سكان نابلس 388,321 نسمة حسب إحصاءات 2017 [1]."}',
+  ]
+  const askModel = async () => queue.shift() || '{"action":"finish","answer":""}'
+  try {
+    const res = await agentBrowseSearch('كم عدد سكان نابلس؟', { askModel })
+    assert.ok(res)
+    assert.deepEqual(res.sources.map((s) => s.url), ['https://ar.wikipedia.org/wiki/Nablus'])
+    assert.match(res.answer, /388,321/)
+    assert.ok(res.evidence?.length >= 1 && res.evidence.some((e) => /388,321/.test(e.text)), JSON.stringify(res.evidence))
   } finally { globalThis.fetch = origFetch }
 })
 

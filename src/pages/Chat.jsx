@@ -815,7 +815,11 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
         patchAssistant(convId, assistantMsg.id, { content: finalText, streaming: false })
       } else if (agentResult) {
         // إجابة الوكيل المتصفح نفسه: من الصفحات المفتوحة فقط وباستشهاداتها
-        finalText = agentResult.answer || agentResult.notes || ''
+        finalText = String(agentResult.answer || '').trim().length >= 20
+          ? agentResult.answer
+          : (agentResult.evidence?.length
+            ? `### أهم المعلومات من المصادر\n\n${agentResult.evidence.map((ev, i) => `**${i + 1}. [${ev.title}](${ev.url})** (${ev.host || ''})\n${ev.text}`).join('\n\n')}`
+            : agentResult.notes || '')
         patchAssistant(convId, assistantMsg.id, { content: finalText, streaming: false })
       } else if (localToolText) {
         patchAssistant(convId, assistantMsg.id, { content: localToolText, streaming: false })

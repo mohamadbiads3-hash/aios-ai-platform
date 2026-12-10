@@ -264,11 +264,14 @@ async function searchWebRaw(q, signal, googleCseCx) {
   // يتقدم (يساعد النماذج الضعيفة على اختيار الفتح الصحيح)، مع بقاء Google أولًا.
   const toks = keywordTokens(term)
   if (toks.length && out.length > 1) {
+    const newsyTerm = /أخبار|اخبار|عاجل|اليوم|آخر|اخر|أحدث|احدث|latest|breaking|news|today/i.test(term)
     return out
       .map((it, i) => ({
         it,
         s: conceptCoverageScore(`${it.title} ${it.snippet}`, toks) * 1.5
           + ((it.via === 'googlecse-dom' || it.via === 'googlecse') ? 0.35 : 0)
+          // روابط أخبار جوجل التحويلية لا تُجلب صفحاتها فعليًا: تتأخر خلف الروابط المباشرة لغير الأخبار
+          + (!newsyTerm && (it.via === 'googlenews' || it.via === 'bingnews') ? -0.35 : 0)
           - i * 0.01,
       }))
       .sort((a, b) => b.s - a.s)
@@ -394,6 +397,10 @@ export async function agentBrowseSearch(query, { askModel, signal, onStep, maxSt
         feedback = 'لا يمكنك الإنهاء قبل فتح صفحة واحدة على الأقل وقراءتها.'
         continue
       }
+      if (!String(action.answer || '').trim() || String(action.answer).trim().length < 20) {
+        feedback = 'إجابتك النهائية فارغة أو قصيرة جدًا. اكتب إجابة كاملة من الصفحات المفتوحة مستشهدًا بأرقامها [1].'
+        continue
+      }
       answer = action.answer
       break
     }
@@ -436,6 +443,14 @@ export async function agentBrowseSearch(query, { askModel, signal, onStep, maxSt
       step(`تعذّر فتح ${known.host} — أجرّب رابطًا آخر`, known.host)
       continue
     }
+    // صفحة شبه فارغة (روابط أخبار جوجل التحويلية تعود عناوين بلا محتوى):
+    // تُرفض ولا تُحتسب مقروءة حتى لا تُسمم التوليف النهائي.
+    if (String(page.notes).replace(/\s+/g, ' ').trim().length < 250) {
+      openedUrls.add(known.url.toLowerCase())
+      feedback = 'الصفحة التي فتحتها عادت شبه فارغة بلا محتوى مقروء (رابط تحويلي غالبًا). افتح رابطًا مباشرًا آخر من النتائج.'
+      step(`صفحة ${known.host} فارغة تقريبًا — أجرّب رابطًا آخر`, known.host)
+      continue
+    }
     openedUrls.add(known.url.toLowerCase())
     visited.push({
       url: known.url,
@@ -459,12 +474,19 @@ export async function agentBrowseSearch(query, { askModel, signal, onStep, maxSt
         modelTimeoutMs,
       )
       answer = String(text || '').trim()
-    } catch { /* answer يبقى فارغًا وسيعرض العميل النصوص نفسها */ }
+    } catch { /* answer يبقى فارغًا وسيُبنى البديل المنظم أدناه */ }
+  }
+  // بديل أخير منظم: أدلة مستخرجة مرقمة بروابطها بدل تفريغ النصوص الخام
+  if (!String(answer || '').trim() || String(answer).trim().length < 20) {
+    answer = visited
+      .map((v, i) => `**${i + 1}. [${v.title}](${v.url})** (${v.host})\n${evidenceOf(v, 900)}`)
+      .join('\n\n')
   }
 
   return {
     answer,
     notes: visited.map((v, i) => `[${i + 1}] ${v.title} (${v.url})\n${v.text.slice(0, 3000)}`).join('\n\n'),
+    evidence: visited.map((v) => ({ title: v.title, url: v.url, host: v.host, text: evidenceOf(v, 900) })),
     sources: visited.map((v) => ({ title: v.title, url: v.url, host: v.host })),
     visitedCount: visited.length,
     searches,
