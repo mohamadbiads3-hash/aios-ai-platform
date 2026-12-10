@@ -142,10 +142,19 @@ async function ensureCseControl(cx) {
     }
     const before = new Set(registeredCseNames(api))
     try { api.render({ divContainer: box, tag: 'searchresults-only' }) } catch { /* رُندر مسبقًا */ }
-    const names = registeredCseNames(api).filter((n) => n.startsWith('searchresults-only'))
-    const elName = names.find((n) => !before.has(n)) || names[names.length - 1] || 'searchresults-only0'
+    let names = registeredCseNames(api).filter((n) => n.startsWith('searchresults-only'))
+    let elName = names.find((n) => !before.has(n)) || names[names.length - 1] || ''
     let el = null
-    try { el = api.getElement(elName) } catch { el = null }
+    try { el = elName ? api.getElement(elName) : null } catch { el = null }
+    // التسجيل قد يتأخر ثوانٍ (بطء شبكة/باك-إند جوجل): إعادة محاولة واحدة
+    if (!el?.execute) {
+      await new Promise((r) => setTimeout(r, 3000))
+      try { api.render({ divContainer: box, tag: 'searchresults-only' }) } catch { /* ignore */ }
+      await new Promise((r) => setTimeout(r, 2000))
+      names = registeredCseNames(api).filter((n) => n.startsWith('searchresults-only'))
+      elName = names.find((n) => !before.has(n)) || names[names.length - 1] || elName
+      try { el = elName ? api.getElement(elName) : null } catch { el = null }
+    }
     if (!el?.execute) return null
     return { box, elName, el, api }
   })()
@@ -191,14 +200,14 @@ export async function googleCseDomSearch(q, { signal, googleCseCx } = {}) {
   try { ctl.el.clearAllResults?.() } catch { /* ignore */ }
   let executedAt = Date.now()
   try { ctl.el.execute(term) } catch { return [] }
-  const deadline = Date.now() + 15000
+  const deadline = Date.now() + 25000
   let reExecuted = false
   while (Date.now() < deadline) {
     if (signal?.aborted) return []
     const items = readCseAnchors(ctl.box)
     const sig = items.slice(0, 5).map((x) => x.url).join('|')
-    if (items.length >= 2 && (sig !== prevSig || Date.now() - executedAt > 6000)) return items.slice(0, 20)
-    if (!items.length && !reExecuted && Date.now() - executedAt > 6000) {
+    if (items.length >= 2 && (sig !== prevSig || Date.now() - executedAt > 8000)) return items.slice(0, 20)
+    if (!items.length && !reExecuted && Date.now() - executedAt > 9000) {
       reExecuted = true
       executedAt = Date.now()
       try { ctl.el.execute(term) } catch { /* ignore */ }

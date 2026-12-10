@@ -449,6 +449,12 @@ export default function WebSearch() {
     const apiOf = () => { try { return window.google?.search?.cse?.element || null } catch { return null } }
     const boot = async () => {
       if (!apiOf()?.render) {
+        // __gcse.callback قبل التحميل شرطٌ لتسجيل العناصر عبر render()
+        // (مُتحقق حيًّا: بدونه يبقى getAllElements() فارغًا إلى الأبد).
+        try {
+          const prev = window.__gcse || {}
+          if (!prev.callback) window.__gcse = { ...prev, callback: () => {} }
+        } catch { /* ignore */ }
         if (!document.getElementById('aios-google-cse') && !document.getElementById('aios-cse-element')) {
           const s = document.createElement('script')
           s.id = 'aios-google-cse'
@@ -456,7 +462,7 @@ export default function WebSearch() {
           s.src = `https://cse.google.com/cse.js?cx=${encodeURIComponent(cx)}`
           document.head.appendChild(s)
         }
-        const waitUntil = Date.now() + 12000
+        const waitUntil = Date.now() + 15000
         while (!apiOf()?.render && Date.now() < waitUntil && !cancelled) {
           // eslint-disable-next-line no-await-in-loop
           await new Promise((r) => setTimeout(r, 400))
@@ -465,16 +471,22 @@ export default function WebSearch() {
       const api = apiOf()
       const box = cseBoxRef.current
       if (cancelled || !api?.render || !box) return
-      if (!box.querySelector('.gsc-control-cse')) {
-        const before = new Set()
-        try { Object.keys(api.getAllElements?.() || {}).forEach((k) => before.add(k)) } catch { /* ignore */ }
-        try { api.render({ divContainer: box, tag: 'searchresults-only' }) } catch { /* ignore */ }
-        try {
-          const fresh = Object.keys(api.getAllElements?.() || {}).filter((k) => k.startsWith('searchresults-only') && !before.has(k))
-          if (fresh.length) cseElementNameRef.current = fresh[fresh.length - 1]
-        } catch { /* ignore */ }
+      // رندر مع إعادة محاولة: تسجيل الاسم قد يتأخر ثوانٍ بعد render()
+      for (let attempt = 0; attempt < 3 && !cancelled; attempt += 1) {
+        if (!box.querySelector('.gsc-control-cse')) {
+          const before = new Set()
+          try { Object.keys(api.getAllElements?.() || {}).forEach((k) => before.add(k)) } catch { /* ignore */ }
+          try { api.render({ divContainer: box, tag: 'searchresults-only' }) } catch { /* ignore */ }
+          try {
+            const fresh = Object.keys(api.getAllElements?.() || {}).filter((k) => k.startsWith('searchresults-only') && !before.has(k))
+            if (fresh.length) cseElementNameRef.current = fresh[fresh.length - 1]
+          } catch { /* ignore */ }
+        }
+        if (box.querySelector('.gsc-control-cse')) break
+        // eslint-disable-next-line no-await-in-loop
+        await new Promise((r) => setTimeout(r, 2500))
       }
-      if (!cseElementNameRef.current) {
+      if (!cseElementNameRef.current && box.querySelector('.gsc-control-cse')) {
         try {
           const names = Object.keys(api.getAllElements?.() || {}).filter((k) => k.startsWith('searchresults-only'))
           if (names.length) cseElementNameRef.current = names[names.length - 1]
