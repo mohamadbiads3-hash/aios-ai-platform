@@ -484,6 +484,8 @@ function sourceWeight(source, queryTokens, intents) {
   // مكافأة المواقع الرسمية/الموسوعات المعروفة قليلًا (ويكيبيديا فقط عند مطابقة العنوان)
   const official = /(^|\.)gov\.|\.gov\b|wikipedia\.org|britannica|un\.org|who\.int|worldbank\.org|pcbs\.gov/i.test(source.host || '')
   if (official && (!isWiki || titleHit > 0)) w += 0.05
+  // جوجل افتراضيًا أولًا: نتائج Google (CSE الرسمي/الأخبار/عنصر الصفحة) تتقدم عند تساوي الصلة
+  if (source.kind === 'googlecse' || source.kind === 'googlenews' || source.kind === 'googlecse-dom') w += 0.12
   return Math.max(0, Math.min(1, w))
 }
 
@@ -625,7 +627,7 @@ async function unifiedViaServer(q, { signal } = {}) {
       sources: items.map((it) => {
         let host = String(it.host || '').trim()
         if (!host) { try { host = new URL(it.url).hostname } catch { host = 'web' } }
-        return { title: it.title, url: it.url, host }
+        return { title: it.title, url: it.url, host, via: it.via || it.engine || '' }
       }),
     }
   } catch { return null }
@@ -1197,7 +1199,7 @@ export function flattenCollectedResults(list) {
         url,
         host,
         notes: cleanLine,
-        kind: r.kind,
+        kind: byLineUrl?.via || src?.via || r.kind,
       })
     })
     if (!noteLines.length && r.notes) {

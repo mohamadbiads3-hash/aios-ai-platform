@@ -676,14 +676,15 @@ async function gdeltSearch(q) {
 async function unifiedSearch(q, lang = 'ar') {
   const query = stripDomainRestrictions(q)
   const jobs = [
+    // جوجل أولًا دائمًا: CSE الرسمي (إن ضُبط مفتاحه) ثم أخبار جوجل، والباقي احتياطي
+    googleCseSearch(query, lang).then((items) => ({ items, via: 'googlecse' })).catch(() => ({ items: [], via: 'googlecse' })),
+    googleNewsSearch(query, lang).then((items) => ({ items, via: 'googlenews' })).catch(() => ({ items: [], via: 'googlenews' })),
     searxngSearch(query, lang).then((r) => ({ items: r.items, via: 'searxng' })).catch(() => ({ items: [], via: 'searxng' })),
     ddgLiteSearch(query).then((items) => ({ items, via: 'ddglite' })).catch(() => ({ items: [], via: 'ddglite' })),
     marginaliaSearch(query).then((items) => ({ items, via: 'marginalia' })).catch(() => ({ items: [], via: 'marginalia' })),
     bingNewsSearch(query, lang).then((items) => ({ items, via: 'bingnews' })).catch(() => ({ items: [], via: 'bingnews' })),
-    googleNewsSearch(query, lang).then((items) => ({ items, via: 'googlenews' })).catch(() => ({ items: [], via: 'googlenews' })),
     bingWebSearch(query, lang).then((items) => ({ items, via: 'bingweb' })).catch(() => ({ items: [], via: 'bingweb' })),
     braveSearch(query, lang).then((items) => ({ items, via: 'brave' })).catch(() => ({ items: [], via: 'brave' })),
-    googleCseSearch(query, lang).then((items) => ({ items, via: 'googlecse' })).catch(() => ({ items: [], via: 'googlecse' })),
     gdeltSearch(query).then((items) => ({ items, via: 'gdelt' })).catch(() => ({ items: [], via: 'gdelt' })),
     wikiSearch(query, lang).then((pages) => ({
       items: pages.map((p) => ({ title: p.title, url: p.url, snippet: String(p.extract || '').slice(0, 420), engine: 'wikipedia', publishedDate: '' })),
