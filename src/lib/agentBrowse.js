@@ -173,7 +173,7 @@ async function ensureCseControl(cx) {
   return settled
 }
 
-function readCseAnchors(box) {
+export function readCseAnchors(box) {
   const seen = new Set()
   const out = []
   for (const a of [...box.querySelectorAll('a.gs-title')]) {

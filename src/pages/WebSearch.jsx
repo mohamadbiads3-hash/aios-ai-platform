@@ -12,7 +12,7 @@ import {
 } from '../lib/searchEngine'
 import { useApp } from '../hooks/useAppState'
 import { ollamaChat, keyedCloudChat, cloudChat } from '../engine'
-import { agentBrowseSearch, googleCseDomSearch } from '../lib/agentBrowse'
+import { agentBrowseSearch, googleCseDomSearch, readCseAnchors } from '../lib/agentBrowse'
 
 const HISTORY_KEY = 'aios_websearch_history'
 const SUGGESTIONS = [
@@ -439,26 +439,32 @@ export default function WebSearch() {
 
   // نتائج Google الرسمية عبر العنصر المشترك نفسه الذي يستخدمه وكيل التصفح
   // (render()+execute من agentBrowse): صفحة واحدة لا تسمح إلا بعنصر جوجل واحد
-  // مُسجّل قبل التحميل، فنقرأ نتائجه من DOM ونعرضها بقوالبنا — نفس النتائج،
-  // بلا تضارب عناصر. تظهر عند وصولها (باك-إند جوجل قد يتأخر ثوانٍ).
+  // مُسجّل قبل التحميل. نُطلق البحث مرة ثم نستطلع DOM العنصر المخفي مباشرة
+  // حتى تصل النتائج (باك-إند جوجل قد يتأخر عشرات الثوانٍ على بعض الشبكات)،
+  // ونعرضها بقوالبنا — نفس نتائج جوجل بلا تضارب عناصر.
   useEffect(() => {
     const query = String(activeQuery || '').trim()
     if (!query) return undefined
     if (lastGoogleCseQRef.current === query) return undefined
     lastGoogleCseQRef.current = query
     let cancelled = false
-    ;(async () => {
-      // باك-إند CSE قد يتأخر (شوهِد >25 ثانية على IP مُعلّمة): حتى 3 محاولات
-      for (let attempt = 0; attempt < 3 && !cancelled; attempt += 1) {
-        // eslint-disable-next-line no-await-in-loop
-        const items = await googleCseDomSearch(query, { googleCseCx: settings.googleCseCx || undefined }).catch(() => [])
-        if (cancelled) return
-        if (items?.length) { setGoogleCseItems(items.slice(0, 10)); return }
-        // eslint-disable-next-line no-await-in-loop
-        await new Promise((r) => setTimeout(r, 4000))
+    const kick = () => { googleCseDomSearch(query, { googleCseCx: settings.googleCseCx || undefined }).catch(() => {}) }
+    kick()
+    const started = Date.now()
+    let lastKick = started
+    const timer = setInterval(() => {
+      if (cancelled) { clearInterval(timer); return }
+      const box = document.getElementById('aios-cse-box')
+      const items = box ? readCseAnchors(box) : []
+      if (items.length >= 2) {
+        setGoogleCseItems(items.slice(0, 10))
+        clearInterval(timer)
+        return
       }
-    })().catch(() => {})
-    return () => { cancelled = true }
+      if (Date.now() - lastKick > 30000 && Date.now() - started < 90000) { lastKick = Date.now(); kick() }
+      if (Date.now() - started > 120000) clearInterval(timer)
+    }, 2500)
+    return () => { cancelled = true; clearInterval(timer) }
   }, [settings.googleCseCx, activeQuery])
 
   const switchMode = (next) => {
