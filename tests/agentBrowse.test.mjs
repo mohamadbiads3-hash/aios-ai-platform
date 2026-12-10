@@ -254,6 +254,23 @@ test('agent forces an open after two searches without any visit', async () => {
   } finally { globalThis.fetch = origFetch }
 })
 
+test('agent aborts the model signal on timeout (no orphaned local generation)', async () => {
+  const origFetch = globalThis.fetch
+  stubWeb()
+  const seenSignals = []
+  const askModel = async (sys, usr, signal) => {
+    seenSignals.push(signal)
+    return new Promise((resolve, reject) => {
+      signal?.addEventListener?.('abort', () => reject(new Error('aborted')), { once: true })
+    })
+  }
+  try {
+    const res = await agentBrowseSearch('عدد سكان نابلس', { askModel, modelTimeoutMs: 60 })
+    assert.equal(res, null)
+    assert.ok(seenSignals.length >= 1 && seenSignals.some((s) => s?.aborted), 'expected an aborted signal to reach the model')
+  } finally { globalThis.fetch = origFetch }
+})
+
 test('agent loop returns null when the model is unavailable (caller falls back)', async () => {
   const origFetch = globalThis.fetch
   stubWeb()

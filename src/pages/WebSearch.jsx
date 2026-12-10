@@ -473,7 +473,7 @@ export default function WebSearch() {
   }
 
   // نموذج الوكيل لتصفح Google بنفسه (محلي/سحابي بمفتاح المستخدم) — يحتاج تسجيل دخول
-  const askAgentModel = async (sys, usr) => {
+  const askAgentModel = async (sys, usr, signal) => {
     if (!user) throw new Error('تسجيل الدخول مطلوب لتصفح الذكاء بنفسه')
     if (settings.provider === 'local') {
       if (!settings.localModel) throw new Error('اختر نموذجًا محليًا أولًا')
@@ -482,14 +482,15 @@ export default function WebSearch() {
         messages: [{ role: 'system', content: sys }, { role: 'user', content: usr }],
         temperature: 0.2,
         numCtx: Math.max(settings.numCtx || 8192, 8192),
+        signal,
       })
     }
     if (settings.provider === 'cloudkey') {
       if (!settings.cloudModel) throw new Error('اختر نموذج المزود أولًا من الإعدادات')
-      return await keyedCloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: sys, messages: [{ role: 'user', content: usr }] })
+      return await keyedCloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: sys, messages: [{ role: 'user', content: usr }], signal })
     }
     if (!settings.cloudModel) throw new Error('اختر نموذجًا سحابيًا أولًا من الإعدادات')
-    return await cloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: sys, messages: [{ role: 'user', content: usr }] })
+    return await cloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: sys, messages: [{ role: 'user', content: usr }], signal })
   }
 
   const runDeep = async () => {
@@ -514,7 +515,7 @@ export default function WebSearch() {
           maxSearches: settings.provider === 'local' ? 3 : 4,
           maxOpens: 5,
           googleCseCx: settings.googleCseCx || undefined,
-          modelTimeoutMs: settings.provider === 'local' ? 90000 : 60000,
+          modelTimeoutMs: settings.provider === 'local' ? 120000 : 60000,
         })
       } catch { agentRes = null }
       if (controller.signal.aborted) return

@@ -295,14 +295,29 @@ async function searchWebRaw(q, signal, googleCseCx) {
   return merged
 }
 
-async function callModel(askModel, sys, usr, timeoutMs = 45000) {
-  return Promise.race([
-    askModel(sys, usr),
-    new Promise((_, reject) => {
-      const timer = setTimeout(() => reject(new Error('agent-model-timeout')), timeoutMs)
-      try { timer?.unref?.() } catch { /* متصفح: مؤقت رقمي بلا unref */ }
-    }),
-  ])
+async function callModel(askModel, sys, usr, timeoutMs = 45000, outerSignal) {
+  const ctl = new AbortController()
+  const onOuter = () => { try { ctl.abort() } catch { /* ignore */ } }
+  if (outerSignal) {
+    if (outerSignal.aborted) onOuter()
+    else { try { outerSignal.addEventListener?.('abort', onOuter, { once: true }) } catch { /* ignore */ } }
+  }
+  let timer = null
+  const timeoutP = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      try { ctl.abort() } catch { /* ignore */ }
+      reject(new Error('agent-model-timeout'))
+    }, timeoutMs)
+    try { timer?.unref?.() } catch { /* متصفح: مؤقت رقمي بلا unref */ }
+  })
+  try {
+    // الإشارة تُلغي طلب النموذج فعليًا عند المهلة (يحرر وحدة المعالجة المحلية
+    // من توليد يتيم يحجز النموذج للنداءات التالية)؛ والسباق احتياطي لمن يتجاهلها.
+    return await Promise.race([askModel(sys, usr, ctl.signal), timeoutP])
+  } finally {
+    if (timer) clearTimeout(timer)
+    try { outerSignal?.removeEventListener?.('abort', onOuter) } catch { /* ignore */ }
+  }
 }
 
 const AGENT_SYSTEM = `أنت وكيل بحث يتصفح الويب بنفسه عبر أدوات نظام تمنحك نتائج بحث وصفحات مفتوحة.
@@ -395,7 +410,7 @@ export async function agentBrowseSearch(query, { askModel, signal, onStep, maxSt
     let action = null
     try {
       // eslint-disable-next-line no-await-in-loop
-      const text = await callModel(askModel, AGENT_SYSTEM, usr, modelTimeoutMs)
+      const text = await callModel(askModel, AGENT_SYSTEM, usr, modelTimeoutMs, signal)
       action = parseAgentAction(text)
     } catch (e) {
       if (signal?.aborted) return null
@@ -521,6 +536,7 @@ export async function agentBrowseSearch(query, { askModel, signal, onStep, maxSt
         'أنت باحث. أجب عن السؤال من الصفحات المفتوحة التالية فقط، مستشهدًا بأرقامها [1] [2] عند كل ادعاء، وصارح بما لا تغطيه الصفحات. لا تخترع أي معلومة أو رابط.',
         `السؤال: ${question}\n\nالصفحات المفتوحة:\n${visitedText}\n\nأعد الإجابة النهائية فقط.`,
         modelTimeoutMs,
+        signal,
       )
       answer = String(text || '').trim()
     } catch { /* answer يبقى فارغًا وسيُبنى البديل المنظم أدناه */ }

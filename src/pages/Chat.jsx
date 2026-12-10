@@ -165,7 +165,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
   const [loginOpen, setLoginOpen] = useState(false)
 
   /* مزود النموذج الحالي لمهام جانبية خفيفة (تحسين صياغة/عناوين/إعادة صياغة) */
-  const callCurrentModel = async (system, userText) => {
+  const callCurrentModel = async (system, userText, signal) => {
     if (!user) {
       setLoginOpen(true)
       throw new Error('تسجيل الدخول بواسطة Google مطلوب لاستخدام الذكاء الاصطناعي')
@@ -173,15 +173,15 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
     const styledSystem = system + getPersonalStylePrompt()
     if (settings.provider === 'local') {
       if (!settings.localModel) throw new Error('اختر نموذجًا محليًا أولًا')
-      return await ollamaChat({ model: settings.localModel, messages: [{ role: 'system', content: styledSystem }, { role: 'user', content: userText }], temperature: 0.4, numCtx: Math.max(settings.numCtx || 8192, 8192) })
+      return await ollamaChat({ model: settings.localModel, messages: [{ role: 'system', content: styledSystem }, { role: 'user', content: userText }], temperature: 0.4, numCtx: Math.max(settings.numCtx || 8192, 8192), signal })
     }
     if (settings.provider === 'cloudkey') {
       /* Grounding: عند تفعيله مع Gemini يبحث النموذج بنفسه في Google وتعود المصادر مع الرد */
       if (!settings.cloudModel) throw new Error('اختر نموذج المزود أولًا من الإعدادات')
-      return await keyedCloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: styledSystem, messages: [{ role: 'user', content: userText }], grounding: !!settings.googleGrounding })
+      return await keyedCloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: styledSystem, messages: [{ role: 'user', content: userText }], grounding: !!settings.googleGrounding, signal })
     }
     if (!settings.cloudModel) throw new Error('اختر نموذجًا سحابيًا أولًا من الإعدادات')
-    return await cloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: styledSystem, messages: [{ role: 'user', content: userText }], profile: settings.cloudProfile })
+    return await cloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: styledSystem, messages: [{ role: 'user', content: userText }], profile: settings.cloudProfile, signal })
   }
 
   /* رؤية محلية لأدوات التعليم المدمجة في المحادثة (أسئلة من صورة/تصحيح إجابة مكتوبة) */
@@ -707,14 +707,14 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
         if (agentMode) {
           try {
             const ag = await agentBrowseSearch(agentQuery, {
-              askModel: (sys, usr) => callCurrentModel(sys, usr),
+              askModel: (sys, usr, signal) => callCurrentModel(sys, usr, signal),
               signal: abortRef.current.signal,
               onStep: (line, host) => appendSearchThought(convId, assistantMsg.id, line, host),
               maxSteps: settings.provider === 'local' ? 10 : 12,
               maxSearches: settings.provider === 'local' ? 3 : 4,
               maxOpens: 5,
               googleCseCx: settings.googleCseCx || undefined,
-              modelTimeoutMs: settings.provider === 'local' ? 90000 : 60000,
+              modelTimeoutMs: settings.provider === 'local' ? 120000 : 60000,
             })
             if (ag?.sources?.length) {
               agentResult = ag
