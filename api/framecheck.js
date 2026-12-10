@@ -29,9 +29,10 @@ export default async function framecheckApi(req, res) {
     res.setHeader('Allow', 'GET, HEAD')
     return res.status(405).json({ error: { code: 'METHOD_NOT_ALLOWED', message: 'طريقة غير مسموحة.' } })
   }
+  let url = ''
   try {
     const parsed = new URL(req.url || '/', 'http://aios.local')
-    const url = parsed.searchParams.get('url') || ''
+    url = parsed.searchParams.get('url') || ''
     if (!isPublicFeedUrl(url)) {
       return res.status(400).json({ frameable: false, blocked: true, reason: 'bad-url', finalUrl: '' })
     }
@@ -103,6 +104,7 @@ export default async function framecheckApi(req, res) {
       finalUrl,
     })
   } catch {
-    return res.status(502).json({ frameable: false, reason: 'upstream-error', finalUrl: '' })
+    // فشل الوصول من الخادم ليس «قابل للتضمين»: نرجع 200 بجواب صريح ليذهب العميل للقارئ
+    return res.status(200).json({ frameable: false, reason: 'upstream-error', finalUrl: String(url || '') })
   }
 }

@@ -538,8 +538,9 @@ export default function WebSearch() {
     setChromeReader(null)
     setChromeNote('')
     setChromeView('checking')
+    let check = null
     try {
-      const check = await http.getJSON(`${apiBase()}/api/framecheck?url=${encodeURIComponent(url)}`, { timeoutMs: 20000 })
+      check = await http.getJSON(`${apiBase()}/api/framecheck?url=${encodeURIComponent(url)}`, { timeoutMs: 20000 })
       if (check?.finalUrl && check.finalUrl !== url) setChromeAddr(check.finalUrl)
       if (check?.frameable) {
         setChromeView('frame')
@@ -560,7 +561,16 @@ export default function WebSearch() {
           : 'تعذّر تضمين هذا الموقع وجلب نصه — افتحه بزر «في Chrome» أعلاه.')
       }
     } catch {
-      setChromeView('frame')
+      // فشل الفحص نفسه (شبكة/مهلة): لا نرجع لإطار أعمى — جرّب القارئ النصي أولًا
+      const page = await fetchUrlText(check?.finalUrl || url).catch(() => null)
+      if (page?.notes) {
+        setChromeReader({ title: page.title || check?.finalUrl || url, text: page.notes, url: check?.finalUrl || url })
+        setChromeView('reader')
+        setChromeNote('تعذّر فحص إمكانية التضمين من الخادم — هذا نص الصفحة الكامل هنا، أو افتحها بزر «في Chrome».')
+      } else {
+        setChromeView('frame')
+        setChromeNote('تعذّر فحص التضمين وجلب النص — يُعرض الإطار، وزر «في Chrome» يفتح الصفحة مباشرة.')
+      }
     }
   }
 
