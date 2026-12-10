@@ -346,6 +346,10 @@ export async function agentBrowseSearch(query, { askModel, signal, onStep, maxSt
   const question = sanitizeSearchQuery(query)
   if (!question) return null
   const qTokens = keywordTokens(question)
+  // النماذج المحلية أبطأ وأضعف التزامًا: سياق أصغر يقلل المهلات والأخطاء
+  const slimLocal = modelTimeoutMs >= 90000
+  const resultsLimit = slimLocal ? 12 : 30
+  const evidenceChars = slimLocal ? 700 : 1200
   const visited = []
   const openedUrls = new Set()
   const presented = new Map()
@@ -356,11 +360,11 @@ export async function agentBrowseSearch(query, { askModel, signal, onStep, maxSt
   let feedback = ''
   let answer = ''
   const step = (line, host) => { try { onStep?.(line, host) } catch { /* ignore */ } }
-  const evidenceOf = (v, maxChars = 1200) => extractEvidence(v.text, qTokens, [], maxChars)
+  const evidenceOf = (v, maxChars = evidenceChars) => extractEvidence(v.text, qTokens, [], maxChars)
   const presentResults = (list) => {
     presented.clear()
-    for (const r of list.slice(0, 30)) presented.set(r.url.toLowerCase(), r)
-    return list.slice(0, 30)
+    for (const r of list.slice(0, resultsLimit)) presented.set(r.url.toLowerCase(), r)
+    return list.slice(0, resultsLimit)
   }
 
   // تمهيد: بحث Google أولي بصيغة السؤال نفسه قبل أول قرار للنموذج، حتى النماذج
@@ -504,7 +508,7 @@ export async function agentBrowseSearch(query, { askModel, signal, onStep, maxSt
   if (!answer) {
     // توليف نهائي واحد من الصفحات المفتوحة فقط (عند نفاد الخطوات أو إنهاء فارغ)
     try {
-      const visitedText = visited.map((v, i) => `[${i + 1}] ${v.title} (${v.url})\n${evidenceOf(v, 1600)}`).join('\n\n')
+      const visitedText = visited.map((v, i) => `[${i + 1}] ${v.title} (${v.url})\n${evidenceOf(v, slimLocal ? 1000 : 1600)}`).join('\n\n')
       const text = await callModel(
         askModel,
         'أنت باحث. أجب عن السؤال من الصفحات المفتوحة التالية فقط، مستشهدًا بأرقامها [1] [2] عند كل ادعاء، وصارح بما لا تغطيه الصفحات. لا تخترع أي معلومة أو رابط.',
