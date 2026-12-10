@@ -228,6 +228,31 @@ export async function googleCseDomSearch(q, { signal, googleCseCx } = {}) {
   return readCseAnchors(ctl.box).slice(0, 20)
 }
 
+/** مفتاح Google Custom Search API الاختياري: يُحفظ في متصفح المستخدم فقط. */
+function storedGoogleCseApiKey() {
+  try { return String(localStorage.getItem('aios_google_cse_key_v1') || '').trim() } catch { return '' }
+}
+
+/** بحث Google JSON API الرسمي بمفتاح المستخدم وCX المضبوط (عند توفرهما). */
+async function googleCseApiSearch(term, cx, signal) {
+  const apiKey = storedGoogleCseApiKey()
+  const engineId = String(cx || '').trim()
+  if (!apiKey || !engineId) return []
+  const url = `https://www.googleapis.com/customsearch/v1?key=${encodeURIComponent(apiKey)}&cx=${encodeURIComponent(engineId)}&q=${encodeURIComponent(term)}&num=10&hl=ar`
+  const res = await http.fetch(url, { signal, timeoutMs: 15000 })
+  if (!res || res.status < 200 || res.status >= 300) return []
+  let data = null
+  try { data = typeof res.body === 'string' ? JSON.parse(res.body) : res.body } catch { return [] }
+  const items = Array.isArray(data?.items) ? data.items : []
+  return items.map((it) => ({
+    title: String(it.title || it.link || ''),
+    url: String(it.link || ''),
+    snippet: String(it.snippet || ''),
+    host: hostOf(it.link || ''),
+    via: 'googlecse-key',
+  })).filter((it) => /^https?:\/\//i.test(it.url))
+}
+
 /** أداة بحث الوكيل: Google فقط — عنصر CSE المضمّن + CSE API (إن ضُبط مفتاحه) + أخبار Google. */
 async function searchWebRaw(q, signal, googleCseCx) {
   const term = sanitizeSearchQuery(q)
@@ -246,8 +271,9 @@ async function searchWebRaw(q, signal, googleCseCx) {
     })).filter((it) => /^https?:\/\//i.test(it.url))
   }
   const domP = googleCseDomSearch(term, { signal, googleCseCx }).catch(() => [])
-  const [cseSettled, newsSettled] = await Promise.all([
+  const [cseSettled, cseClientSettled, newsSettled] = await Promise.all([
     fetchEngine('googlecse').then((v) => ({ ok: true, v })).catch(() => ({ ok: false, v: [] })),
+    googleCseApiSearch(term, googleCseCx, signal).then((v) => ({ ok: true, v })).catch(() => ({ ok: false, v: [] })),
     fetchEngine('googlenews').then((v) => ({ ok: true, v })).catch(() => ({ ok: false, v: [] })),
   ])
   // DOM جوجل قد يتأخر عشرات الثوانٍ على بعض الشبكات: إن أعادت المحركات السريعة
@@ -256,13 +282,13 @@ async function searchWebRaw(q, signal, googleCseCx) {
     domP,
     new Promise((r) => setTimeout(() => r([]), 12000)),
   ])
-  if (!domItems.length && !cseSettled.v.length && !newsSettled.v.length && !signal?.aborted) {
+  if (!domItems.length && !cseSettled.v.length && !cseClientSettled.v.length && !newsSettled.v.length && !signal?.aborted) {
     domItems = await domP.catch(() => [])
   }
   const seen = new Set()
   const out = []
   const isNewsStubUrl = (u) => { try { return new URL(u).hostname === 'news.google.com' } catch { return false } }
-  for (const list of [domItems, cseSettled.v, newsSettled.v]) {
+  for (const list of [domItems, cseClientSettled.v, cseSettled.v, newsSettled.v]) {
     for (const it of list || []) {
       if (!it?.url || !/^https?:\/\//i.test(it.url)) continue
       const key = it.url.toLowerCase()
@@ -284,7 +310,7 @@ async function searchWebRaw(q, signal, googleCseCx) {
       .map((it, i) => ({
         it,
         s: conceptCoverageScore(`${it.title} ${it.snippet}`, toks) * 1.5
-          + ((it.via === 'googlecse-dom' || it.via === 'googlecse') ? 0.35 : 0)
+          + ((it.via === 'googlecse-dom' || it.via === 'googlecse' || it.via === 'googlecse-key') ? 0.35 : 0)
           // روابط أخبار جوجل التحويلية لا تُجلب صفحاتها فعليًا: تتأخر خلف الروابط المباشرة لغير الأخبار
           + (!newsyTerm && (it.via === 'googlenews' || it.via === 'bingnews') ? -0.35 : 0)
           - i * 0.01,

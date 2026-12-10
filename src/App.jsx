@@ -16,20 +16,36 @@ import AppErrorBoundary from './components/ErrorBoundary'
 // Pages load on demand instead of one static bundle: the first paint only
 // downloads the dashboard route, and heavy pages (Builder, Foundry with its
 // WASM embedding stack) arrive when actually opened.
-const Chat = lazy(() => import('./pages/Chat'))
-const WebSearch = lazy(() => import('./pages/WebSearch'))
-const Dashboard = lazy(() => import('./pages/Dashboard'))
-const Builder = lazy(() => import('./pages/Builder'))
-const OwnerConsole = lazy(() => import('./pages/OwnerConsole'))
-const PcControl = lazy(() => import('./pages/PcControl'))
-const ModelHub = lazy(() => import('./pages/ModelHub'))
-const ModelLab = lazy(() => import('./pages/ModelLab'))
-const ModelFoundry = lazy(() => import('./pages/ModelFoundry'))
-const AdminPanel = lazy(() => import('./pages/AdminPanel'))
-const Diagnostics = lazy(() => import('./pages/Diagnostics'))
-const PlatformGuide = lazy(() => import('./pages/PlatformGuide'))
-const ProductivityCenter = lazy(() => import('./pages/ProductivityCenter'))
-const SettingsPage = lazy(() => import('./pages/SettingsPage'))
+// Chunk-load failures right after a deploy (stale index vs new assets) get ONE
+// automatic reload (guarded to once per 30s) instead of a dead error page.
+function lazyRetry(factory) {
+  return lazy(() => factory().catch((err) => {
+    try {
+      const key = 'aios_chunk_reload_at'
+      const last = Number(sessionStorage.getItem(key) || 0)
+      if (Date.now() - last > 30000) {
+        sessionStorage.setItem(key, String(Date.now()))
+        window.location.reload()
+        return new Promise(() => {})
+      }
+    } catch { /* ignore */ }
+    throw err
+  }))
+}
+const Chat = lazyRetry(() => import('./pages/Chat'))
+const WebSearch = lazyRetry(() => import('./pages/WebSearch'))
+const Dashboard = lazyRetry(() => import('./pages/Dashboard'))
+const Builder = lazyRetry(() => import('./pages/Builder'))
+const OwnerConsole = lazyRetry(() => import('./pages/OwnerConsole'))
+const PcControl = lazyRetry(() => import('./pages/PcControl'))
+const ModelHub = lazyRetry(() => import('./pages/ModelHub'))
+const ModelLab = lazyRetry(() => import('./pages/ModelLab'))
+const ModelFoundry = lazyRetry(() => import('./pages/ModelFoundry'))
+const AdminPanel = lazyRetry(() => import('./pages/AdminPanel'))
+const Diagnostics = lazyRetry(() => import('./pages/Diagnostics'))
+const PlatformGuide = lazyRetry(() => import('./pages/PlatformGuide'))
+const ProductivityCenter = lazyRetry(() => import('./pages/ProductivityCenter'))
+const SettingsPage = lazyRetry(() => import('./pages/SettingsPage'))
 
 function PageLoading() {
   return (

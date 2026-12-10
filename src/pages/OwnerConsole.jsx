@@ -371,7 +371,7 @@ export default function OwnerConsole() {
               <ul className="mt-1 list-disc space-y-1 ps-5">
                 <li><b>Ollama/ComfyUI/الجسر:</b> محلي على جهازك فقط — لا يغادر.</li>
                 <li><b>بحث الويب:</b> نص سؤالك فقط إلى DuckDuckGo وويكيبيديا وOpen-Meteo وFrankfurter وJina، والأخبار عبر وكيل خادم التطبيق (/api/news) إلى Google News RSS.</li>
-                <li><b>Pollinations/Groq/OpenRouter/Gemini:</b> محتوى المحادثة عبر خادم التطبيق إلى المزود المختار فقط.</li>
+                <li><b>Puter/Groq/OpenRouter/Gemini/Cerebras/SambaNova/OpenAI:</b> محتوى المحادثة عبر خادم التطبيق إلى المزود المختار فقط.</li>
                 <li><b>Supabase:</b> بيانات حسابك المحفوظة (محادثات/مشاريع/تعليم) لحسابك أنت فقط.</li>
               </ul>
             </div>

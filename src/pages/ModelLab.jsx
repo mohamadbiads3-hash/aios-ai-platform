@@ -621,7 +621,7 @@ export default function ModelLab() {
                   <span className={`block w-3.5 h-3.5 rounded-full bg-white transition-transform ${settings.fallbackToCloud === true ? '-translate-x-3.5' : 'translate-x-0'}`} />
                 </span>
               </button>
-              <p className="px-2 text-[9px] leading-relaxed text-slate-500">هذا الاحتياط للمحادثات العادية فقط: إذا فشل المحلي وكان نموذج سحابي مضبوطًا (بمفتاحك أو Pollinations)، فقد يُرسل التطبيق سياق المحادثة تلقائيًا إلى ذلك المزود عند تفعيل الخيار. تفعيل المفتاح موافقة مسبقة على هذا الإرسال وقد يستهلك اعتمادات المشروع. القياس والمقارنة أعلاه لا يستخدمان الاحتياط ولا يرسلان نص الاختبار سحابياً.</p>
+              <p className="px-2 text-[9px] leading-relaxed text-slate-500">هذا الاحتياط للمحادثات العادية فقط: إذا فشل المحلي وكان نموذج سحابي مضبوطًا (بمفتاحك أو عبر Puter)، فقد يُرسل التطبيق سياق المحادثة تلقائيًا إلى ذلك المزود عند تفعيل الخيار. تفعيل المفتاح موافقة مسبقة على هذا الإرسال وقد يستهلك اعتمادات المشروع. القياس والمقارنة أعلاه لا يستخدمان الاحتياط ولا يرسلان نص الاختبار سحابياً.</p>
               <button
                 onClick={() => setSettings({ autoUnloadAfter: !settings.autoUnloadAfter })}
                 aria-pressed={!!settings.autoUnloadAfter}

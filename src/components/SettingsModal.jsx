@@ -45,6 +45,7 @@ export default function SettingsModal({ open, onClose }) {
   const [keyBusy, setKeyBusy] = useState(false)
   const [keyDraft, setKeyDraft] = useState('')
   const [providerKeyPresent, setProviderKeyPresent] = useState(false)
+  const [googleCseApiKey, setGoogleCseApiKey] = useState(() => { try { return localStorage.getItem('aios_google_cse_key_v1') || '' } catch { return '' } })
   const navigate = useNavigate()
   const deviceProfile = loadCachedDeviceProfile()
   const localFit = (() => {
@@ -351,6 +352,26 @@ export default function SettingsModal({ open, onClose }) {
                   className="field mt-1.5 w-full rounded-lg px-2.5 py-2 text-[11px] text-slate-100 outline-none text-left"
                 />
                 <p className="text-[9px] text-slate-500 mt-1 leading-relaxed">من programmablesearchengine.google.com مع تفعيل «البحث في الويب كله» ومفتاح API في الخادم ‏(GOOGLE_CSE_API_KEY). اتركه فارغًا لاستخدام بقيّة المحركات.</p>
+                <label htmlFor="aios-google-cse-key" className="flex items-center gap-1.5 text-[11px] text-slate-200 mt-2.5">
+                  <Icon name="Key" size={12} className="text-amber-300" /> مفتاح Google Custom Search API ‏(اختياري — يُحفظ في متصفحك فقط)
+                </label>
+                <input
+                  id="aios-google-cse-key"
+                  type="password"
+                  value={googleCseApiKey}
+                  onChange={(e) => {
+                    const v = e.target.value
+                    setGoogleCseApiKey(v)
+                    try {
+                      if (v.trim()) localStorage.setItem('aios_google_cse_key_v1', v.trim())
+                      else localStorage.removeItem('aios_google_cse_key_v1')
+                    } catch { /* ignore */ }
+                  }}
+                  placeholder="AIza… (من Google Cloud Console — Custom Search API)"
+                  dir="ltr"
+                  className="field mt-1.5 w-full rounded-lg px-2.5 py-2 text-[11px] text-slate-100 outline-none text-left"
+                />
+                <p className="text-[9px] text-slate-500 mt-1 leading-relaxed">مع CX أعلاه يبحث الوكيل بـ Google JSON API الرسمي مباشرة من متصفحك (100 استعلام مجاني يوميًا). لا يُرسل لأي خادم آخر ولا يُزامَن سحابيًا.</p>
               </div>
               <button
                 onClick={() => setSettings({ autoSpeak: !settings.autoSpeak })}

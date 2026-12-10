@@ -166,6 +166,11 @@ const CONCEPT_GROUPS = [
   { id: 'release', aliases: ['إصدار', 'إصداره', 'نسخة', 'تحديث', 'إطلاق', 'release', 'released', 'version', 'launch', 'update'] },
   { id: 'date', aliases: ['تاريخ', 'متى', 'when', 'date'] },
   { id: 'price', aliases: ['سعر', 'أسعار', 'ثمن', 'price', 'cost', 'pricing', 'rate', 'rates'] },
+  { id: 'restaurant', aliases: ['مطعم', 'مطاعم', 'مأكولات', 'أكل', 'طعام', 'مطبخ', 'restaurant', 'restaurants', 'food', 'cuisine'] },
+  { id: 'flight', aliases: ['طيران', 'رحلات', 'تذاكر طيران', 'حجز طيران', 'flight', 'flights', 'airfare', 'plane ticket'] },
+  { id: 'hotel', aliases: ['فندق', 'فنادق', 'إقامة', 'سكن سياحي', 'hotel', 'hotels', 'accommodation'] },
+  { id: 'travel', aliases: ['سفر', 'سياحة', 'وجهات سياحية', 'travel', 'trip', 'tourism', 'destination', 'things to do'] },
+  { id: 'rating', aliases: ['تقييم', 'تقييمات', 'آراء', 'مراجعات', 'الأفضل', 'rating', 'ratings', 'reviews', 'best rated', 'top rated'] },
   { id: 'gold', aliases: ['ذهب', 'الذهب', 'gold'] },
   { id: 'result', aliases: ['نتيجة', 'مباراة', 'نتيجة المباراة', 'result', 'score', 'match'] },
   { id: 'winner', aliases: ['فاز', 'فوز', 'بطولة', 'لقب', 'متوج', 'won', 'winner', 'champion', 'title', 'victory'] },
@@ -301,6 +306,10 @@ function semanticExpansionTerms(part, kwInput) {
   if (keySet.has('capital')) add(geoEn.length ? `${geoEn.join(' ')} capital city` : `${kw} capital city`)
   if (keySet.has('founded')) add(geoEn.length ? `${geoEn.join(' ')} founded established date` : `${kw} founded established date`)
   if (keySet.has('latest') && keySet.has('release') && !keySet.has('windows') && !keySet.has('android') && !keySet.has('iphone')) add(`${kw} latest version release date`)
+  if (keySet.has('restaurant')) add(geoEn.length ? `${geoEn.join(' ')} best restaurants reviews ratings` : `${kw} أفضل المطاعم تقييمات وآراء الزوار`)
+  if (keySet.has('flight')) add(geoEn.length ? `cheap flights to ${geoEn.join(' ')} booking price comparison` : `${kw} حجز طيران بأرخص الأسعار مقارنة شاملة`)
+  if (keySet.has('hotel')) add(geoEn.length ? `${geoEn.join(' ')} best hotels reviews booking prices` : `${kw} أفضل الفنادق تقييمات الزوار وحجز`)
+  if (keySet.has('travel') && !keySet.has('flight') && !keySet.has('hotel')) add(geoEn.length ? `${geoEn.join(' ')} travel guide best places to visit itinerary` : `${kw} دليل سفر أفضل الأماكن والأنشطة`)
   return out
 }
 

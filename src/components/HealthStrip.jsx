@@ -39,7 +39,7 @@ export default function HealthStrip({ onOpenSettings }) {
         key: settings.provider,
         tone: 'amber',
         icon: 'Key',
-        text: 'اختر نموذجًا سحابيًا من الإعدادات — أو فعّل Pollinations المجاني بلا مفتاح.',
+        text: 'اختر نموذجًا سحابيًا من الإعدادات — أو فعّل Puter المجاني بتوكن حسابك، أو ثبّت نموذجًا محليًا.',
         action: { label: 'اضبطه', run: () => onOpenSettings?.() },
       }
     }

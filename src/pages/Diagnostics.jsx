@@ -308,7 +308,7 @@ export default function Diagnostics() {
             </button>
           </div>
           <p className="text-[10px] text-slate-500 leading-relaxed mb-2.5">
-            مسار سحابي واحد بمفتاحك أنت (OpenRouter/Groq/Gemini — يُحفظ في ذاكرة الصفحة فقط ويُرسل للخادم لكل طلب دون تخزين) أو مجانًا عبر Pollinations بلا مفتاح. القائمة أدناه تُظهر ما ينقصك الآن بالضبط.
+            مسار سحابي واحد بمفتاحك أنت (OpenRouter/Groq/Gemini/Cerebras/Puter/SambaNova/OpenAI — مفاتيح المزودين تُحفظ في جهازك وتُرسل للمزود فقط؛ القدرة السحابية الداخلية بلا مفاتيح تمر عبر خادم المنصة) أو مجانًا عبر Puter بتوكن حسابك. القائمة أدناه تُظهر ما ينقصك الآن بالضبط.
           </p>
           <div className="space-y-1.5">
             {[
