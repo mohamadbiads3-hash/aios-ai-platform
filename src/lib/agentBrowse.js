@@ -146,11 +146,11 @@ async function ensureCseControl(cx) {
     let elName = names.find((n) => !before.has(n)) || names[names.length - 1] || ''
     let el = null
     try { el = elName ? api.getElement(elName) : null } catch { el = null }
-    // التسجيل قد يتأخر ثوانٍ (بطء شبكة/باك-إند جوجل): إعادة محاولة واحدة
-    if (!el?.execute) {
-      await new Promise((r) => setTimeout(r, 3000))
+    // التسجيل قد يتأخر ثوانٍ (بطء شبكة/باك-إند جوجل): محاولات متكررة حتى ~10 ثوانٍ
+    for (let attempt = 0; attempt < 4 && !el?.execute; attempt += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      await new Promise((r) => setTimeout(r, 2500))
       try { api.render({ divContainer: box, tag: 'searchresults-only' }) } catch { /* ignore */ }
-      await new Promise((r) => setTimeout(r, 2000))
       names = registeredCseNames(api).filter((n) => n.startsWith('searchresults-only'))
       elName = names.find((n) => !before.has(n)) || names[names.length - 1] || elName
       try { el = elName ? api.getElement(elName) : null } catch { el = null }

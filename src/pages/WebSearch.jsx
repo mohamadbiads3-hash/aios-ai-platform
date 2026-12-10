@@ -448,12 +448,15 @@ export default function WebSearch() {
     const cx = String(settings.googleCseCx || '').trim() || GOOGLE_DEMO_CX
     const apiOf = () => { try { return window.google?.search?.cse?.element || null } catch { return null } }
     const boot = async () => {
-      if (!apiOf()?.render) {
-        // __gcse.callback قبل التحميل شرطٌ لتسجيل العناصر عبر render()
-        // (مُتحقق حيًّا: بدونه يبقى getAllElements() فارغًا إلى الأبد).
+      const apiOf2 = () => { try { return window.google?.search?.cse?.element || null } catch { return null } }
+      if (!apiOf2()?.render) {
+        // الانتظار الحقيقي على __gcse.callback: وجود render() الوهمي لا يعني
+        // اكتمال تهيئة عنصر JS بعد — الرندر قبله لا يُسجّل شيئًا أبدًا.
+        let readyResolve = null
+        const readyP = new Promise((r) => { readyResolve = r })
         try {
           const prev = window.__gcse || {}
-          if (!prev.callback) window.__gcse = { ...prev, callback: () => {} }
+          window.__gcse = { ...prev, callback: () => readyResolve(true) }
         } catch { /* ignore */ }
         if (!document.getElementById('aios-google-cse') && !document.getElementById('aios-cse-element')) {
           const s = document.createElement('script')
@@ -462,17 +465,18 @@ export default function WebSearch() {
           s.src = `https://cse.google.com/cse.js?cx=${encodeURIComponent(cx)}`
           document.head.appendChild(s)
         }
-        const waitUntil = Date.now() + 15000
-        while (!apiOf()?.render && Date.now() < waitUntil && !cancelled) {
-          // eslint-disable-next-line no-await-in-loop
-          await new Promise((r) => setTimeout(r, 400))
-        }
+        await Promise.race([
+          readyP,
+          new Promise((r) => setTimeout(r, 20000)),
+        ])
+        if (cancelled) return
       }
       const api = apiOf()
       const box = cseBoxRef.current
       if (cancelled || !api?.render || !box) return
-      // رندر مع إعادة محاولة: تسجيل الاسم قد يتأخر ثوانٍ بعد render()
-      for (let attempt = 0; attempt < 3 && !cancelled; attempt += 1) {
+      // رندر مع إعادة محاولة حتى 30 ثانية: التسجيل وبناء DOM قد يتأخران
+      const renderDeadline = Date.now() + 30000
+      while (Date.now() < renderDeadline && !cancelled) {
         if (!box.querySelector('.gsc-control-cse')) {
           const before = new Set()
           try { Object.keys(api.getAllElements?.() || {}).forEach((k) => before.add(k)) } catch { /* ignore */ }
