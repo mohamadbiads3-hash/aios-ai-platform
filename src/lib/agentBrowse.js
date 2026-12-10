@@ -417,8 +417,10 @@ export async function agentBrowseSearch(query, { askModel, signal, onStep, maxSt
       const q2 = sanitizeSearchQuery(action.query)
       if (!q2) { feedback = 'استعلام البحث فارغ. اكتب استعلامًا محددًا.'; continue }
       if (searches >= maxSearches) { feedback = `بلغت حد البحث (${maxSearches}). افتح من النتائج الحالية أو أنهِ بـfinish.`; continue }
-      const tokSet = (s) => new Set(keywordTokens(s))
-      const isDup = searchesDone.some((s) => {
+      // منع تكرار دلالي: تطبيع الرموز (تجريد واو العطف وكلمات السؤال) ثم تشابه مجموعات
+      const DEDUP_STOP = new Set(['كم', 'عدد', 'ما', 'هو', 'هي', 'هل', 'في', 'من', 'الى', 'على', 'عن', 'ان', 'مع', 'بين', 'كان', 'يكون', 'هذا', 'هذه', 'ذلك', 'التي', 'الذي', 'اي', 'the', 'a', 'an', 'of', 'and', 'is', 'how', 'many', 'what'])
+      const tokSet = (s) => new Set(keywordTokens(s).map((t) => t.replace(/^و(?=\S)/, '')).filter((t) => !DEDUP_STOP.has(t)))
+      const isDupOf = searchesDone.find((s) => {
         if (normAr(s) === normAr(q2)) return true
         const a = tokSet(s); const b = tokSet(q2)
         if (!a.size || !b.size) return false
@@ -426,7 +428,12 @@ export async function agentBrowseSearch(query, { askModel, signal, onStep, maxSt
         for (const t of b) if (a.has(t)) inter += 1
         return inter / (a.size + b.size - inter) >= 0.7
       })
-      if (isDup) { feedback = 'كررت نفس الاستعلام. جرّب صياغة أو زاوية مختلفة.'; continue }
+      if (isDupOf) {
+        feedback = normAr(isDupOf) === normAr(question)
+          ? `هذا الاستعلام نفسه الذي جلب النتائج الجاهزة أمامك. افتح أقرب رابط منها مباشرة بـ{"action":"open","url":"<الرابط>"} بدل بحث جديد.`
+          : 'كررت نفس الاستعلام. جرّب صياغة أو زاوية مختلفة.'
+        continue
+      }
       searches += 1
       searchesDone.push(q2)
       step(`بحثتُ (بقرار النموذج) عن: ${q2}`)

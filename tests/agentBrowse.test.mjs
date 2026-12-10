@@ -217,6 +217,22 @@ test('agent keeps news redirect results when they are the only results available
   } finally { globalThis.fetch = origFetch }
 })
 
+test('agent dedupes the exact live rephrase (primed وكم/عدد variants)', async () => {
+  const origFetch = globalThis.fetch
+  stubWeb()
+  const queue = [
+    '{"action":"search","query":"عاصمة أستراليا وعدد سكانها"}',
+    '{"action":"open","url":"https://ar.wikipedia.org/wiki/Nablus"}',
+    '{"action":"finish","answer":"الجواب من المصدر [1] بمعلومات موثقة كاملة هنا."}',
+  ]
+  const askModel = async () => queue.shift() || '{"action":"finish","answer":""}'
+  try {
+    const res = await agentBrowseSearch('ما عاصمة أستراليا وكم عدد سكانها؟', { askModel })
+    assert.ok(res)
+    assert.equal(res.searches, 0)
+  } finally { globalThis.fetch = origFetch }
+})
+
 test('agent loop returns null when the model is unavailable (caller falls back)', async () => {
   const origFetch = globalThis.fetch
   stubWeb()
