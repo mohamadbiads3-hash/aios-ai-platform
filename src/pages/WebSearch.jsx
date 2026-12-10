@@ -210,7 +210,7 @@ const WEATHER_ICONS = {
 function weatherIcon(code) { return WEATHER_ICONS[code] || '🌤️' }
 
 /** بطاقة طقس على نمط Google: حرارة كبيرة الآن + ساعات قادمة + أيام، من Open-Meteo. */
-function WeatherWidget({ card }) {
+function WeatherWidget({ card, onEnter }) {
   const d = card.data || {}
   const cur = d.current
   if (!cur) return null
@@ -269,6 +269,7 @@ function WeatherWidget({ card }) {
               href={s.url}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={(e) => { if (!onEnter || e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); onEnter(s.url) }}
               className="min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-full bg-white/[0.05] border border-white/[0.08] text-[11.5px] font-semibold text-sky-300 hover:bg-white/[0.09] transition-colors"
             >
               <Favicon host={s.host || hostOf(s.url)} /> {s.host || hostOf(s.url)}
@@ -342,6 +343,18 @@ export default function WebSearch() {
     setDeepError('')
     setSearchParams(q ? { q } : {}, { replace: true })
     remember(q)
+    // رابط مباشر مكتوب في خانة البحث = دخول للموقع داخل المنصة بدل بحث نصي عنه
+    if (useMode !== 'chrome' && isUrlLike(q)) {
+      setMode('chrome')
+      setResults([])
+      setDirectCard(null)
+      setDeepResult(null)
+      setDeepError('')
+      setLoading(false)
+      setElapsed(0)
+      openChromeAddr(q)
+      return
+    }
     const startedAt = Date.now()
     const cardPromise = (useMode === 'all' || useMode === 'web') ? directCardFor(q) : Promise.resolve(null)
     try {
@@ -573,6 +586,10 @@ export default function WebSearch() {
       }
     }
   }
+
+  const isUrlLike = (t) => /^(https?:\/\/)?[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i.test(String(t || '').trim()) && !/[\u0600-\u06FF]/.test(t)
+  // الدخول لموقع من أي نتيجة: يبدّل لتبويب كروم الداخلي ويفتحه بفحص التضمين/القارئ
+  const enterSite = (url) => { setMode('chrome'); openChromeAddr(url) }
 
   useEffect(() => {
     if (mode === 'chrome' && activeQuery && !chromeAddr) {
@@ -850,7 +867,7 @@ export default function WebSearch() {
 
             {/* بطاقة مباشرة: طقس/وقت/عملات */}
             {directCard?.kind === 'weather' && directCard.data?.current ? (
-              <WeatherWidget card={directCard} />
+              <WeatherWidget card={directCard} onEnter={enterSite} />
             ) : directCard ? (
               <article className="mt-4 rounded-2xl glass p-4 border-emerald-400/20">
                 <h2 className="text-[14px] font-extrabold text-emerald-100 flex items-center gap-2">
@@ -869,6 +886,7 @@ export default function WebSearch() {
                         href={s.url}
                         target="_blank"
                         rel="noopener noreferrer"
+                        onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); enterSite(s.url) }}
                         className="min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-full bg-white/[0.05] border border-white/[0.08] text-[11.5px] font-semibold text-sky-300 hover:bg-white/[0.09] transition-colors"
                       >
                         <Favicon host={s.host || hostOf(s.url)} /> {s.host || hostOf(s.url)}
@@ -913,8 +931,11 @@ export default function WebSearch() {
                       {!!r.publishedDate && <span className="text-[10.5px] text-slate-600 truncate">{String(r.publishedDate).slice(0, 25)}</span>}
                     </div>
                     <h3 className="mt-1.5 text-[17px] leading-snug font-semibold">
-                      <a href={r.url} target="_blank" rel="noopener noreferrer" className="text-sky-300 hover:underline underline-offset-4">
+                      <a href={r.url} target="_blank" rel="noopener noreferrer" onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); enterSite(r.url) }} className="text-sky-300 hover:underline underline-offset-4">
                         {r.title}
+                      </a>
+                      <a href={r.url} target="_blank" rel="noopener noreferrer" aria-label="فتح في Chrome في تبويب جديد" title="فتح في Chrome" className="inline-flex align-middle ms-1.5 p-1 rounded-md text-slate-500 hover:text-sky-300 transition-colors">
+                        <Icon name="ExternalLink" size={14} />
                       </a>
                     </h3>
                     <p dir="ltr" className="mt-0.5 text-left text-[11px] text-slate-600 truncate">{r.url}</p>
@@ -972,7 +993,7 @@ export default function WebSearch() {
                     <li key={s.url} className="flex items-start gap-2.5">
                       <span className="mt-0.5 w-6 h-6 rounded-full grad-primary text-white text-[11px] font-black flex items-center justify-center shrink-0">{i + 1}</span>
                       <div className="min-w-0 flex-1">
-                        <a href={s.url} target="_blank" rel="noopener noreferrer" className="text-[13.5px] font-semibold text-sky-300 hover:underline underline-offset-4 leading-snug block">
+                        <a href={s.url} target="_blank" rel="noopener noreferrer" onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); enterSite(s.url) }} className="text-[13.5px] font-semibold text-sky-300 hover:underline underline-offset-4 leading-snug block">
                           {s.title}
                         </a>
                         <span className="text-[11px] text-slate-500">{s.host}</span>
