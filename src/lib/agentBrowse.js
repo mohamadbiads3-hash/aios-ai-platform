@@ -68,13 +68,14 @@ export function parseAgentAction(text) {
   if (finishM) {
     return { action: 'finish', query: '', url: '', answer: finishM[1].trim() }
   }
+  // أي رابط في الرد بلا سياق بحث: مرشح فتح (الحلقة تتحقق منه ضد النتائج المعروضة)
+  // — النماذج المحلية تكتب فقرات شرح مع الرابط بلا كلمة «افتح» ولا قصر طول.
+  if (urlMatch && !/^\s*(?:fit|إجابة|إجابه|finish|answer)\b/i.test(raw)) {
+    return { action: 'open', query: '', url: urlMatch[0].replace(/[.,;:]+$/, ''), answer: '' }
+  }
   // إجابة نثرية باستشهادات مرقمة من نموذج فتح صفحات فعلًا
   if (/\[\d+\]/.test(raw) && raw.length > 60) {
     return { action: 'finish', query: '', url: '', answer: raw }
-  }
-  // رد قصير يحوي رابطًا فقط: يُعامل كاختيار فتح له (الحلقة تتحقق منه ضد النتائج)
-  if (urlMatch && raw.length < 300) {
-    return { action: 'open', query: '', url: urlMatch[0].replace(/[.,;:]+$/, ''), answer: '' }
   }
   return null
 }
@@ -362,8 +363,9 @@ export async function agentBrowseSearch(query, { askModel, signal, onStep, maxSt
   const step = (line, host) => { try { onStep?.(line, host) } catch { /* ignore */ } }
   const evidenceOf = (v, maxChars = evidenceChars) => extractEvidence(v.text, qTokens, [], maxChars)
   const presentResults = (list) => {
-    presented.clear()
+    // تراكمي: نتائج التمهيد تبقى قابلة للفتح حتى بعد بحث النموذج اللاحق
     for (const r of list.slice(0, resultsLimit)) presented.set(r.url.toLowerCase(), r)
+    while (presented.size > 40) presented.delete(presented.keys().next().value)
     return list.slice(0, resultsLimit)
   }
 
@@ -447,8 +449,8 @@ export async function agentBrowseSearch(query, { askModel, signal, onStep, maxSt
           : 'كررت نفس الاستعلام. جرّب صياغة أو زاوية مختلفة.'
         continue
       }
-      // بحثان دون أي فتح والناتج جاهزة: البحث الثالث محظور — افتح الآن قسرًا
-      if (searches >= 2 && !visited.length && lastResults.length >= 3) {
+      // بحثان دون أي فتح والنتائج جاهزة: البحث الثالث محظور — افتح الآن قسرًا
+      if (searches >= 2 && !visited.length && presented.size >= 3) {
         feedback = 'توقف عن البحث: لديك نتائج كافية معروضة. افتح الآن أحد روابطها مباشرة بـ{"action":"open","url":"<الرابط>"} — لا تقبل أي خطوة أخرى قبل الفتح.'
         continue
       }
