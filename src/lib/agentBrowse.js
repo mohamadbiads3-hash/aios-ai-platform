@@ -52,7 +52,7 @@ export function parseAgentAction(text) {
     } catch { /* جرّب الصيغ النصية أدناه */ }
   }
   const urlMatch = raw.match(/https?:\/\/[^\s"'<>)\]}]+/)
-  if (/(?:open|فتح|افتح)/i.test(raw) && urlMatch) {
+  if (/(?:open|فتح|افتح|رابط)/i.test(raw) && urlMatch) {
     return { action: 'open', query: '', url: urlMatch[0].replace(/[.,;:]+$/, ''), answer: '' }
   }
   const searchM = raw.match(/(?:search|بحث)\s*[:：]\s*(.+)/i)
@@ -71,6 +71,10 @@ export function parseAgentAction(text) {
   // إجابة نثرية باستشهادات مرقمة من نموذج فتح صفحات فعلًا
   if (/\[\d+\]/.test(raw) && raw.length > 60) {
     return { action: 'finish', query: '', url: '', answer: raw }
+  }
+  // رد قصير يحوي رابطًا فقط: يُعامل كاختيار فتح له (الحلقة تتحقق منه ضد النتائج)
+  if (urlMatch && raw.length < 300) {
+    return { action: 'open', query: '', url: urlMatch[0].replace(/[.,;:]+$/, ''), answer: '' }
   }
   return null
 }

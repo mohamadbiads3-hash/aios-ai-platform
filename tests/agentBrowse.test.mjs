@@ -50,6 +50,8 @@ test('parseAgentAction extracts JSON actions and rejects prose', () => {
     action: 'search', query: 'عدد سكان نابلس الآن', url: '', answer: '',
   })
   assert.equal(parseAgentAction('العدد هو 388,321 نسمة حسب الإحصاءات الرسمية لعام 2017 وهذا موثق في المصدر [1]').action, 'finish')
+  assert.equal(parseAgentAction('https://ar.wikipedia.org/wiki/Nablus').action, 'open')
+  assert.equal(parseAgentAction('سأفتح الرابط التالي https://example.com/nablus لقراءته').action, 'open')
 })
 
 test('agent loop: model searches, opens a real result, answers citing visited page only', async () => {

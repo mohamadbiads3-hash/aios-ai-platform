@@ -129,6 +129,9 @@ export function AppProvider({ children }) {
               if (merged.cloudModel === 'openai-fast') merged.cloudModel = ''
             }
             if (!merged.cloudProvider) merged.cloudProvider = 'cerebras'
+            // ترحيل لمرة واحدة: تصفح الذكاء بنفسه عبر Google صار الافتراضي
+            // (القيمة false المحفوظة قبل وجود الضبط كانت هي الافتراضي نفسه)
+            if (merged.aiBrowseVersion !== 1) { merged.aiBrowse = true; merged.aiBrowseVersion = 1 }
             return merged
           })
         }
