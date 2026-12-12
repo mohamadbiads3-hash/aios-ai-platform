@@ -4,7 +4,7 @@ import {
   planSubQueries, queryVariants, classifyIntent, coverageScore, mergeSources, ensurePartCoverage,
   passesRelevance, extractNumbersDates, findUncoveredParts, planWithModel, deepWebSearch,
   sanitizeSearchQuery, flattenCollectedResults, conceptCoverageScore, selectBestFiveSources,
-  ddgLiteDirect, wikiExternalLinksLookup, distinctiveConceptKeys, extractEvidence,
+  ddgLiteDirect, wikiExternalLinksLookup, distinctiveConceptKeys, extractEvidence, sourceWeightForTest,
 } from '../src/lib/searchEngine.js'
 import { keywordTokens } from '../src/weblive.js'
 
@@ -411,6 +411,15 @@ test('wikiExternalLinksLookup surfaces official sites from the matched article a
     assert.ok(!urls.some((u) => /facebook\.com/.test(u)), urls.join(','))
     assert.match(res.notes, /نابلس/)
   } finally { globalThis.fetch = origFetch }
+})
+
+test('sourceWeight penalizes video-host sources so text pages win selection', () => {
+  const textSrc = { title: 'عدد سكان نابلس إحصاء رسمي', notes: 'يُقدّر عدد سكان نابلس بقرابة 388,321 نسمة حسب إحصاءات 2017 الرسمية', host: 'pcbs.gov.ps', kind: 'web' }
+  const videoSrc = { title: 'عدد سكان نابلس فيديو', notes: 'شاهد عدد سكان نابلس في هذا الفيديو المصور من المدينة القديمة', host: 'www.youtube.com', kind: 'web' }
+  const toks = keywordTokens('عدد سكان نابلس')
+  const textW = sourceWeightForTest(textSrc, toks, ['stats'])
+  const videoW = sourceWeightForTest(videoSrc, toks, ['stats'])
+  assert.ok(textW > videoW, `text ${textW} should beat video ${videoW}`)
 })
 
 test('passesRelevance rejects a Wikipedia page whose title does not match the question', () => {

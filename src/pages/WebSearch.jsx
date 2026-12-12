@@ -127,6 +127,10 @@ function rankSerpItems(items, q) {
   if (/سكان|تعداد|نسمة|population|census/.test(qNorm)) intentChecks.push(['سكان', 'population', 'census'])
   if (/عاصمة|عاصمه|capital/.test(qNorm)) intentChecks.push(['عاصمة', 'capital'])
   if (/مخترع|اخترع|invent/.test(qNorm)) intentChecks.push(['مخترع', 'اخترع', 'inventor', 'invented'])
+  if (/مطعم|مطاعم|restaurant/.test(qNorm)) intentChecks.push(['مطعم', 'مطاعم', 'أكل', 'مأكولات', 'restaurant', 'restaurants', 'food'])
+  if (/طيران|flight|airfare/.test(qNorm)) intentChecks.push(['طيران', 'تذاكر', 'رحلات', 'flight', 'flights', 'airfare', 'airline'])
+  if (/فندق|فنادق|hotel/.test(qNorm)) intentChecks.push(['فندق', 'فنادق', 'إقامة', 'hotel', 'hotels'])
+  if (/سياح|سفر|travel|tourism/.test(qNorm)) intentChecks.push(['سياح', 'سفر', 'أماكن', 'travel', 'tourism', 'places', 'attractions', 'guide'])
   const corePhrases = tokens
     .filter((t) => distinctiveConceptKeys([t]).length)
     .map((t) => normAr(t).replace(/[^\u0600-\u06FFa-z0-9 ]/gi, ' ').trim())
@@ -140,6 +144,8 @@ function rankSerpItems(items, q) {
       if (conceptCoverageScore(`${it.title} ${it.snippet}`, toks) === 0) score -= 0.8
     }
     if (newsy && it.via === 'wiki') score -= 0.15
+    // نتائج فيديو (يوتيوب...) تتأخر خلف الصفحات النصية دون حذفها
+    if (/(^|\.)(youtube\.com|youtu\.be|tiktok\.com|instagram\.com|facebook\.com|vimeo\.com)$/i.test(it.host || (() => { try { return new URL(it.url).hostname } catch { return '' } })())) score -= 0.6
     // عنوان مطابق تمامًا لكيان السؤال («نابلس») قبل عناوين تحويه عرضًا (قرى نابلس)
     const ct = cleanTitle(it.title)
     if (corePhrases.some((p) => ct === p || ct.startsWith(`${p} `) || ct.startsWith(`${p}:`))) score += 0.5
@@ -457,9 +463,13 @@ export default function WebSearch() {
       const box = document.getElementById('aios-cse-box')
       const items = box ? readCseAnchors(box) : []
       if (items.length >= 2) {
-        setGoogleCseItems(items.slice(0, 10))
-        clearInterval(timer)
-        return
+        // احذف فيديو/روابط منصات فيسبوك... وأعد رتب دون سكان: نتائج جوجل الحقيقية فقط
+        const filtered = items.filter((it) => !/(^|\.)(youtube\.com|youtu\.be|tiktok\.com|instagram\.com|facebook\.com|vimeo\.com)$/i.test(it.host || ''))
+        if (filtered.length >= 1) {
+          setGoogleCseItems(filtered.slice(0, 10))
+          clearInterval(timer)
+          return
+        }
       }
       if (Date.now() - lastKick > 30000 && Date.now() - started < 90000) { lastKick = Date.now(); kick() }
       if (Date.now() - started > 120000) clearInterval(timer)

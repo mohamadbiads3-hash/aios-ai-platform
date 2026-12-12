@@ -468,6 +468,7 @@ export function coverageScore(text, queryTokens) {
 }
 
 /** درجة مصدر مرجّحة بالنوع والحداثة والسنة — بالمفاهيم ومرادفاتها لا بالحروف. */
+export function sourceWeightForTest(source, queryTokens, intents) { return sourceWeight(source, queryTokens, intents) }
 function sourceWeight(source, queryTokens, intents) {
   let w = conceptCoverageScore(`${source.title || ''} ${source.notes || ''}`, queryTokens)
   // عنوان يذكر مفاهيم السؤال (بأي لغة/مرادف) يتفوّق على مقال عام («زلزال»)
@@ -492,6 +493,8 @@ function sourceWeight(source, queryTokens, intents) {
   // حتى لا تتصدر مقالات غريبة نتائجَ مواقعَ حقيقية مطابقة
   const isWiki = /wikipedia\.org/i.test(source.host || '') || source.kind === 'encyclopedia'
   if (isWiki && !titleHit) w -= 0.6
+  // فيديو (يوتيوب/تيك توك...) لا يبنى عليه اقتباس: يتأخر بشدة أمام الصفحات النصية
+  if (/(^|\.)(youtube\.com|youtu\.be|tiktok\.com|instagram\.com|facebook\.com|vimeo\.com)$/i.test(source.host || '')) w -= 0.35
   // مكافأة المواقع الرسمية/الموسوعات المعروفة قليلًا (ويكيبيديا فقط عند مطابقة العنوان)
   const official = /(^|\.)gov\.|\.gov\b|wikipedia\.org|britannica|un\.org|who\.int|worldbank\.org|pcbs\.gov/i.test(source.host || '')
   if (official && (!isWiki || titleHit > 0)) w += 0.05
@@ -510,7 +513,7 @@ const GENERIC_intent_TOKENS = new Set([
   'statistics', 'census', 'official', 'data', 'information', 'overview', 'facts', 'history', 'background',
 ])
 
-const GENERIC_CONCEPTS = new Set(['latest', 'release', 'date', 'population', 'price', 'death', 'result'])
+const GENERIC_CONCEPTS = new Set(['latest', 'release', 'date', 'population', 'price', 'death', 'result', 'rating', 'restaurant', 'flight', 'hotel', 'travel'])
 
 /** المفاهيم المميزة في الاستعلام (بلد/مدينة/منتج/اسم) دون مفاهيم النية العامة. */
 export function distinctiveConceptKeys(tokens) {
