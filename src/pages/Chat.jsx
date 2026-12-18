@@ -21,6 +21,7 @@ import { agentBrowseSearch } from '../lib/agentBrowse'
 import LoginRequiredModal from '../components/LoginRequiredModal'
 import { useRecognition, useSpeaking } from '../hooks/useSpeech'
 import { saveGeneratedImage, saveTextFile, saveBlobFile } from '../fileExport'
+import { cleanWebNotesForProvider } from '../context-clean'
 
 function uid() {
   try { return crypto.randomUUID() } catch { return `m_${Date.now()}_${Math.random().toString(16).slice(2)}` }
@@ -896,7 +897,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
           : ''
 
         if (history.length && history[history.length - 1].role === 'user') {
-          const trimmedNotes = notes ? notes.slice(0, 9000) : ''
+          const trimmedNotes = notes ? cleanWebNotesForProvider(notes).slice(0, 9000) : ''
           const extra = trimmedNotes ? `\n\n[معلومات حديثة من الويب — اعتمدها كمصدر موثوق واذكر تاريخها. أجب عن كل جزء من سؤال المستخدم من المصادر المرفقة؛ إن غاب جزء عن المصادر فاذكر ذلك صراحة ولا تخترع رقمًا، وإن وُجدت المعلومة في مصدر ما فاستخدمها واذكر مصدرها]\n${trimmedNotes}` : ''
           history[history.length - 1] = { ...history[history.length - 1], content: (fullPrompt + extra).slice(0, 14000) }
         }
@@ -964,7 +965,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
           if (history[i].content.length > 4000) history[i] = { ...history[i], content: `${String(history[i].content).slice(0, 4000)}…[اقتُطع]` }
         }
         if (history.length && history[history.length - 1].role === 'user') {
-          const trimmedNotes = notes ? notes.slice(0, 9000) : ''
+          const trimmedNotes = notes ? cleanWebNotesForProvider(notes).slice(0, 9000) : ''
           const extra = trimmedNotes ? `\n\n[معلومات حديثة من الويب — اعتمدها كمصدر موثوق واذكر تاريخها. أجب عن كل جزء من سؤال المستخدم من المصادر المرفقة؛ إن غاب جزء عن المصادر فاذكر ذلك صراحة ولا تخترع رقمًا، وإن وُجدت المعلومة في مصدر ما فاستخدمها واذكر مصدرها]\n${trimmedNotes}` : ''
           history[history.length - 1] = { ...history[history.length - 1], content: (fullPrompt + extra).slice(0, 14000) }
         }

@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { runLocalTool } from '../src/lib/chatTools.js'
+import { cleanWebNotesForProvider } from '../src/context-clean.js'
+
+test('cleanWebNotesForProvider replaces giant news.google redirect URLs but keeps real links', () => {
+  const giant = 'https://news.google.com/rss/articles/CBMi' + 'A'.repeat(400) + '?oc=5'
+  const notes = `- خبر مهم اليوم (https://example.com/news/1)\n- خبر آخر (${giant})`
+  const cleaned = cleanWebNotesForProvider(notes)
+  assert.ok(!cleaned.includes('news.google.com/rss'), 'redirect token removed')
+  assert.ok(cleaned.includes('رابط أخبار جوجل'), 'replacement marker present')
+  assert.ok(cleaned.includes('https://example.com/news/1'), 'real short link kept')
+})
 
 test('chat tool: secure password with requested length', async () => {
   const r = await runLocalTool('أنشئ كلمة مرور آمنة بطول 20 حرفًا')
