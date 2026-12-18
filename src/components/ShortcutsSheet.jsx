@@ -56,12 +56,12 @@ export default function ShortcutsSheet({ open, onClose }) {
         style={{ maxHeight: 'calc(var(--visual-height, 100dvh) - 1.5rem)' }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="shrink-0 flex items-center justify-between px-4 py-3 border-b border-white/[0.07]">
+        <div className="shrink-0 flex items-center justify-between px-4 py-3 border-b border-black/[0.08]">
           <div className="flex items-center gap-2">
-            <Icon name="Command" size={16} className="text-indigo-300" />
-            <h2 className="text-[13.5px] font-bold text-white">اختصارات لوحة المفاتيح</h2>
+            <Icon name="Command" size={16} className="text-indigo-700" />
+            <h2 className="text-[13.5px] font-bold text-slate-900">اختصارات لوحة المفاتيح</h2>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.07]">
+          <button onClick={onClose} className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-black/[0.05]">
             <Icon name="X" size={16} />
           </button>
         </div>
@@ -72,18 +72,18 @@ export default function ShortcutsSheet({ open, onClose }) {
               <h3 className="section-label mb-1.5">{g.title}</h3>
               <div className="space-y-1">
                 {g.items.map((it) => (
-                  <div key={it.label} className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white/[0.025] border border-white/[0.05]">
+                  <div key={it.label} className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white/[0.025] border border-black/[0.08]">
                     <span className="flex items-center gap-1 shrink-0">
                       {it.keys.map((k) => (
                         <kbd
                           key={k}
-                          className="text-[9.5px] font-mono text-slate-200 bg-[#060A13] border border-white/12 rounded px-1.5 py-0.5 min-w-[22px] text-center"
+                          className="text-[9.5px] font-mono text-slate-800 bg-[#f8fafc] border border-black/10 rounded px-1.5 py-0.5 min-w-[22px] text-center"
                         >
                           {k}
                         </kbd>
                       ))}
                     </span>
-                    <span className="text-[11px] text-slate-300 flex-1 leading-relaxed">{it.label}</span>
+                    <span className="text-[11px] text-slate-700 flex-1 leading-relaxed">{it.label}</span>
                   </div>
                 ))}
               </div>

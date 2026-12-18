@@ -199,7 +199,7 @@ function Favicon({ host }) {
   const [failed, setFailed] = useState(false)
   if (!host || failed) {
     return (
-      <span className="w-6 h-6 rounded-full bg-white/[0.07] border border-white/10 flex items-center justify-center text-[10px] font-bold text-slate-300 shrink-0" aria-hidden="true">
+      <span className="w-6 h-6 rounded-full bg-black/[0.05] border border-black/10 flex items-center justify-center text-[10px] font-bold text-slate-700 shrink-0" aria-hidden="true">
         {(host || '?').charAt(0).toUpperCase()}
       </span>
     )
@@ -233,20 +233,20 @@ function WeatherWidget({ card, onEnter }) {
     try { return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'long' }).format(new Date(`${String(iso).slice(0, 10)}T12:00:00`)) } catch { return String(iso || '') }
   }
   return (
-    <article className="mt-4 rounded-3xl glass p-5 border-white/10" aria-label={card.title}>
+    <article className="mt-4 rounded-3xl glass p-5 border-black/10" aria-label={card.title}>
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <h2 className="text-[15px] font-bold text-slate-100 truncate">{d.place || card.title}</h2>
-          <p className="mt-0.5 text-[12px] text-slate-400">
+          <h2 className="text-[15px] font-bold text-slate-900 truncate">{d.place || card.title}</h2>
+          <p className="mt-0.5 text-[12px] text-slate-500">
             {cur.text}{cur.time ? ` · ${String(cur.time).replace('T', ' ').slice(0, 16)}` : ''}
           </p>
         </div>
         <div className="shrink-0 flex items-center gap-2" dir="ltr">
           <span className="text-[26px] leading-none">{weatherIcon(cur.code)}</span>
-          <span className="text-[44px] leading-none font-light text-white">{cur.temp}°</span>
+          <span className="text-[44px] leading-none font-light text-slate-900">{cur.temp}°</span>
         </div>
       </div>
-      <p className="mt-2 text-[12px] text-slate-400">
+      <p className="mt-2 text-[12px] text-slate-500">
         محسوسة {cur.feels}° · الرطوبة {cur.humidity}% · الرياح {cur.wind} كم/س
         {typeof d.daily?.pop?.[0] === 'number' ? ` · مطر اليوم ${Math.round(d.daily.pop[0])}%` : ''}
       </p>
@@ -254,22 +254,22 @@ function WeatherWidget({ card, onEnter }) {
         <div className="mt-4 flex gap-4 overflow-x-auto scroll-thin pb-1" aria-label="طقس الساعات القادمة">
           {d.hourly.map((h, i) => (
             <div key={`${h.time}-${i}`} className="flex flex-col items-center gap-1 shrink-0 min-w-[54px]">
-              <span className="text-[10.5px] text-slate-400" dir="ltr">{String(h.time).slice(11, 16)}</span>
+              <span className="text-[10.5px] text-slate-500" dir="ltr">{String(h.time).slice(11, 16)}</span>
               <span className="text-[19px]">{weatherIcon(h.code)}</span>
-              <span className="text-[12px] font-bold text-slate-100">{h.temp}°</span>
-              {!!h.pop && <span className="text-[9.5px] text-sky-300">💧{h.pop}%</span>}
+              <span className="text-[12px] font-bold text-slate-900">{h.temp}°</span>
+              {!!h.pop && <span className="text-[9.5px] text-sky-700">💧{h.pop}%</span>}
             </div>
           ))}
         </div>
       )}
       {!!d.daily?.time?.length && (
-        <div className="mt-4 pt-3 border-t border-white/[0.07] flex gap-5 overflow-x-auto scroll-thin pb-1" aria-label="طقس الأيام القادمة">
+        <div className="mt-4 pt-3 border-t border-black/[0.08] flex gap-5 overflow-x-auto scroll-thin pb-1" aria-label="طقس الأيام القادمة">
           {d.daily.time.map((t, i) => (
             <div key={t} className="flex flex-col items-center gap-1 shrink-0 min-w-[58px]">
-              <span className="text-[11px] font-semibold text-slate-300">{i === 0 ? 'اليوم' : dayName(t)}</span>
+              <span className="text-[11px] font-semibold text-slate-700">{i === 0 ? 'اليوم' : dayName(t)}</span>
               <span className="text-[19px]">{weatherIcon(d.daily.code?.[i])}</span>
-              <span className="text-[11.5px] text-slate-300">
-                <b className="text-white">{Math.round(d.daily.max?.[i] ?? 0)}°</b>{' '}
+              <span className="text-[11.5px] text-slate-700">
+                <b className="text-slate-900">{Math.round(d.daily.max?.[i] ?? 0)}°</b>{' '}
                 <span className="text-slate-500">{Math.round(d.daily.min?.[i] ?? 0)}°</span>
               </span>
             </div>
@@ -285,7 +285,7 @@ function WeatherWidget({ card, onEnter }) {
               target="_blank"
               rel="noopener noreferrer"
               onClick={(e) => { if (!onEnter || e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); onEnter(s.url) }}
-              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-full bg-white/[0.05] border border-white/[0.08] text-[11.5px] font-semibold text-sky-300 hover:bg-white/[0.09] transition-colors"
+              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-full bg-black/[0.05] border border-black/[0.08] text-[11.5px] font-semibold text-sky-700 hover:bg-black/[0.05] transition-colors"
             >
               <Favicon host={s.host || hostOf(s.url)} /> {s.host || hostOf(s.url)}
             </a>
@@ -651,7 +651,7 @@ export default function WebSearch() {
             <h1 dir="ltr" aria-label="Google — محرك البحث" className="text-[76px] leading-none font-black tracking-tight select-none">
               <span style={{ color: '#4285F4' }}>G</span><span style={{ color: '#EA4335' }}>o</span><span style={{ color: '#FBBC05' }}>o</span><span style={{ color: '#4285F4' }}>g</span><span style={{ color: '#34A853' }}>l</span><span style={{ color: '#EA4335' }}>e</span>
             </h1>
-            <p className="mt-3 text-[13px] text-slate-400 leading-relaxed">
+            <p className="mt-3 text-[13px] text-slate-500 leading-relaxed">
               بحث في الويب المفتوح كله — أخبار ومواقع رسمية وموسوعات — بصياغتك الطبيعية أو بكلمات بحث قصيرة.
             </p>
           </div>
@@ -659,13 +659,13 @@ export default function WebSearch() {
 
         <form onSubmit={submit} role="search" className="flex items-center gap-2">
           <label className="flex-1 flex items-center gap-2.5 min-h-[56px] px-5 rounded-full glass shadow-[0_2px_18px_rgba(0,0,0,0.35)] focus-within:border-indigo-400/40 transition-colors">
-            <Icon name="Search" size={19} className="text-slate-400 shrink-0" />
+            <Icon name="Search" size={19} className="text-slate-500 shrink-0" />
             <span className="sr-only">ابحث في الويب</span>
             <input
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder="ابحث هنا… مثال: أخبار اليوم"
-              className="flex-1 min-w-0 bg-transparent outline-none text-[15px] text-slate-100 placeholder:text-slate-500"
+              className="flex-1 min-w-0 bg-transparent outline-none text-[15px] text-slate-900 placeholder:text-slate-500"
               autoFocus={!hasResults}
             />
             {!!input && (
@@ -673,7 +673,7 @@ export default function WebSearch() {
                 type="button"
                 onClick={() => setInput('')}
                 aria-label="مسح النص"
-                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06] transition-colors shrink-0"
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-black/[0.05] transition-colors shrink-0"
               >
                 <Icon name="X" size={16} />
               </button>
@@ -684,7 +684,7 @@ export default function WebSearch() {
                 onClick={toggleMic}
                 aria-label={listening ? 'إيقاف الاستماع' : 'بحث صوتي'}
                 aria-pressed={listening}
-                className={`p-2 rounded-full transition-colors shrink-0 ${listening ? 'text-rose-300 bg-rose-500/15' : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.06]'}`}
+                className={`p-2 rounded-full transition-colors shrink-0 ${listening ? 'text-rose-600 bg-rose-500/15' : 'text-slate-500 hover:text-slate-900 hover:bg-black/[0.05]'}`}
               >
                 <Icon name="Mic" size={18} />
               </button>
@@ -693,7 +693,7 @@ export default function WebSearch() {
           <button
             type="submit"
             disabled={loading || !input.trim()}
-            className="btn-primary min-h-[54px] px-6 rounded-full text-white text-[14px] font-bold disabled:opacity-40 shrink-0"
+            className="btn-primary min-h-[54px] px-6 rounded-full text-slate-900 text-[14px] font-bold disabled:opacity-40 shrink-0"
           >
             {loading ? 'جارٍ البحث…' : 'بحث'}
           </button>
@@ -707,7 +707,7 @@ export default function WebSearch() {
                   key={s}
                   type="button"
                   onClick={() => pickSuggestion(s)}
-                  className="min-h-[40px] px-3.5 rounded-full glass text-[12.5px] font-semibold text-slate-300 hover:text-white hover:border-indigo-400/40 transition-colors"
+                  className="min-h-[40px] px-3.5 rounded-full glass text-[12.5px] font-semibold text-slate-700 hover:text-slate-900 hover:border-indigo-400/40 transition-colors"
                 >
                   {s}
                 </button>
@@ -724,7 +724,7 @@ export default function WebSearch() {
                       key={h}
                       type="button"
                       onClick={() => pickSuggestion(h)}
-                      className="min-h-[38px] px-3 rounded-full bg-white/[0.04] border border-white/[0.07] text-[12px] text-slate-400 hover:text-slate-100 hover:bg-white/[0.07] transition-colors"
+                      className="min-h-[38px] px-3 rounded-full bg-black/[0.05] border border-black/[0.08] text-[12px] text-slate-500 hover:text-slate-900 hover:bg-black/[0.05] transition-colors"
                     >
                       {h}
                     </button>
@@ -732,7 +732,7 @@ export default function WebSearch() {
                   <button
                     type="button"
                     onClick={() => { setHistory([]); try { localStorage.removeItem(HISTORY_KEY) } catch { /* ignore */ } }}
-                    className="min-h-[38px] px-3 rounded-full text-[12px] text-slate-500 hover:text-rose-300 transition-colors"
+                    className="min-h-[38px] px-3 rounded-full text-[12px] text-slate-500 hover:text-rose-600 transition-colors"
                   >
                     مسح السجل
                   </button>
@@ -749,7 +749,7 @@ export default function WebSearch() {
         {hasResults && (
           <section aria-label="نتائج البحث">
             {/* التبويبات */}
-            <div className="mt-4 flex flex-wrap items-center gap-1 border-b border-white/[0.07]" role="tablist" aria-label="نوع النتائج">
+            <div className="mt-4 flex flex-wrap items-center gap-1 border-b border-black/[0.08]" role="tablist" aria-label="نوع النتائج">
               {TABS.map((t) => (
                 <button
                   key={t.id}
@@ -760,7 +760,7 @@ export default function WebSearch() {
                   disabled={loading}
                   className={[
                     'min-h-[44px] px-3.5 -mb-px border-b-[3px] text-[13px] font-bold transition-colors disabled:opacity-40',
-                    mode === t.id ? 'text-white border-sky-300' : 'text-slate-400 hover:text-slate-100 border-transparent',
+                    mode === t.id ? 'text-slate-900 border-sky-300' : 'text-slate-500 hover:text-slate-900 border-transparent',
                   ].join(' ')}
                 >
                   {t.label}
@@ -770,7 +770,7 @@ export default function WebSearch() {
                 type="button"
                 onClick={runDeep}
                 disabled={deepLoading || loading}
-                className="min-h-[42px] px-4 rounded-full btn-primary text-white text-[13px] font-bold disabled:opacity-40 flex items-center gap-1.5"
+                className="min-h-[42px] px-4 rounded-full btn-primary text-slate-900 text-[13px] font-bold disabled:opacity-40 flex items-center gap-1.5"
               >
                 <Icon name="Brain" size={15} />
                 {deepLoading ? 'جارٍ التصفح العميق…' : 'بحث عميق: تصفح أفضل المصادر'}
@@ -779,7 +779,7 @@ export default function WebSearch() {
                 href={`https://www.google.com/search?q=${encodeURIComponent(activeQuery)}&hl=ar&gl=EG`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="min-h-[42px] px-4 rounded-full bg-white/[0.06] border border-white/10 text-slate-100 text-[13px] font-bold flex items-center gap-1.5 hover:bg-white/[0.1] transition-colors"
+                className="min-h-[42px] px-4 rounded-full bg-black/[0.05] border border-black/10 text-slate-900 text-[13px] font-bold flex items-center gap-1.5 hover:bg-black/[0.08] transition-colors"
               >
                 <Icon name="ExternalLink" size={15} />
                 فتح في Google Chrome
@@ -802,7 +802,7 @@ export default function WebSearch() {
                 <iframe
                   title={`نتائج Google عن ${activeQuery}`}
                   src={`https://www.google.com/search?q=${encodeURIComponent(activeQuery)}&igu=1&hl=ar&gl=EG`}
-                  className="w-full h-[72vh] rounded-2xl bg-white border border-white/10"
+                  className="w-full h-[72vh] rounded-2xl bg-white border border-black/10"
                   loading="lazy"
                 />
                 <p className="mt-2 text-[11px] text-slate-500 leading-relaxed">
@@ -819,24 +819,24 @@ export default function WebSearch() {
                   className="flex items-center gap-2"
                 >
                   <label className="flex-1 flex items-center gap-2 min-h-[48px] px-4 rounded-full glass focus-within:border-indigo-400/40 transition-colors">
-                    <Icon name="Globe" size={16} className="text-slate-400 shrink-0" />
+                    <Icon name="Globe" size={16} className="text-slate-500 shrink-0" />
                     <span className="sr-only">عنوان الموقع أو استعلام بحث</span>
                     <input
                       dir="ltr"
                       value={chromeAddr}
                       onChange={(e) => setChromeAddr(e.target.value)}
                       placeholder="https://example.com — أو اكتب بحثًا ليصبح بحث جوجل"
-                      className="flex-1 min-w-0 bg-transparent outline-none text-[13px] text-slate-100 placeholder:text-slate-500 text-left"
+                      className="flex-1 min-w-0 bg-transparent outline-none text-[13px] text-slate-900 placeholder:text-slate-500 text-left"
                     />
                   </label>
-                  <button type="submit" className="btn-primary min-h-[48px] px-5 rounded-full text-white text-[13px] font-bold shrink-0">
+                  <button type="submit" className="btn-primary min-h-[48px] px-5 rounded-full text-slate-900 text-[13px] font-bold shrink-0">
                     فتح
                   </button>
                   <a
                     href={chromeAddr || `https://www.google.com/search?q=${encodeURIComponent(activeQuery)}&igu=1&hl=ar&gl=EG`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="min-h-[48px] px-4 rounded-full bg-white/[0.06] border border-white/10 text-slate-100 text-[13px] font-bold flex items-center gap-1.5 hover:bg-white/[0.1] transition-colors shrink-0"
+                    className="min-h-[48px] px-4 rounded-full bg-black/[0.05] border border-black/10 text-slate-900 text-[13px] font-bold flex items-center gap-1.5 hover:bg-black/[0.08] transition-colors shrink-0"
                   >
                     <Icon name="ExternalLink" size={15} />
                     في Chrome
@@ -853,23 +853,23 @@ export default function WebSearch() {
                       key={s.label}
                       type="button"
                       onClick={() => openChromeAddr(s.url)}
-                      className="min-h-[38px] px-3.5 rounded-full glass text-[12px] font-semibold text-slate-300 hover:text-white transition-colors"
+                      className="min-h-[38px] px-3.5 rounded-full glass text-[12px] font-semibold text-slate-700 hover:text-slate-900 transition-colors"
                     >
                       {s.label}
                     </button>
                   ))}
                 </div>
                 {chromeView === 'checking' && (
-                  <div className="mt-3 h-[72vh] rounded-2xl glass flex items-center justify-center gap-2 text-[13px] text-slate-400" role="status">
+                  <div className="mt-3 h-[72vh] rounded-2xl glass flex items-center justify-center gap-2 text-[13px] text-slate-500" role="status">
                     <span className="h-5 w-5 animate-spin rounded-full border-2 border-indigo-400/30 border-t-indigo-300" />
                     جارٍ فحص إمكانية فتح الصفحة وتضمينها…
                   </div>
                 )}
                 {chromeView === 'reader' && chromeReader && (
                   <article className="mt-3 h-[72vh] overflow-y-auto scroll-thin rounded-2xl glass p-5" aria-label="نص الصفحة (وضع القارئ)">
-                    <h3 className="text-[15px] font-bold text-white leading-snug">{chromeReader.title}</h3>
+                    <h3 className="text-[15px] font-bold text-slate-900 leading-snug">{chromeReader.title}</h3>
                     <p className="mt-1 text-[11px] text-slate-500 break-all" dir="ltr">{chromeReader.url}</p>
-                    <pre className="mt-3 whitespace-pre-wrap font-sans text-[12.5px] leading-7 text-slate-300">{chromeReader.text}</pre>
+                    <pre className="mt-3 whitespace-pre-wrap font-sans text-[12.5px] leading-7 text-slate-700">{chromeReader.text}</pre>
                   </article>
                 )}
                 {chromeView === 'frame' && (
@@ -877,7 +877,7 @@ export default function WebSearch() {
                     key={chromeAddr}
                     title="متصفح كروم"
                     src={chromeAddr || `https://www.google.com/search?q=${encodeURIComponent(activeQuery)}&igu=1&hl=ar&gl=EG`}
-                    className="mt-3 w-full h-[72vh] rounded-2xl bg-white border border-white/10"
+                    className="mt-3 w-full h-[72vh] rounded-2xl bg-white border border-black/10"
                     loading="lazy"
                   />
                 )}
@@ -890,17 +890,17 @@ export default function WebSearch() {
             {/* نتائج Google الرسمية من العنصر المضمّن المشترك (نفس نتائج الوكيل) */}
             {mode !== 'chrome' && googleCseItems.length > 0 && (
               <section aria-label="نتائج Google الرسمية" className="mt-4 rounded-2xl glass p-4 overflow-hidden">
-                <h2 className="text-[14px] font-extrabold text-white flex items-center gap-2">
-                  <Icon name="Globe" size={16} className="text-sky-300" /> نتائج Google الرسمية — مضمّنة
+                <h2 className="text-[14px] font-extrabold text-slate-900 flex items-center gap-2">
+                  <Icon name="Globe" size={16} className="text-sky-700" /> نتائج Google الرسمية — مضمّنة
                 </h2>
                 <div className="mt-2 space-y-3">
                   {googleCseItems.map((it) => (
                     <article key={it.url}>
                       <p className="text-[11px] text-slate-500">{it.host}</p>
-                      <a href={it.url} target="_blank" rel="noopener noreferrer" onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); enterSite(it.url) }} className="text-[14px] font-semibold text-sky-300 hover:underline underline-offset-4 leading-snug block">
+                      <a href={it.url} target="_blank" rel="noopener noreferrer" onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); enterSite(it.url) }} className="text-[14px] font-semibold text-sky-700 hover:underline underline-offset-4 leading-snug block">
                         {it.title}
                       </a>
-                      {it.snippet && <p className="text-[12.5px] text-slate-400 leading-relaxed line-clamp-2">{it.snippet}</p>}
+                      {it.snippet && <p className="text-[12.5px] text-slate-500 leading-relaxed line-clamp-2">{it.snippet}</p>}
                     </article>
                   ))}
                 </div>
@@ -912,10 +912,10 @@ export default function WebSearch() {
               <WeatherWidget card={directCard} onEnter={enterSite} />
             ) : directCard ? (
               <article className="mt-4 rounded-2xl glass p-4 border-emerald-400/20">
-                <h2 className="text-[14px] font-extrabold text-emerald-100 flex items-center gap-2">
-                  <Icon name="Zap" size={15} className="text-emerald-300" /> {directCard.title}
+                <h2 className="text-[14px] font-extrabold text-emerald-700 flex items-center gap-2">
+                  <Icon name="Zap" size={15} className="text-emerald-700" /> {directCard.title}
                 </h2>
-                <div className="mt-2 space-y-1 text-[13px] leading-relaxed text-slate-300">
+                <div className="mt-2 space-y-1 text-[13px] leading-relaxed text-slate-700">
                   {String(directCard.notes || '').split('\n').filter(Boolean).map((line, i) => (
                     <p key={i}>{line.replace(/^-\s*/, '')}</p>
                   ))}
@@ -929,7 +929,7 @@ export default function WebSearch() {
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); enterSite(s.url) }}
-                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-full bg-white/[0.05] border border-white/[0.08] text-[11.5px] font-semibold text-sky-300 hover:bg-white/[0.09] transition-colors"
+                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-full bg-black/[0.05] border border-black/[0.08] text-[11.5px] font-semibold text-sky-700 hover:bg-black/[0.05] transition-colors"
                       >
                         <Favicon host={s.host || hostOf(s.url)} /> {s.host || hostOf(s.url)}
                       </a>
@@ -940,14 +940,14 @@ export default function WebSearch() {
             ) : null}
 
             {loading && (
-              <div className="mt-8 flex items-center justify-center gap-2 text-[13px] text-slate-400" role="status">
+              <div className="mt-8 flex items-center justify-center gap-2 text-[13px] text-slate-500" role="status">
                 <span className="h-5 w-5 animate-spin rounded-full border-2 border-indigo-400/30 border-t-indigo-300" />
                 نبحث في الويب المفتوح ونرتّب النتائج…
               </div>
             )}
 
             {!loading && !!error && (
-              <div className="mt-6 rounded-2xl border border-rose-400/25 bg-rose-500/[0.08] p-4 text-[13px] leading-relaxed text-rose-100" role="alert">
+              <div className="mt-6 rounded-2xl border border-rose-400/25 bg-rose-500/[0.08] p-4 text-[13px] leading-relaxed text-rose-600" role="alert">
                 {error}
               </div>
             )}
@@ -955,7 +955,7 @@ export default function WebSearch() {
             {mode !== 'google' && mode !== 'chrome' && !loading && !error && !results.length && !directCard && (
               <div className="mt-10 text-center">
                 <Icon name="Search" size={30} className="mx-auto text-slate-600" />
-                <p className="mt-3 text-[13px] text-slate-400 leading-relaxed">
+                <p className="mt-3 text-[13px] text-slate-500 leading-relaxed">
                   لا نتائج مطابقة لـ«{activeQuery}». جرّب كلمات أقل أو صياغة أخرى — البحث دلالي ويفهم المرادفات.
                 </p>
               </div>
@@ -968,20 +968,20 @@ export default function WebSearch() {
                   <article>
                     <div className="flex items-center gap-2">
                       <Favicon host={r.host} />
-                      <span className="text-[12px] font-semibold text-slate-300 truncate">{r.host}</span>
-                      {!!r.via && <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-white/[0.06] text-slate-400">{ENGINE_LABELS[r.via] || r.via}</span>}
+                      <span className="text-[12px] font-semibold text-slate-700 truncate">{r.host}</span>
+                      {!!r.via && <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-black/[0.05] text-slate-500">{ENGINE_LABELS[r.via] || r.via}</span>}
                       {!!r.publishedDate && <span className="text-[10.5px] text-slate-600 truncate">{String(r.publishedDate).slice(0, 25)}</span>}
                     </div>
                     <h3 className="mt-1.5 text-[17px] leading-snug font-semibold">
-                      <a href={r.url} target="_blank" rel="noopener noreferrer" onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); enterSite(r.url) }} className="text-sky-300 hover:underline underline-offset-4">
+                      <a href={r.url} target="_blank" rel="noopener noreferrer" onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); enterSite(r.url) }} className="text-sky-700 hover:underline underline-offset-4">
                         {r.title}
                       </a>
-                      <a href={r.url} target="_blank" rel="noopener noreferrer" aria-label="فتح في Chrome في تبويب جديد" title="فتح في Chrome" className="inline-flex align-middle ms-1.5 p-1 rounded-md text-slate-500 hover:text-sky-300 transition-colors">
+                      <a href={r.url} target="_blank" rel="noopener noreferrer" aria-label="فتح في Chrome في تبويب جديد" title="فتح في Chrome" className="inline-flex align-middle ms-1.5 p-1 rounded-md text-slate-500 hover:text-sky-700 transition-colors">
                         <Icon name="ExternalLink" size={14} />
                       </a>
                     </h3>
                     <p dir="ltr" className="mt-0.5 text-left text-[11px] text-slate-600 truncate">{r.url}</p>
-                    {!!r.snippet && <p className="mt-1 text-[13px] leading-7 text-slate-400">{r.snippet}</p>}
+                    {!!r.snippet && <p className="mt-1 text-[13px] leading-7 text-slate-500">{r.snippet}</p>}
                   </article>
                 </li>
               ))}
@@ -992,7 +992,7 @@ export default function WebSearch() {
                 <button
                   type="button"
                   onClick={() => setVisibleCount((c) => c + 20)}
-                  className="min-h-[46px] px-6 rounded-full glass text-[13px] font-bold text-slate-200 hover:text-white hover:border-indigo-400/40 transition-colors"
+                  className="min-h-[46px] px-6 rounded-full glass text-[13px] font-bold text-slate-800 hover:text-slate-900 hover:border-indigo-400/40 transition-colors"
                 >
                   عرض المزيد من النتائج ({results.length - visibleCount} متبقية)
                 </button>
@@ -1001,17 +1001,17 @@ export default function WebSearch() {
 
             {/* البحث العميق: أفضل المصادر المتصفحَة */}
             {!!deepError && (
-              <div className="mt-6 rounded-2xl border border-amber-400/25 bg-amber-500/[0.08] p-4 text-[13px] leading-relaxed text-amber-100" role="alert">
+              <div className="mt-6 rounded-2xl border border-amber-400/25 bg-amber-500/[0.08] p-4 text-[13px] leading-relaxed text-amber-700" role="alert">
                 {deepError}
               </div>
             )}
             {!!deepResult && (
               <section aria-label="البحث العميق" className="mt-8 rounded-2xl glass p-4">
-                <h2 className="text-[15px] font-extrabold text-white flex items-center gap-2">
-                  <Icon name="Brain" size={17} className="text-indigo-300" />
+                <h2 className="text-[15px] font-extrabold text-slate-900 flex items-center gap-2">
+                  <Icon name="Brain" size={17} className="text-indigo-700" />
                   البحث العميق — أفضل المصادر المتصفحَة
                 </h2>
-                <p className="mt-1.5 text-[12px] leading-relaxed text-slate-400">
+                <p className="mt-1.5 text-[12px] leading-relaxed text-slate-500">
                   {deepResult.coverageText || ''}
                   {typeof deepResult.candidateCount === 'number' && ` (من ${deepResult.candidateCount} مرشحًا)`}
                 </p>
@@ -1019,23 +1019,23 @@ export default function WebSearch() {
                   <ul className="mt-2.5 space-y-1 list-none p-0" aria-label="خطوات تصفح النموذج">
                     {agentTrace.map((line, i) => (
                       <li key={`${i}-${line}`} className="text-[11.5px] leading-relaxed text-slate-500 flex items-start gap-1.5">
-                        <Icon name="Search" size={12} className="mt-0.5 shrink-0 text-indigo-300" />
+                        <Icon name="Search" size={12} className="mt-0.5 shrink-0 text-indigo-700" />
                         <span>{line}</span>
                       </li>
                     ))}
                   </ul>
                 )}
                 {!!deepResult.answer && (
-                  <p className="mt-3 rounded-xl bg-black/25 border border-white/[0.07] p-3.5 text-[13px] leading-7 text-slate-200 whitespace-pre-wrap">
+                  <p className="mt-3 rounded-xl bg-slate-100 border border-black/[0.08] p-3.5 text-[13px] leading-7 text-slate-800 whitespace-pre-wrap">
                     {deepResult.answer}
                   </p>
                 )}
                 <ol className="mt-3 space-y-2 list-none p-0">
                   {(deepResult.sources || []).map((s, i) => (
                     <li key={s.url} className="flex items-start gap-2.5">
-                      <span className="mt-0.5 w-6 h-6 rounded-full grad-primary text-white text-[11px] font-black flex items-center justify-center shrink-0">{i + 1}</span>
+                      <span className="mt-0.5 w-6 h-6 rounded-full grad-primary text-slate-900 text-[11px] font-black flex items-center justify-center shrink-0">{i + 1}</span>
                       <div className="min-w-0 flex-1">
-                        <a href={s.url} target="_blank" rel="noopener noreferrer" onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); enterSite(s.url) }} className="text-[13.5px] font-semibold text-sky-300 hover:underline underline-offset-4 leading-snug block">
+                        <a href={s.url} target="_blank" rel="noopener noreferrer" onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); enterSite(s.url) }} className="text-[13.5px] font-semibold text-sky-700 hover:underline underline-offset-4 leading-snug block">
                           {s.title}
                         </a>
                         <span className="text-[11px] text-slate-500">{s.host}</span>
@@ -1044,10 +1044,10 @@ export default function WebSearch() {
                   ))}
                 </ol>
                 <details className="mt-4">
-                  <summary className="cursor-pointer text-[12.5px] font-bold text-indigo-200 hover:text-white transition-colors py-2">
+                  <summary className="cursor-pointer text-[12.5px] font-bold text-indigo-700 hover:text-slate-900 transition-colors py-2">
                     نصوص الصفحات الكاملة التي بُني عليها التحقق
                   </summary>
-                  <pre className="mt-2 max-h-96 overflow-y-auto scroll-thin whitespace-pre-wrap rounded-xl bg-black/30 border border-white/[0.07] p-3.5 text-[11.5px] leading-relaxed text-slate-300">
+                  <pre className="mt-2 max-h-96 overflow-y-auto scroll-thin whitespace-pre-wrap rounded-xl bg-slate-100 border border-black/[0.08] p-3.5 text-[11.5px] leading-relaxed text-slate-700">
                     {String(deepResult.notes || '')}
                   </pre>
                 </details>

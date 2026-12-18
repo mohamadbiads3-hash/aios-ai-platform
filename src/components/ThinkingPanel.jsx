@@ -34,18 +34,18 @@ export default function ThinkingPanel({ text, streaming = false, compact = false
         <Icon
           name={streaming ? 'BrainCircuit' : 'Brain'}
           size={12}
-          className={streaming ? 'text-violet-300 animate-pulse' : 'text-violet-300/80'}
+          className={streaming ? 'text-violet-700 animate-pulse' : 'text-violet-700/80'}
         />
-        <span className="text-[10.5px] font-semibold text-violet-200">
+        <span className="text-[10.5px] font-semibold text-violet-700">
           {streaming ? 'يفكّر الآن…' : 'سجل التفكير'}
         </span>
-        <span className="text-[9px] text-violet-300/60">
+        <span className="text-[9px] text-violet-700/60">
           {streaming ? `${chars} حرف` : `${chars} حرف · ~${seconds}ث`}
         </span>
         <Icon
           name="ChevronDown"
           size={11}
-          className={`ms-auto text-violet-300/70 transition-transform ${open ? 'rotate-180' : ''}`}
+          className={`ms-auto text-violet-700/70 transition-transform ${open ? 'rotate-180' : ''}`}
         />
       </button>
       {open && (

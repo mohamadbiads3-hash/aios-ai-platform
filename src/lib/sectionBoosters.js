@@ -88,7 +88,7 @@ export function conversationToHtml(messages, title = 'محادثة') {
       return `<section style="border:1px solid #22304d;border-radius:12px;padding:12px 14px;margin:10px 0;background:${color}"><h2 style="font-size:13px;margin:0 0 8px;color:#e5e7eb">${escapeHtmlText(who)}${m.model ? ` <span style="color:#94a3b8">(${escapeHtmlText(m.model)})</span>` : ''}</h2><pre style="white-space:pre-wrap;font-family:Tahoma,Arial;font-size:13px;line-height:1.8;color:#f1f5f9;margin:0">${escapeHtmlText(m.content || '')}</pre></section>`
     })
     .join('\n')
-  return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${escapeHtmlText(title)}</title></head><body style="background:#070a12;color:#e2e8f0;font-family:Tahoma,Arial;margin:24px auto;max-width:860px;padding:0 16px"><h1 style="font-size:20px">${escapeHtmlText(title)}</h1><p style="color:#94a3b8;font-size:12px">تاريخ التصدير: ${escapeHtmlText(new Date().toLocaleString('ar'))}</p>${rows}</body></html>`
+  return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${escapeHtmlText(title)}</title></head><body style="background:#f8f9fa;color:#e2e8f0;font-family:Tahoma,Arial;margin:24px auto;max-width:860px;padding:0 16px"><h1 style="font-size:20px">${escapeHtmlText(title)}</h1><p style="color:#94a3b8;font-size:12px">تاريخ التصدير: ${escapeHtmlText(new Date().toLocaleString('ar'))}</p>${rows}</body></html>`
 }
 
 const STOP_WORDS = new Set([
@@ -395,7 +395,7 @@ export function buildManifest(name, themeColor = '#10b981') {
     short_name: String(name || 'AIOS').slice(0, 12),
     start_url: '.',
     display: 'standalone',
-    background_color: '#070A12',
+    background_color: '#f8f9fa',
     theme_color: themeColor,
     icons: [],
   }, null, 2)

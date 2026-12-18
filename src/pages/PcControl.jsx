@@ -497,7 +497,7 @@ export default function PcControl() {
               type="button"
               onClick={() => setShowSetup(false)}
               aria-label="إغلاق إعداد الاتصال"
-              className="absolute end-2 top-2 z-10 flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.08] bg-black/20 text-slate-400 hover:bg-white/[0.06] hover:text-white"
+              className="absolute end-2 top-2 z-10 flex h-8 w-8 items-center justify-center rounded-lg border border-black/[0.08] bg-slate-100 text-slate-500 hover:bg-black/[0.05] hover:text-slate-900"
             >
               <span aria-hidden="true">×</span>
             </button>
@@ -515,11 +515,11 @@ export default function PcControl() {
 
         <PcBoosters />
 
-        <section className="mt-4 rounded-2xl border border-white/[0.08] bg-white/[0.02] p-4" aria-label="إجراءات سريعة على الكمبيوتر">
+        <section className="mt-4 rounded-2xl border border-black/[0.08] bg-black/[0.05] p-4" aria-label="إجراءات سريعة على الكمبيوتر">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="flex items-center gap-1.5 text-[14px] font-extrabold text-white"><Icon name="Zap" size={15} className="text-amber-300" /> إجراءات سريعة على كمبيوترك</h2>
-            <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${online ? 'bg-emerald-400/15 text-emerald-200' : 'bg-rose-500/15 text-rose-200'}`}>{online ? 'الجسر متصل' : 'الجسر غير متصل — شغّل bridge-v10.cjs'}</span>
-            <button type="button" onClick={checkConnection} disabled={checking} className="ms-auto inline-flex items-center gap-1 rounded-lg border border-white/[0.09] bg-white/[0.03] px-2.5 py-1.5 text-[10.5px] font-semibold text-slate-200">
+            <h2 className="flex items-center gap-1.5 text-[14px] font-extrabold text-slate-900"><Icon name="Zap" size={15} className="text-amber-700" /> إجراءات سريعة على كمبيوترك</h2>
+            <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${online ? 'bg-emerald-400/15 text-emerald-700' : 'bg-rose-500/15 text-rose-600'}`}>{online ? 'الجسر متصل' : 'الجسر غير متصل — شغّل bridge-v10.cjs'}</span>
+            <button type="button" onClick={checkConnection} disabled={checking} className="ms-auto inline-flex items-center gap-1 rounded-lg border border-black/[0.08] bg-black/[0.05] px-2.5 py-1.5 text-[10.5px] font-semibold text-slate-800">
               <Icon name="RefreshCw" size={11} className={checking ? 'animate-spin' : ''} /> إعادة فحص الاتصال
             </button>
           </div>
@@ -527,7 +527,7 @@ export default function PcControl() {
           <div className="mt-3 space-y-4">
             {GROUPS.map((group) => (
               <div key={group.title}>
-                <p className="mb-1.5 flex items-center gap-1.5 text-[11px] font-extrabold text-slate-300"><Icon name={group.icon} size={12} className="text-emerald-300" /> {group.title}</p>
+                <p className="mb-1.5 flex items-center gap-1.5 text-[11px] font-extrabold text-slate-700"><Icon name={group.icon} size={12} className="text-emerald-700" /> {group.title}</p>
                 <div className="flex flex-wrap gap-1.5">
                   {group.actions.map((a) => (
                     <button
@@ -535,7 +535,7 @@ export default function PcControl() {
                       type="button"
                       disabled={!!busyAction}
                       onClick={() => runAction(a.label, a.run)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.09] bg-white/[0.03] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:border-emerald-300/30 hover:text-white disabled:opacity-40"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-black/[0.08] bg-black/[0.05] px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 transition hover:border-emerald-300/30 hover:text-slate-900 disabled:opacity-40"
                     >
                       <Icon name={a.icon} size={11} className={busyAction === a.label ? 'animate-spin' : ''} /> {a.label}
                     </button>
@@ -545,38 +545,38 @@ export default function PcControl() {
             ))}
           </div>
           {!!actionLog && (
-            <div className="mt-3 rounded-xl border border-white/[0.08] bg-black/30 p-3">
-              <p className="mb-1 text-[10px] font-bold text-slate-400">نتيجة آخر إجراء</p>
-              <pre dir="auto" className="max-h-56 overflow-y-auto scroll-thin whitespace-pre-wrap break-words text-[11px] leading-relaxed text-slate-200">{actionLog}</pre>
+            <div className="mt-3 rounded-xl border border-black/[0.08] bg-slate-100 p-3">
+              <p className="mb-1 text-[10px] font-bold text-slate-500">نتيجة آخر إجراء</p>
+              <pre dir="auto" className="max-h-56 overflow-y-auto scroll-thin whitespace-pre-wrap break-words text-[11px] leading-relaxed text-slate-800">{actionLog}</pre>
             </div>
           )}
         </section>
 
-        <section className="mt-4 rounded-2xl border border-white/[0.08] bg-white/[0.02] p-4" aria-label="أدوات كمبيوتر إضافية">
-          <h2 className="flex items-center gap-1.5 text-[14px] font-extrabold text-white"><Icon name="Wrench" size={15} className="text-emerald-300" /> أدوات إضافية</h2>
+        <section className="mt-4 rounded-2xl border border-black/[0.08] bg-black/[0.05] p-4" aria-label="أدوات كمبيوتر إضافية">
+          <h2 className="flex items-center gap-1.5 text-[14px] font-extrabold text-slate-900"><Icon name="Wrench" size={15} className="text-emerald-700" /> أدوات إضافية</h2>
 
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] font-bold text-slate-400">أوضاع جاهزة:</span>
+            <span className="text-[11px] font-bold text-slate-500">أوضاع جاهزة:</span>
             <button type="button" disabled={!!busyAction} onClick={() => runAction('وضع العمل', async () => { const lines = []; lines.push(await execOut('Set-ItemProperty -Path "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize" -Name AppsUseLightTheme -Value 0; "dark mode"')); lines.push(await doOut({ op: 'sys.volume', level: 35 })); lines.push(await doOut({ op: 'app.launch', name: 'notepad.exe' })); return lines.join('\n') })} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-3 py-1.5 text-[11px] font-extrabold text-[#052e22] disabled:opacity-40"><Icon name="Briefcase" size={11} /> وضع العمل</button>
-            <button type="button" disabled={!!busyAction} onClick={() => runAction('وضع اللعب', async () => { const lines = []; lines.push(await doOut({ op: 'sys.volume', level: 80 })); lines.push(await doOut({ op: 'app.launch', name: 'mspaint.exe' })); return lines.join('\n') })} className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.04] px-3 py-1.5 text-[11px] font-bold text-slate-100 disabled:opacity-40"><Icon name="Puzzle" size={11} /> وضع اللعب</button>
+            <button type="button" disabled={!!busyAction} onClick={() => runAction('وضع اللعب', async () => { const lines = []; lines.push(await doOut({ op: 'sys.volume', level: 80 })); lines.push(await doOut({ op: 'app.launch', name: 'mspaint.exe' })); return lines.join('\n') })} className="inline-flex items-center gap-1.5 rounded-xl border border-black/[0.08] bg-black/[0.05] px-3 py-1.5 text-[11px] font-bold text-slate-900 disabled:opacity-40"><Icon name="Puzzle" size={11} /> وضع اللعب</button>
           </div>
 
           <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] font-bold text-slate-400">ترتيب النوافذ:</span>
-            <button type="button" disabled={!!busyAction} onClick={() => runAction('نصف يسار', () => doOut({ op: 'key.press', keys: 'win+left' }))} className="rounded-lg border border-white/[0.09] bg-white/[0.03] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 disabled:opacity-40">نصف يسار</button>
-            <button type="button" disabled={!!busyAction} onClick={() => runAction('نصف يمين', () => doOut({ op: 'key.press', keys: 'win+right' }))} className="rounded-lg border border-white/[0.09] bg-white/[0.03] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 disabled:opacity-40">نصف يمين</button>
-            <button type="button" disabled={!!busyAction} onClick={() => runAction('تكبير النافذة', () => doOut({ op: 'key.press', keys: 'win+up' }))} className="rounded-lg border border-white/[0.09] bg-white/[0.03] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 disabled:opacity-40">تكبير</button>
-            <button type="button" disabled={!!busyAction} onClick={() => runAction('سطح المكتب', () => doOut({ op: 'key.press', keys: 'win+d' }))} className="rounded-lg border border-white/[0.09] bg-white/[0.03] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 disabled:opacity-40">سطح المكتب</button>
+            <span className="text-[11px] font-bold text-slate-500">ترتيب النوافذ:</span>
+            <button type="button" disabled={!!busyAction} onClick={() => runAction('نصف يسار', () => doOut({ op: 'key.press', keys: 'win+left' }))} className="rounded-lg border border-black/[0.08] bg-black/[0.05] px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 disabled:opacity-40">نصف يسار</button>
+            <button type="button" disabled={!!busyAction} onClick={() => runAction('نصف يمين', () => doOut({ op: 'key.press', keys: 'win+right' }))} className="rounded-lg border border-black/[0.08] bg-black/[0.05] px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 disabled:opacity-40">نصف يمين</button>
+            <button type="button" disabled={!!busyAction} onClick={() => runAction('تكبير النافذة', () => doOut({ op: 'key.press', keys: 'win+up' }))} className="rounded-lg border border-black/[0.08] bg-black/[0.05] px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 disabled:opacity-40">تكبير</button>
+            <button type="button" disabled={!!busyAction} onClick={() => runAction('سطح المكتب', () => doOut({ op: 'key.press', keys: 'win+d' }))} className="rounded-lg border border-black/[0.08] bg-black/[0.05] px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 disabled:opacity-40">سطح المكتب</button>
           </div>
 
           <div className="mt-3 flex flex-wrap items-end gap-1.5">
             <div>
-              <label htmlFor="edu-sched-time" className="mb-1 block text-[10.5px] font-bold text-slate-400">وقت المهمة المجدولة</label>
-              <input id="edu-sched-time" type="time" value={schedTime} onChange={(e) => setSchedTime(e.target.value)} className="field rounded-lg px-2 py-1.5 text-[12px] text-slate-100 outline-none" dir="ltr" />
+              <label htmlFor="edu-sched-time" className="mb-1 block text-[10.5px] font-bold text-slate-500">وقت المهمة المجدولة</label>
+              <input id="edu-sched-time" type="time" value={schedTime} onChange={(e) => setSchedTime(e.target.value)} className="field rounded-lg px-2 py-1.5 text-[12px] text-slate-900 outline-none" dir="ltr" />
             </div>
             <div>
-              <label htmlFor="edu-sched-action" className="mb-1 block text-[10.5px] font-bold text-slate-400">المهمة</label>
-              <select id="edu-sched-action" value={schedAction} onChange={(e) => setSchedAction(e.target.value)} className="field rounded-lg px-2 py-1.5 text-[12px] text-slate-100 outline-none">
+              <label htmlFor="edu-sched-action" className="mb-1 block text-[10.5px] font-bold text-slate-500">المهمة</label>
+              <select id="edu-sched-action" value={schedAction} onChange={(e) => setSchedAction(e.target.value)} className="field rounded-lg px-2 py-1.5 text-[12px] text-slate-900 outline-none">
                 <option value="lock">قفل الشاشة</option>
                 <option value="sleep">سكون</option>
                 <option value="notepad">فتح المفكرة</option>
@@ -589,7 +589,7 @@ export default function PcControl() {
                 const tr = schedAction === 'lock' ? 'rundll32.exe user32.dll,LockWorkStation' : schedAction === 'sleep' ? 'rundll32.exe powrprof.dll,SetSuspendState 0,1,0' : 'notepad.exe'
                 return execOut(`schtasks /create /tn AIOS-Task /tr '${tr}' /st ${schedTime} /f`)
               })}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.04] px-3 py-2 text-[11px] font-bold text-slate-100 disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-black/[0.08] bg-black/[0.05] px-3 py-2 text-[11px] font-bold text-slate-900 disabled:opacity-40"
             >
               <Icon name="Clock" size={11} /> جدولة المهمة
             </button>
@@ -603,7 +603,7 @@ export default function PcControl() {
                 if (mac.length !== 12) throw new Error('عنوان MAC غير صالح — يجب أن يكون 12 حرفًا ست عشريًا')
                 return execOut(`$m='${mac}'; $bytes = 0..5 | ForEach-Object { [byte]::Parse($m.Substring($_*2,2), [Globalization.NumberStyles]::HexNumber) }; $packet = [byte[]]([byte[]](0xFF,0xFF,0xFF,0xFF,0xFF,0xFF) + ($bytes * 16)); $udp = New-Object System.Net.Sockets.UdpClient; $udp.EnableBroadcast = $true; $udp.Send($packet, $packet.Length, '255.255.255.255', 9) | Out-Null; 'magic packet sent'`)
               })}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.04] px-3 py-2 text-[11px] font-bold text-slate-100 disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-black/[0.08] bg-black/[0.05] px-3 py-2 text-[11px] font-bold text-slate-900 disabled:opacity-40"
             >
               <Icon name="Zap" size={11} /> تشغيل جهاز بالشبكة (WoL)
             </button>
@@ -617,7 +617,7 @@ export default function PcControl() {
                 if (!dest) return
                 await runAction('نسخ احتياطي', async () => execOut(`robocopy "${src.replace(/"/g, '')}" "${dest.replace(/"/g, '')}" /E /R:1 /W:1 | Select-Object -Last 12`))
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.04] px-3 py-2 text-[11px] font-bold text-slate-100 disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-black/[0.08] bg-black/[0.05] px-3 py-2 text-[11px] font-bold text-slate-900 disabled:opacity-40"
             >
               <Icon name="Save" size={11} /> نسخ احتياطي لمجلد
             </button>
@@ -627,12 +627,12 @@ export default function PcControl() {
           {!!clipHistory.length && (
             <div className="mt-3">
               <div className="flex items-center gap-2">
-                <p className="text-[11px] font-extrabold text-slate-200">سجل الحافظة</p>
-                <button type="button" onClick={() => { setClipHistory([]); try { localStorage.removeItem('aios_clip_history') } catch { /* ignore */ } }} className="ms-auto text-[10px] font-bold text-rose-300 underline underline-offset-2">مسح السجل</button>
+                <p className="text-[11px] font-extrabold text-slate-800">سجل الحافظة</p>
+                <button type="button" onClick={() => { setClipHistory([]); try { localStorage.removeItem('aios_clip_history') } catch { /* ignore */ } }} className="ms-auto text-[10px] font-bold text-rose-600 underline underline-offset-2">مسح السجل</button>
               </div>
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {clipHistory.map((text, i) => (
-                  <button key={`${text}-${i}`} type="button" title={text} onClick={() => runAction('استعادة من سجل الحافظة', async () => { await pcDo({ op: 'clip.set', text }); return 'نُسخ إلى الحافظة' })} className="max-w-[220px] truncate rounded-full border border-white/[0.09] bg-white/[0.03] px-2.5 py-1 text-[10.5px] font-semibold text-slate-200 hover:border-emerald-300/30">
+                  <button key={`${text}-${i}`} type="button" title={text} onClick={() => runAction('استعادة من سجل الحافظة', async () => { await pcDo({ op: 'clip.set', text }); return 'نُسخ إلى الحافظة' })} className="max-w-[220px] truncate rounded-full border border-black/[0.08] bg-black/[0.05] px-2.5 py-1 text-[10.5px] font-semibold text-slate-800 hover:border-emerald-300/30">
                     {text.slice(0, 40)}
                   </button>
                 ))}
@@ -641,9 +641,9 @@ export default function PcControl() {
           )}
         </section>
 
-        <section className="mt-4 rounded-2xl border border-white/[0.08] bg-white/[0.02] p-4" aria-label="ملاءمة النماذج المحلية لقدرات الجهاز">
+        <section className="mt-4 rounded-2xl border border-black/[0.08] bg-black/[0.05] p-4" aria-label="ملاءمة النماذج المحلية لقدرات الجهاز">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="flex items-center gap-1.5 text-[14px] font-extrabold text-white"><Icon name="Gauge" size={15} className="text-emerald-300" /> النماذج المحلية على قدّ جهازك</h2>
+            <h2 className="flex items-center gap-1.5 text-[14px] font-extrabold text-slate-900"><Icon name="Gauge" size={15} className="text-emerald-700" /> النماذج المحلية على قدّ جهازك</h2>
             <button
               type="button"
               disabled={!online || !!busyAction}
@@ -654,20 +654,20 @@ export default function PcControl() {
               {busyAction === 'مهمة ملاءمة الجهاز المعقدة' ? 'جارٍ تنفيذ المهمة المعقدة…' : 'شغّل المهمة المعقدة'}
             </button>
           </div>
-          <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
+          <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
             سلسلة كاملة عبر الجسر: قياس المعالج والرام وكرت الشاشة الحقيقي، ثم تقييم كل نموذج مثبت،
             ثم تطبيق الأنسب لجهازك بسياق آمن، ثم توليد تجريبي وقياس بصمته الفعلية، وأخيرًا تحريره من الذاكرة —
             حتى لا يعلّق الحاسوب. النتائج تظهر في سجل الإجراءات أدناه.
           </p>
         </section>
 
-        <section className="mt-4 rounded-2xl border border-white/[0.08] bg-white/[0.02] p-4" aria-label="التحكم المرئي بالشاشة والفأرة">
+        <section className="mt-4 rounded-2xl border border-black/[0.08] bg-black/[0.05] p-4" aria-label="التحكم المرئي بالشاشة والفأرة">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="flex items-center gap-1.5 text-[14px] font-extrabold text-white"><Icon name="MousePointerClick" size={15} className="text-emerald-300" /> التحكم المرئي بالشاشة والفأرة</h2>
+            <h2 className="flex items-center gap-1.5 text-[14px] font-extrabold text-slate-900"><Icon name="MousePointerClick" size={15} className="text-emerald-700" /> التحكم المرئي بالشاشة والفأرة</h2>
             <span className="ms-auto flex flex-wrap gap-1.5">
               <button type="button" disabled={!online || busyAction} onClick={() => runAction('لقطة شاشة', captureView)} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-3 py-1.5 text-[11px] font-extrabold text-[#052e22] disabled:opacity-40"><Icon name="Camera" size={11} /> التقط الشاشة</button>
-              <button type="button" disabled={!online || busyAction} onClick={() => runAction('لقطات متسلسلة', burstCapture)} className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.04] px-3 py-1.5 text-[11px] font-bold text-slate-100 disabled:opacity-40"><Icon name="Images" size={11} /> لقطات متسلسلة ×5</button>
-              <button type="button" disabled={!online} onClick={() => setLiveView((v) => !v)} aria-pressed={liveView} className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-bold disabled:opacity-40 ${liveView ? 'bg-rose-400 text-[#4c0519]' : 'border border-white/[0.1] bg-white/[0.04] text-slate-100'}`}>
+              <button type="button" disabled={!online || busyAction} onClick={() => runAction('لقطات متسلسلة', burstCapture)} className="inline-flex items-center gap-1.5 rounded-xl border border-black/[0.08] bg-black/[0.05] px-3 py-1.5 text-[11px] font-bold text-slate-900 disabled:opacity-40"><Icon name="Images" size={11} /> لقطات متسلسلة ×5</button>
+              <button type="button" disabled={!online} onClick={() => setLiveView((v) => !v)} aria-pressed={liveView} className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-bold disabled:opacity-40 ${liveView ? 'bg-rose-400 text-[#4c0519]' : 'border border-black/[0.08] bg-black/[0.05] text-slate-900'}`}>
                 <Icon name={liveView ? 'Square' : 'Video'} size={11} /> {liveView ? 'إيقاف البث المباشر' : 'عرض مباشر للشاشة'}
               </button>
               <button
@@ -687,7 +687,7 @@ export default function PcControl() {
                     }
                   } catch (e) { pushToast(e?.message || 'تعذّر التحكم بالمؤشر الكبير', 'warn') }
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-bold disabled:opacity-40 ${bigCursor ? 'bg-rose-400 text-[#4c0519]' : 'border border-rose-300/40 bg-rose-500/10 text-rose-100'}`}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-bold disabled:opacity-40 ${bigCursor ? 'bg-rose-400 text-[#4c0519]' : 'border border-rose-300/40 bg-rose-500/10 text-rose-600'}`}
               >
                 <Icon name="MousePointer2" size={11} /> {bigCursor ? 'إيقاف أثر المؤشر' : 'أثر المؤشر ونبض النقر'}
               </button>
@@ -707,7 +707,7 @@ export default function PcControl() {
                 disabled={!online}
                 aria-pressed={autoShot}
                 onClick={() => { setAutoShot((v) => !v); pushToast(autoShot ? 'أُوقفت إعادة الالتقاط التلقائي بعد النقرات' : 'ستُعاد اللقطة تلقائيًا بعد كل نقرة على الصورة', 'ok') }}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-bold disabled:opacity-40 ${autoShot ? 'bg-sky-400 text-[#082f49]' : 'border border-white/[0.1] bg-white/[0.04] text-slate-100'}`}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-bold disabled:opacity-40 ${autoShot ? 'bg-sky-400 text-[#082f49]' : 'border border-black/[0.08] bg-black/[0.05] text-slate-900'}`}
               >
                 <Icon name="Camera" size={11} /> إعادة التقاط بعد النقر
               </button>
@@ -724,7 +724,7 @@ export default function PcControl() {
                     }
                   } catch (e) { pushToast(e?.message || 'تعذّر قراءة موضع المؤشر', 'warn') }
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.04] px-3 py-1.5 text-[11px] font-bold text-slate-100 disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-black/[0.08] bg-black/[0.05] px-3 py-1.5 text-[11px] font-bold text-slate-900 disabled:opacity-40"
               >
                 <Icon name="LocateFixed" size={11} /> أظهر موضع المؤشر الحقيقي
               </button>
@@ -732,7 +732,7 @@ export default function PcControl() {
                 type="button"
                 disabled={!online}
                 onClick={() => runAction('قراءة نص الشاشة', async () => { const r = await pcDo({ op: 'screen.text' }); return String(r?.text || '').slice(0, 2500) || 'لا نص مقروء في النافذة الأمامية' })}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.04] px-3 py-1.5 text-[11px] font-bold text-slate-100 disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-black/[0.08] bg-black/[0.05] px-3 py-1.5 text-[11px] font-bold text-slate-900 disabled:opacity-40"
               >
                 <Icon name="FileText" size={11} /> اقرأ نص الشاشة
               </button>
@@ -745,7 +745,7 @@ export default function PcControl() {
                   try { await pcDo({ op: 'cursor.overlay', action: 'stop' }) } catch { /* تجاهل */ }
                   pushToast('أُوقف كل شيء فورًا (بث/مؤشر/خطة جارية)', 'warn')
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-rose-400"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500 px-3 py-1.5 text-[11px] font-extrabold text-slate-900 hover:bg-rose-400"
               >
                 <Icon name="OctagonX" size={11} /> إيقاف طارئ
               </button>
@@ -753,26 +753,26 @@ export default function PcControl() {
           </div>
 
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] font-bold text-slate-400">مهام جاهزة:</span>
+            <span className="text-[11px] font-bold text-slate-500">مهام جاهزة:</span>
             {[['بداية اليوم', 'Sunrise'], ['وضع اجتماع', 'Presentation'], ['وضع التركيز', 'Focus'], ['وضع اللعب', 'Gamepad2'], ['إغلاق اليوم', 'MoonStar']].map(([label, icon]) => (
-              <button key={label} type="button" disabled={!online} onClick={() => window.dispatchEvent(new CustomEvent('aios-run-task', { detail: label }))} className="inline-flex items-center gap-1 rounded-full border border-white/[0.1] bg-white/[0.04] px-2.5 py-1 text-[10.5px] font-bold text-slate-100 disabled:opacity-40"><Icon name={icon} size={11} /> {label}</button>
+              <button key={label} type="button" disabled={!online} onClick={() => window.dispatchEvent(new CustomEvent('aios-run-task', { detail: label }))} className="inline-flex items-center gap-1 rounded-full border border-black/[0.08] bg-black/[0.05] px-2.5 py-1 text-[10.5px] font-bold text-slate-900 disabled:opacity-40"><Icon name={icon} size={11} /> {label}</button>
             ))}
             <span className="ms-auto flex items-center gap-1" role="group" aria-label="سرعة انزلاق المؤشر">
               <span className="text-[9.5px] text-slate-500">سرعة المؤشر:</span>
               {[[1100, 'بطيء'], [650, 'عادي'], [300, 'سريع']].map(([ms, label]) => (
-                <button key={ms} type="button" aria-pressed={glideSpeed === ms} onClick={() => { setGlideSpeed(ms); try { localStorage.setItem('aios_glide_ms', String(ms)) } catch { /* ignore */ } }} className={`rounded-md px-2 py-1 text-[10px] font-bold ${glideSpeed === ms ? 'bg-emerald-400 text-[#052e22]' : 'border border-white/10 text-slate-300'}`}>{label}</button>
+                <button key={ms} type="button" aria-pressed={glideSpeed === ms} onClick={() => { setGlideSpeed(ms); try { localStorage.setItem('aios_glide_ms', String(ms)) } catch { /* ignore */ } }} className={`rounded-md px-2 py-1 text-[10px] font-bold ${glideSpeed === ms ? 'bg-emerald-400 text-[#052e22]' : 'border border-black/10 text-slate-700'}`}>{label}</button>
               ))}
             </span>
           </div>
 
           <div className="mt-2.5 flex flex-wrap items-center gap-1.5" role="group" aria-label="نمط النقر على الصورة">
-            <span className="text-[11px] font-bold text-slate-400">عند النقر على الصورة:</span>
+            <span className="text-[11px] font-bold text-slate-500">عند النقر على الصورة:</span>
             {[['single', 'نقر أيسر'], ['double', 'نقر مزدوج'], ['right', 'نقر أيمن'], ['drag', 'سحب بين نقطتين'], ['scroll', 'تمرير عند النقطة'], ['crop', 'قص منطقة']].map(([id, label]) => (
-              <button key={id} type="button" onClick={() => { setClickMode(id); setDragStart(null) }} aria-pressed={clickMode === id} className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold ${clickMode === id ? 'bg-emerald-400 text-[#052e22]' : 'border border-white/[0.09] bg-white/[0.03] text-slate-200'}`}>{label}</button>
+              <button key={id} type="button" onClick={() => { setClickMode(id); setDragStart(null) }} aria-pressed={clickMode === id} className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold ${clickMode === id ? 'bg-emerald-400 text-[#052e22]' : 'border border-black/[0.08] bg-black/[0.05] text-slate-800'}`}>{label}</button>
             ))}
             <span className="flex items-center gap-1" role="group" aria-label="تكبير اللقطة">
               {[1, 1.5, 2].map((z) => (
-                <button key={z} type="button" onClick={() => setShotZoom(z)} aria-pressed={shotZoom === z} className={`rounded-md px-2 py-1 text-[10px] font-bold ${shotZoom === z ? 'bg-sky-400 text-[#082f49]' : 'border border-white/10 text-slate-300'}`} dir="ltr">{z}×</button>
+                <button key={z} type="button" onClick={() => setShotZoom(z)} aria-pressed={shotZoom === z} className={`rounded-md px-2 py-1 text-[10px] font-bold ${shotZoom === z ? 'bg-sky-400 text-[#082f49]' : 'border border-black/10 text-slate-700'}`} dir="ltr">{z}×</button>
               ))}
             </span>
             <span className="text-[10px] text-slate-500">
@@ -785,7 +785,7 @@ export default function PcControl() {
 
           {viewShot ? (
             <div className="mt-2.5">
-              <div className="relative max-w-3xl overflow-auto scroll-thin rounded-xl border border-white/10">
+              <div className="relative max-w-3xl overflow-auto scroll-thin rounded-xl border border-black/10">
                 <img
                   src={viewShot}
                   alt="لقطة شاشة حية من جهازك — انقر أي نقطة للتنفيذ عليها"
@@ -796,7 +796,7 @@ export default function PcControl() {
                   onMouseLeave={() => setHoverPoint(null)}
                 />
                 {cursorMark && (
-                  <span className="pointer-events-none absolute z-10 flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-rose-400 bg-rose-500/40 text-[10px] font-black text-white" style={{ left: `${cursorMark.x}%`, top: `${cursorMark.y}%` }} aria-hidden="true">⌖</span>
+                  <span className="pointer-events-none absolute z-10 flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-rose-400 bg-rose-500/40 text-[10px] font-black text-slate-900" style={{ left: `${cursorMark.x}%`, top: `${cursorMark.y}%` }} aria-hidden="true">⌖</span>
                 )}
                 {cropStart && (
                   <span className="pointer-events-none absolute z-10 rounded-full bg-emerald-400 px-2 py-0.5 text-[9px] font-black text-[#052e22]" style={{ left: `${(cropStart.x / (screenSize?.w || 1920)) * 100}%`, top: `${(cropStart.y / (screenSize?.h || 1080)) * 100}%` }}>ركن القص الأول</span>
@@ -805,7 +805,7 @@ export default function PcControl() {
               {!!shotGallery.length && (
                 <div className="mt-2 flex flex-wrap gap-1.5" aria-label="معرض اللقطات المتسلسلة">
                   {shotGallery.map((s, i) => (
-                    <button key={i} type="button" onClick={() => setViewShot(s)} className="rounded-lg overflow-hidden border border-white/10 hover:border-emerald-300/50" aria-label={`عرض اللقطة ${i + 1}`}>
+                    <button key={i} type="button" onClick={() => setViewShot(s)} className="rounded-lg overflow-hidden border border-black/10 hover:border-emerald-300/50" aria-label={`عرض اللقطة ${i + 1}`}>
                       <img src={s} alt="" className="h-14 w-24 object-cover" />
                     </button>
                   ))}
@@ -813,75 +813,75 @@ export default function PcControl() {
               )}
             </div>
           ) : (
-            <div className="mt-2.5 flex min-h-[140px] flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-white/[0.12] p-4 text-center">
+            <div className="mt-2.5 flex min-h-[140px] flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-black/[0.08] p-4 text-center">
               <Icon name="Monitor" size={20} className="text-slate-600" />
-              <p className="text-[11px] text-slate-400">{online ? 'اضغط «التقط الشاشة» ثم انقر أي نقطة في الصورة لتنفيذ النقر عليها مباشرة' : 'شغّل الجسر أولاً لتفعيل التحكم المرئي'}</p>
+              <p className="text-[11px] text-slate-500">{online ? 'اضغط «التقط الشاشة» ثم انقر أي نقطة في الصورة لتنفيذ النقر عليها مباشرة' : 'شغّل الجسر أولاً لتفعيل التحكم المرئي'}</p>
             </div>
           )}
 
           <div className="mt-3 grid gap-3 lg:grid-cols-2">
-            <div className="rounded-xl border border-white/[0.07] bg-black/20 p-3">
-              <p className="flex items-center gap-1.5 text-[11.5px] font-extrabold text-slate-100"><Icon name="AppWindow" size={12} className="text-emerald-300" /> النوافذ المفتوحة</p>
-              <button type="button" disabled={!online || !!busyAction} onClick={() => runAction('قائمة النوافذ', loadWindows)} className="mt-1.5 inline-flex items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1.5 text-[10.5px] font-bold text-slate-100 disabled:opacity-40"><Icon name="RefreshCw" size={10} /> تحديث قائمة النوافذ</button>
+            <div className="rounded-xl border border-black/[0.08] bg-slate-100 p-3">
+              <p className="flex items-center gap-1.5 text-[11.5px] font-extrabold text-slate-900"><Icon name="AppWindow" size={12} className="text-emerald-700" /> النوافذ المفتوحة</p>
+              <button type="button" disabled={!online || !!busyAction} onClick={() => runAction('قائمة النوافذ', loadWindows)} className="mt-1.5 inline-flex items-center gap-1 rounded-lg border border-black/[0.08] bg-black/[0.05] px-2.5 py-1.5 text-[10.5px] font-bold text-slate-900 disabled:opacity-40"><Icon name="RefreshCw" size={10} /> تحديث قائمة النوافذ</button>
               {!!winList.length && (
                 <ul className="mt-2 space-y-1 max-h-44 overflow-y-auto scroll-thin">
                   {winList.map((w, i) => (
-                    <li key={`${w.pid}-${i}`} className="flex items-center gap-1.5 rounded-lg bg-white/[0.03] border border-white/[0.06] px-2 py-1.5">
+                    <li key={`${w.pid}-${i}`} className="flex items-center gap-1.5 rounded-lg bg-black/[0.05] border border-black/[0.08] px-2 py-1.5">
                       <Icon name="AppWindow" size={11} className="shrink-0 text-slate-500" />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[11px] font-semibold text-slate-100">{w.title || w.app}</span>
+                        <span className="block truncate text-[11px] font-semibold text-slate-900">{w.title || w.app}</span>
                         <span className="block text-[9px] text-slate-500">{w.app} · pid {w.pid}</span>
                       </span>
-                      <button type="button" disabled={!online || !!busyAction} onClick={() => runAction('تركيز نافذة', async () => { await pcDo({ op: 'window.focus', title: w.title || w.app }); return `رُكّزت نافذة «${w.title || w.app}»` })} className="rounded-md bg-emerald-400/15 px-2 py-1 text-[10px] font-bold text-emerald-100 disabled:opacity-40">تركيز</button>
-                      <button type="button" disabled={!online || !!busyAction} onClick={() => runAction('تصغير نافذة', async () => { await pcDo({ op: 'window.state', title: w.title || w.app, action: 'minimize' }); return `صُغّرت «${w.title || w.app}»` })} className="rounded-md bg-sky-400/15 px-2 py-1 text-[10px] font-bold text-sky-100 disabled:opacity-40">تصغير</button>
+                      <button type="button" disabled={!online || !!busyAction} onClick={() => runAction('تركيز نافذة', async () => { await pcDo({ op: 'window.focus', title: w.title || w.app }); return `رُكّزت نافذة «${w.title || w.app}»` })} className="rounded-md bg-emerald-400/15 px-2 py-1 text-[10px] font-bold text-emerald-700 disabled:opacity-40">تركيز</button>
+                      <button type="button" disabled={!online || !!busyAction} onClick={() => runAction('تصغير نافذة', async () => { await pcDo({ op: 'window.state', title: w.title || w.app, action: 'minimize' }); return `صُغّرت «${w.title || w.app}»` })} className="rounded-md bg-sky-400/15 px-2 py-1 text-[10px] font-bold text-sky-700 disabled:opacity-40">تصغير</button>
                       <button type="button" disabled={!online || !!busyAction} onClick={() => runAction('تكبير نافذة', async () => { await pcDo({ op: 'window.state', title: w.title || w.app, action: 'maximize' }); return `كُبّرت «${w.title || w.app}»` })} className="rounded-md bg-violet-400/15 px-2 py-1 text-[10px] font-bold text-violet-100 disabled:opacity-40">تكبير</button>
-                      <button type="button" disabled={!online || !!busyAction} onClick={() => runAction('تثبيت نافذة بالمقدمة', async () => { await pcDo({ op: 'window.topmost', title: w.title || w.app, on: true }); return `ثُبّتت «${w.title || w.app}» دائمًا في المقدمة` })} className="rounded-md bg-amber-400/15 px-2 py-1 text-[10px] font-bold text-amber-100 disabled:opacity-40">تثبيت↑</button>
-                      <button type="button" disabled={!online || !!busyAction} onClick={() => runAction('إغلاق نافذة', async () => { if (!confirmFor(`إغلاق نافذة «${w.title || w.app}»؟ قد يفقد البرنامج عملًا غير محفوظ.`)) throw new Error('أُلغي من المستخدم'); await pcDo({ op: 'window.close', title: w.title || w.app }); return `أُغلقت نافذة «${w.title || w.app}»` })} className="rounded-md bg-rose-500/15 px-2 py-1 text-[10px] font-bold text-rose-100 disabled:opacity-40">إغلاق</button>
+                      <button type="button" disabled={!online || !!busyAction} onClick={() => runAction('تثبيت نافذة بالمقدمة', async () => { await pcDo({ op: 'window.topmost', title: w.title || w.app, on: true }); return `ثُبّتت «${w.title || w.app}» دائمًا في المقدمة` })} className="rounded-md bg-amber-400/15 px-2 py-1 text-[10px] font-bold text-amber-700 disabled:opacity-40">تثبيت↑</button>
+                      <button type="button" disabled={!online || !!busyAction} onClick={() => runAction('إغلاق نافذة', async () => { if (!confirmFor(`إغلاق نافذة «${w.title || w.app}»؟ قد يفقد البرنامج عملًا غير محفوظ.`)) throw new Error('أُلغي من المستخدم'); await pcDo({ op: 'window.close', title: w.title || w.app }); return `أُغلقت نافذة «${w.title || w.app}»` })} className="rounded-md bg-rose-500/15 px-2 py-1 text-[10px] font-bold text-rose-600 disabled:opacity-40">إغلاق</button>
                     </li>
                   ))}
                 </ul>
               )}
             </div>
 
-            <div className="rounded-xl border border-white/[0.07] bg-black/20 p-3">
-              <p className="flex items-center gap-1.5 text-[11.5px] font-extrabold text-slate-100"><Icon name="Mouse" size={12} className="text-emerald-300" /> فأرة وكتابة دقيقة</p>
+            <div className="rounded-xl border border-black/[0.08] bg-slate-100 p-3">
+              <p className="flex items-center gap-1.5 text-[11.5px] font-extrabold text-slate-900"><Icon name="Mouse" size={12} className="text-emerald-700" /> فأرة وكتابة دقيقة</p>
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                <input type="number" value={mouseXY.x} onChange={(e) => setMouseXY((v) => ({ ...v, x: e.target.value }))} placeholder="X" aria-label="إحداثي X" dir="ltr" className="field w-20 rounded-lg px-2 py-1.5 text-[11px] text-slate-100 outline-none" />
-                <input type="number" value={mouseXY.y} onChange={(e) => setMouseXY((v) => ({ ...v, y: e.target.value }))} placeholder="Y" aria-label="إحداثي Y" dir="ltr" className="field w-20 rounded-lg px-2 py-1.5 text-[11px] text-slate-100 outline-none" />
-                <button type="button" disabled={!online || !!busyAction || mouseXY.x === '' || mouseXY.y === ''} onClick={() => runAction('تحريك المؤشر', async () => { await pcDo({ op: 'mouse.move', x: Number(mouseXY.x), y: Number(mouseXY.y) }); return `حُرّك المؤشر إلى (${mouseXY.x}, ${mouseXY.y})` })} className="rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1.5 text-[10.5px] font-bold text-slate-100 disabled:opacity-40">تحريك</button>
-                <button type="button" disabled={!online || !!busyAction || mouseXY.x === '' || mouseXY.y === ''} onClick={() => runAction('نقر عند الإحداثيات', async () => { await glideTo(Number(mouseXY.x), Number(mouseXY.y), 800); await pcDo({ op: 'mouse.click' }); return `انزلق المؤشر ثم نُقر عند (${mouseXY.x}, ${mouseXY.y})` })} className="rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1.5 text-[10.5px] font-bold text-slate-100 disabled:opacity-40">انزلق وانقر هنا</button>
-                <button type="button" disabled={!online || !!busyAction || mouseXY.x === '' || mouseXY.y === ''} onClick={() => runAction('ضغط مطوّل بالمؤشر', async () => { await pcDo({ op: 'mouse.hold', x: Number(mouseXY.x), y: Number(mouseXY.y), ms: 1500 }); return `ضُغط مطولًا عند (${mouseXY.x}, ${mouseXY.y}) لمدة 1.5 ثانية` })} className="rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1.5 text-[10.5px] font-bold text-slate-100 disabled:opacity-40">ضغط مطوّل</button>
+                <input type="number" value={mouseXY.x} onChange={(e) => setMouseXY((v) => ({ ...v, x: e.target.value }))} placeholder="X" aria-label="إحداثي X" dir="ltr" className="field w-20 rounded-lg px-2 py-1.5 text-[11px] text-slate-900 outline-none" />
+                <input type="number" value={mouseXY.y} onChange={(e) => setMouseXY((v) => ({ ...v, y: e.target.value }))} placeholder="Y" aria-label="إحداثي Y" dir="ltr" className="field w-20 rounded-lg px-2 py-1.5 text-[11px] text-slate-900 outline-none" />
+                <button type="button" disabled={!online || !!busyAction || mouseXY.x === '' || mouseXY.y === ''} onClick={() => runAction('تحريك المؤشر', async () => { await pcDo({ op: 'mouse.move', x: Number(mouseXY.x), y: Number(mouseXY.y) }); return `حُرّك المؤشر إلى (${mouseXY.x}, ${mouseXY.y})` })} className="rounded-lg border border-black/[0.08] bg-black/[0.05] px-2.5 py-1.5 text-[10.5px] font-bold text-slate-900 disabled:opacity-40">تحريك</button>
+                <button type="button" disabled={!online || !!busyAction || mouseXY.x === '' || mouseXY.y === ''} onClick={() => runAction('نقر عند الإحداثيات', async () => { await glideTo(Number(mouseXY.x), Number(mouseXY.y), 800); await pcDo({ op: 'mouse.click' }); return `انزلق المؤشر ثم نُقر عند (${mouseXY.x}, ${mouseXY.y})` })} className="rounded-lg border border-black/[0.08] bg-black/[0.05] px-2.5 py-1.5 text-[10.5px] font-bold text-slate-900 disabled:opacity-40">انزلق وانقر هنا</button>
+                <button type="button" disabled={!online || !!busyAction || mouseXY.x === '' || mouseXY.y === ''} onClick={() => runAction('ضغط مطوّل بالمؤشر', async () => { await pcDo({ op: 'mouse.hold', x: Number(mouseXY.x), y: Number(mouseXY.y), ms: 1500 }); return `ضُغط مطولًا عند (${mouseXY.x}, ${mouseXY.y}) لمدة 1.5 ثانية` })} className="rounded-lg border border-black/[0.08] bg-black/[0.05] px-2.5 py-1.5 text-[10.5px] font-bold text-slate-900 disabled:opacity-40">ضغط مطوّل</button>
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                <input value={typeText} onChange={(e) => setTypeText(e.target.value)} placeholder="نص يُكتب في النافذة المركّزة الآن…" aria-label="نص الكتابة عند المؤشر" className="field min-w-[160px] flex-1 rounded-lg px-2 py-1.5 text-[11px] text-slate-100 outline-none" />
+                <input value={typeText} onChange={(e) => setTypeText(e.target.value)} placeholder="نص يُكتب في النافذة المركّزة الآن…" aria-label="نص الكتابة عند المؤشر" className="field min-w-[160px] flex-1 rounded-lg px-2 py-1.5 text-[11px] text-slate-900 outline-none" />
                 <button type="button" disabled={!online || !!busyAction || !typeText.trim()} onClick={() => runAction('كتابة عند المؤشر', async () => { const r = await pcDo({ op: 'key.type', text: typeText }); return `كُتب ${r.typed || typeText.length} حرفًا (عبر الحافظة ثم لصق Ctrl+V — ستتغير محتويات حافظتك)` })} className="rounded-lg bg-emerald-400 px-2.5 py-1.5 text-[10.5px] font-extrabold text-[#052e22] disabled:opacity-40">اكتب الآن</button>
-                <button type="button" disabled={!online || !!busyAction || !typeText.trim()} onClick={() => runAction('كتابة بطيئة مرئية', async () => { const chars = [...typeText]; let done = 0; for (let i = 0; i < chars.length; i += 3) { await pcDo({ op: 'key.type', text: chars.slice(i, i + 3).join('') }); done += 3; await new Promise((res) => setTimeout(res, 140)) } return `كُتب ${chars.length} حرفًا ببطء مرئي على دفعات` })} className="rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1.5 text-[10.5px] font-bold text-slate-100 disabled:opacity-40">اكتب ببطء (مرئي)</button>
+                <button type="button" disabled={!online || !!busyAction || !typeText.trim()} onClick={() => runAction('كتابة بطيئة مرئية', async () => { const chars = [...typeText]; let done = 0; for (let i = 0; i < chars.length; i += 3) { await pcDo({ op: 'key.type', text: chars.slice(i, i + 3).join('') }); done += 3; await new Promise((res) => setTimeout(res, 140)) } return `كُتب ${chars.length} حرفًا ببطء مرئي على دفعات` })} className="rounded-lg border border-black/[0.08] bg-black/[0.05] px-2.5 py-1.5 text-[10.5px] font-bold text-slate-900 disabled:opacity-40">اكتب ببطء (مرئي)</button>
               </div>
               <p className="mt-1 text-[9.5px] text-slate-500">الكتابة تتم بلصق النص عبر الحافظة (Ctrl+V) في النافذة المركّزة حاليًا — ركّز الحقل أولًا بالنقر على الصورة.</p>
             </div>
           </div>
 
-          <div className="mt-3 rounded-xl border border-white/[0.07] bg-black/20 p-3">
+          <div className="mt-3 rounded-xl border border-black/[0.08] bg-slate-100 p-3">
             <div className="flex flex-wrap items-center gap-2">
-              <p className="flex items-center gap-1.5 text-[11.5px] font-extrabold text-slate-100"><Icon name="Accessibility" size={12} className="text-emerald-300" /> عناصر النافذة الأمامية (UI Automation)</p>
-              <button type="button" disabled={!online || !!busyAction} onClick={() => runAction('قراءة عناصر النافذة', loadA11y)} className="ms-auto inline-flex items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1.5 text-[10.5px] font-bold text-slate-100 disabled:opacity-40"><Icon name="ScanSearch" size={10} /> اقرأ عناصر النافذة الأمامية</button>
+              <p className="flex items-center gap-1.5 text-[11.5px] font-extrabold text-slate-900"><Icon name="Accessibility" size={12} className="text-emerald-700" /> عناصر النافذة الأمامية (UI Automation)</p>
+              <button type="button" disabled={!online || !!busyAction} onClick={() => runAction('قراءة عناصر النافذة', loadA11y)} className="ms-auto inline-flex items-center gap-1 rounded-lg border border-black/[0.08] bg-black/[0.05] px-2.5 py-1.5 text-[10.5px] font-bold text-slate-900 disabled:opacity-40"><Icon name="ScanSearch" size={10} /> اقرأ عناصر النافذة الأمامية</button>
             </div>
             {a11y ? (
               <div className="mt-2">
-                <p className="text-[10px] text-slate-500">النافذة: <b className="text-slate-200">{a11y.windowName || '—'}</b> · عناصر قابلة للضغط: {a11y.flat.length} (تُقرأ أسماء العناصر فقط — لا تُقرأ كلمات المرور أو قيم الحقول)</p>
+                <p className="text-[10px] text-slate-500">النافذة: <b className="text-slate-800">{a11y.windowName || '—'}</b> · عناصر قابلة للضغط: {a11y.flat.length} (تُقرأ أسماء العناصر فقط — لا تُقرأ كلمات المرور أو قيم الحقول)</p>
                 <ul className="mt-1.5 space-y-1 max-h-48 overflow-y-auto scroll-thin">
                   {a11y.flat.slice(0, 40).map((n) => (
-                    <li key={n.id} className="flex flex-wrap items-center gap-1.5 rounded-lg bg-white/[0.03] border border-white/[0.06] px-2 py-1.5">
+                    <li key={n.id} className="flex flex-wrap items-center gap-1.5 rounded-lg bg-black/[0.05] border border-black/[0.08] px-2 py-1.5">
                       <Icon name="MousePointerClick" size={10} className="shrink-0 text-slate-500" />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[11px] font-semibold text-slate-100">{n.name || n.automationId || n.controlType}</span>
+                        <span className="block truncate text-[11px] font-semibold text-slate-900">{n.name || n.automationId || n.controlType}</span>
                         <span className="block text-[9px] text-slate-500">{String(n.controlType || '').replace('ControlType.', '')}{n.bounds?.width ? ` · ${n.bounds.width}×${n.bounds.height} عند (${n.bounds.x}, ${n.bounds.y})` : ''}</span>
                       </span>
                       {(n.actions || []).filter((a) => a !== 'setValue').map((a) => (
-                        <button key={a} type="button" disabled={!online || !!busyAction} onClick={() => invokeA11y(n, a)} className="rounded-md bg-emerald-400/15 px-2 py-1 text-[10px] font-bold text-emerald-100 disabled:opacity-40">{A11Y_ACTION_LABELS[a] || a}</button>
+                        <button key={a} type="button" disabled={!online || !!busyAction} onClick={() => invokeA11y(n, a)} className="rounded-md bg-emerald-400/15 px-2 py-1 text-[10px] font-bold text-emerald-700 disabled:opacity-40">{A11Y_ACTION_LABELS[a] || a}</button>
                       ))}
                       {(n.actions || []).includes('setValue') && (
-                        <button type="button" disabled={!online || !!busyAction} onClick={() => invokeA11y(n, 'setValue')} className="rounded-md bg-sky-400/15 px-2 py-1 text-[10px] font-bold text-sky-100 disabled:opacity-40">ضع قيمة</button>
+                        <button type="button" disabled={!online || !!busyAction} onClick={() => invokeA11y(n, 'setValue')} className="rounded-md bg-sky-400/15 px-2 py-1 text-[10px] font-bold text-sky-700 disabled:opacity-40">ضع قيمة</button>
                       )}
                     </li>
                   ))}
@@ -894,11 +894,11 @@ export default function PcControl() {
           </div>
         </section>
 
-        <section className="mt-4 rounded-2xl border border-white/[0.08] bg-white/[0.02] p-4" aria-label="مشغل التطبيقات والملفات الحديثة">
+        <section className="mt-4 rounded-2xl border border-black/[0.08] bg-black/[0.05] p-4" aria-label="مشغل التطبيقات والملفات الحديثة">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-white"><Icon name="LayoutGrid" size={14} className="text-emerald-300" /> مشغّل التطبيقات</h2>
+            <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-slate-900"><Icon name="LayoutGrid" size={14} className="text-emerald-700" /> مشغّل التطبيقات</h2>
             <span className="ms-auto flex flex-wrap items-center gap-1.5">
-              <input value={appQuery} onChange={(e) => setAppQuery(e.target.value)} placeholder="ابحث تطبيقًا…" aria-label="بحث في التطبيقات المثبتة" className="field w-44 rounded-lg px-2 py-1.5 text-[11px] text-slate-100 outline-none" />
+              <input value={appQuery} onChange={(e) => setAppQuery(e.target.value)} placeholder="ابحث تطبيقًا…" aria-label="بحث في التطبيقات المثبتة" className="field w-44 rounded-lg px-2 py-1.5 text-[11px] text-slate-900 outline-none" />
               <button type="button" disabled={!online || !!busyAction} onClick={() => runAction('قراءة التطبيقات', async () => { const r = await pcDo({ op: 'app.list' }); setAppList(r?.apps || []); setRecentList(r?.recent || []); return `وُجد ${(r?.apps || []).length} تطبيقًا و${(r?.recent || []).length} ملفًا حديثًا` })} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-3 py-1.5 text-[11px] font-extrabold text-[#052e22] disabled:opacity-40"><Icon name="RefreshCw" size={11} /> تحميل القائمة</button>
             </span>
           </div>
@@ -906,17 +906,17 @@ export default function PcControl() {
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <span className="text-[10px] font-bold text-slate-500">حديثًا:</span>
               {recentList.slice(0, 10).map((name) => (
-                <button key={name} type="button" disabled={!online || !!busyAction} onClick={() => runAction('فتح ملف حديث', async () => { const p = await execOut(`Join-Path $env:APPDATA 'Microsoft\\Windows\\Recent\\${name.replace(/'/g, "''")}.lnk'`); const path = String(p).trim().split(/\r?\n/).pop(); await pcDo({ op: 'app.launch', name: path }); return `فُتح: ${name}` })} className="max-w-[180px] truncate rounded-full border border-white/[0.09] bg-white/[0.03] px-2.5 py-1 text-[10px] font-semibold text-slate-200 hover:border-emerald-300/40" title={name}>{name}</button>
+                <button key={name} type="button" disabled={!online || !!busyAction} onClick={() => runAction('فتح ملف حديث', async () => { const p = await execOut(`Join-Path $env:APPDATA 'Microsoft\\Windows\\Recent\\${name.replace(/'/g, "''")}.lnk'`); const path = String(p).trim().split(/\r?\n/).pop(); await pcDo({ op: 'app.launch', name: path }); return `فُتح: ${name}` })} className="max-w-[180px] truncate rounded-full border border-black/[0.08] bg-black/[0.05] px-2.5 py-1 text-[10px] font-semibold text-slate-800 hover:border-emerald-300/40" title={name}>{name}</button>
               ))}
             </div>
           )}
           {!!appList.length && (
             <ul className="mt-2 space-y-1 max-h-52 overflow-y-auto scroll-thin">
               {appList.filter((a) => !appQuery.trim() || String(a.name || '').toLowerCase().includes(appQuery.trim().toLowerCase())).slice(0, 30).map((a) => (
-                <li key={a.appId + a.name} className="flex items-center gap-1.5 rounded-lg bg-white/[0.03] border border-white/[0.06] px-2 py-1.5">
+                <li key={a.appId + a.name} className="flex items-center gap-1.5 rounded-lg bg-black/[0.05] border border-black/[0.08] px-2 py-1.5">
                   <Icon name="AppWindow" size={11} className="shrink-0 text-slate-500" />
-                  <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-slate-100">{a.name}</span>
-                  <button type="button" disabled={!online || !!busyAction} onClick={() => runAction('تشغيل تطبيق', async () => { await pcDo({ op: 'app.launch', name: `shell:AppsFolder\\${a.appId}` }); return `شُغّل: ${a.name}` })} className="rounded-md bg-emerald-400/15 px-2 py-1 text-[10px] font-bold text-emerald-100 disabled:opacity-40">تشغيل</button>
+                  <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-slate-900">{a.name}</span>
+                  <button type="button" disabled={!online || !!busyAction} onClick={() => runAction('تشغيل تطبيق', async () => { await pcDo({ op: 'app.launch', name: `shell:AppsFolder\\${a.appId}` }); return `شُغّل: ${a.name}` })} className="rounded-md bg-emerald-400/15 px-2 py-1 text-[10px] font-bold text-emerald-700 disabled:opacity-40">تشغيل</button>
                 </li>
               ))}
             </ul>
@@ -924,22 +924,22 @@ export default function PcControl() {
           {!appList.length && <p className="mt-2 text-[10.5px] text-slate-500">اضغط «تحميل القائمة» لعرض كل تطبيقات Windows القابلة للبحث والتشغيل من هنا.</p>}
         </section>
 
-        <section className="mt-4 rounded-2xl border border-white/[0.08] bg-white/[0.02] p-4" aria-label="مكتبة الماكرو المسجلة">
+        <section className="mt-4 rounded-2xl border border-black/[0.08] bg-black/[0.05] p-4" aria-label="مكتبة الماكرو المسجلة">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-white"><Icon name="Repeat" size={14} className="text-emerald-300" /> مكتبة الماكرو</h2>
+            <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-slate-900"><Icon name="Repeat" size={14} className="text-emerald-700" /> مكتبة الماكرو</h2>
             <span className="text-[10px] text-slate-500">تُسجّل خطط المحادثة المنجزة تلقائيًا — شغّلها في أي وقت بضغطة</span>
           </div>
           {macros.length ? (
             <ul className="mt-2 space-y-1.5">
               {macros.map((m) => (
-                <li key={m.id} className="flex items-center gap-1.5 rounded-lg bg-white/[0.03] border border-white/[0.06] px-2 py-1.5">
-                  <Icon name="Zap" size={11} className="shrink-0 text-amber-300" />
+                <li key={m.id} className="flex items-center gap-1.5 rounded-lg bg-black/[0.05] border border-black/[0.08] px-2 py-1.5">
+                  <Icon name="Zap" size={11} className="shrink-0 text-amber-700" />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[11px] font-semibold text-slate-100">{m.name}</span>
+                    <span className="block truncate text-[11px] font-semibold text-slate-900">{m.name}</span>
                     <span className="block text-[9px] text-slate-500">{m.ops?.length || 0} خطوة · {m.at ? new Date(m.at).toLocaleDateString('ar-EG-u-nu-latn') : ''}</span>
                   </span>
                   <button type="button" disabled={!online} onClick={() => window.dispatchEvent(new CustomEvent('aios-run-macro', { detail: { id: m.id } }))} className="rounded-md bg-emerald-400 px-2 py-1 text-[10px] font-extrabold text-[#052e22] disabled:opacity-40">تشغيل</button>
-                  <button type="button" onClick={() => { const next = macros.filter((x) => x.id !== m.id); setMacros(next); try { localStorage.setItem('aios_deck_macros', JSON.stringify(next)) } catch { /* ignore */ } }} className="rounded-md bg-rose-500/15 px-2 py-1 text-[10px] font-bold text-rose-100">حذف</button>
+                  <button type="button" onClick={() => { const next = macros.filter((x) => x.id !== m.id); setMacros(next); try { localStorage.setItem('aios_deck_macros', JSON.stringify(next)) } catch { /* ignore */ } }} className="rounded-md bg-rose-500/15 px-2 py-1 text-[10px] font-bold text-rose-600">حذف</button>
                 </li>
               ))}
             </ul>
@@ -948,14 +948,14 @@ export default function PcControl() {
           )}
         </section>
 
-        <section className="mt-4 rounded-2xl border border-white/[0.08] bg-white/[0.02] p-4" aria-label="نموذج توليد الصور المحلي ComfyUI">
+        <section className="mt-4 rounded-2xl border border-black/[0.08] bg-black/[0.05] p-4" aria-label="نموذج توليد الصور المحلي ComfyUI">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="flex items-center gap-1.5 text-[14px] font-extrabold text-white"><Icon name="Image" size={15} className="text-emerald-300" /> نموذج الصور على جهازك (ComfyUI)</h2>
-            <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${comfyOnline ? 'bg-emerald-400/15 text-emerald-200' : 'bg-rose-500/15 text-rose-200'}`}>{comfyOnline ? 'متصل ويعمل' : 'غير متصل'}</span>
+            <h2 className="flex items-center gap-1.5 text-[14px] font-extrabold text-slate-900"><Icon name="Image" size={15} className="text-emerald-700" /> نموذج الصور على جهازك (ComfyUI)</h2>
+            <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${comfyOnline ? 'bg-emerald-400/15 text-emerald-700' : 'bg-rose-500/15 text-rose-600'}`}>{comfyOnline ? 'متصل ويعمل' : 'غير متصل'}</span>
             <span className="ms-auto flex flex-wrap gap-1.5">
               <button type="button" onClick={() => runAction('تشغيل ComfyUI', launchComfy)} disabled={!!busyAction} className="inline-flex items-center gap-1 rounded-lg bg-emerald-400 px-2.5 py-1.5 text-[10.5px] font-extrabold text-[#052e22] disabled:opacity-40"><Icon name="Play" size={11} /> تشغيل</button>
-              <button type="button" onClick={() => runAction('إيقاف ComfyUI', stopComfy)} disabled={!!busyAction} className="inline-flex items-center gap-1 rounded-lg border border-rose-400/30 bg-rose-500/10 px-2.5 py-1.5 text-[10.5px] font-bold text-rose-200 disabled:opacity-40"><Icon name="Square" size={11} /> إيقاف</button>
-              <button type="button" onClick={refreshComfy} className="inline-flex items-center gap-1 rounded-lg border border-white/[0.09] bg-white/[0.03] px-2.5 py-1.5 text-[10.5px] font-semibold text-slate-200"><Icon name="RefreshCw" size={11} /> فحص جديد</button>
+              <button type="button" onClick={() => runAction('إيقاف ComfyUI', stopComfy)} disabled={!!busyAction} className="inline-flex items-center gap-1 rounded-lg border border-rose-400/30 bg-rose-500/10 px-2.5 py-1.5 text-[10.5px] font-bold text-rose-600 disabled:opacity-40"><Icon name="Square" size={11} /> إيقاف</button>
+              <button type="button" onClick={refreshComfy} className="inline-flex items-center gap-1 rounded-lg border border-black/[0.08] bg-black/[0.05] px-2.5 py-1.5 text-[10.5px] font-semibold text-slate-800"><Icon name="RefreshCw" size={11} /> فحص جديد</button>
             </span>
           </div>
           <p className="mt-1 text-[11px] leading-relaxed text-slate-500" dir="ltr">
@@ -966,7 +966,7 @@ export default function PcControl() {
           </p>
           {!!comfyModels.length && (
             <div className="mt-2 flex flex-wrap gap-1.5">
-              {comfyModels.map((m) => <span key={m} dir="ltr" className="rounded-full bg-emerald-400/10 px-2 py-0.5 font-mono text-[10px] text-emerald-100">{m}</span>)}
+              {comfyModels.map((m) => <span key={m} dir="ltr" className="rounded-full bg-emerald-400/10 px-2 py-0.5 font-mono text-[10px] text-emerald-700">{m}</span>)}
             </div>
           )}
           <div className="mt-3 flex flex-wrap gap-1.5">
@@ -975,7 +975,7 @@ export default function PcControl() {
               onChange={(e) => setImgPrompt(e.target.value)}
               placeholder="وصف الصورة التجريبية (الإنجليزية أدق غالبًا)…"
               aria-label="وصف الصورة التجريبية"
-              className="field min-w-[220px] flex-1 rounded-xl px-3 py-2 text-[12px] text-slate-100 outline-none"
+              className="field min-w-[220px] flex-1 rounded-xl px-3 py-2 text-[12px] text-slate-900 outline-none"
             />
             <button type="button" onClick={generateTestImage} disabled={!!comfyBusy} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-4 py-2 text-[12px] font-extrabold text-[#052e22] shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-300 disabled:opacity-40">
               <Icon name={comfyBusy === 'gen' ? 'Loader2' : 'Sparkles'} size={13} className={comfyBusy === 'gen' ? 'animate-spin' : ''} /> ولّد صورة تجريبية
@@ -983,7 +983,7 @@ export default function PcControl() {
           </div>
           {!!imgUrl && (
             <div className="mt-3">
-              <img src={imgUrl} alt="صورة مولدة بنموذج جهازك المحلي" className="w-full max-w-xl rounded-xl border border-white/10" />
+              <img src={imgUrl} alt="صورة مولدة بنموذج جهازك المحلي" className="w-full max-w-xl rounded-xl border border-black/10" />
               <button
                 type="button"
                 onClick={async () => {
@@ -994,7 +994,7 @@ export default function PcControl() {
                     pushToast('نُزّلت الصورة', 'ok')
                   } catch { pushToast('تعذّر تنزيل الصورة', 'warn') }
                 }}
-                className="mt-2 inline-flex items-center gap-1.5 rounded-xl border border-white/[0.09] bg-white/[0.03] px-3 py-1.5 text-[11px] font-semibold text-slate-200"
+                className="mt-2 inline-flex items-center gap-1.5 rounded-xl border border-black/[0.08] bg-black/[0.05] px-3 py-1.5 text-[11px] font-semibold text-slate-800"
               >
                 <Icon name="Download" size={11} /> تنزيل الصورة
               </button>

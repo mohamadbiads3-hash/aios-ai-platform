@@ -56,27 +56,27 @@ function CodeBlock({ lang, code, streaming }) {
   const mount = document.getElementById('app-shell') || document.body
 
   return (
-    <div className="my-3 rounded-2xl overflow-hidden border border-white/10 bg-[#0A0F1C]/90">
-      <div className="flex items-center justify-between gap-2 px-3 py-2 bg-white/[0.03] border-b border-white/[0.07]">
-        <span className="text-[11px] tracking-wide text-slate-400 font-mono uppercase ltr">{lang || 'code'}</span>
+    <div className="my-3 rounded-2xl overflow-hidden border border-black/10 bg-[#ffffff]/90">
+      <div className="flex items-center justify-between gap-2 px-3 py-2 bg-black/[0.05] border-b border-black/[0.08]">
+        <span className="text-[11px] tracking-wide text-slate-500 font-mono uppercase ltr">{lang || 'code'}</span>
         <div className="flex items-center gap-1">
           {isHtml && (
             <button
               onClick={() => setRunning(true)}
-              className="flex items-center gap-1 text-[11px] px-2 py-1 rounded-lg text-emerald-300 hover:bg-emerald-400/10 transition-colors"
+              className="flex items-center gap-1 text-[11px] px-2 py-1 rounded-lg text-emerald-700 hover:bg-emerald-400/10 transition-colors"
             >
               <Icon name="Play" size={12} /> تشغيل
             </button>
           )}
           <button
             onClick={copy}
-            className="flex items-center gap-1 text-[11px] px-2 py-1 rounded-lg text-slate-300 hover:bg-white/10 transition-colors"
+            className="flex items-center gap-1 text-[11px] px-2 py-1 rounded-lg text-slate-700 hover:bg-black/[0.06] transition-colors"
           >
             <Icon name={copied ? 'Check' : 'Copy'} size={12} /> {copied ? 'تم النسخ' : 'نسخ'}
           </button>
         </div>
       </div>
-      <pre className="codeblock p-3 overflow-x-auto scroll-thin max-h-[440px] overflow-y-auto text-slate-200">
+      <pre className="codeblock p-3 overflow-x-auto scroll-thin max-h-[440px] overflow-y-auto text-slate-800">
         <code>{highlight(code)}{streaming ? <span className="caret" /> : null}</code>
       </pre>
       {running && createPortal(
@@ -85,9 +85,9 @@ function CodeBlock({ lang, code, streaming }) {
             className="glass rounded-2xl w-full max-w-5xl h-[82vh] flex flex-col overflow-hidden anim-pop"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 shrink-0">
-              <span className="text-sm font-semibold text-slate-200">تنفيذ مباشر للكود</span>
-              <button onClick={() => setRunning(false)} className="p-1.5 rounded-lg hover:bg-white/10 text-slate-400">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-black/10 shrink-0">
+              <span className="text-sm font-semibold text-slate-800">تنفيذ مباشر للكود</span>
+              <button onClick={() => setRunning(false)} className="p-1.5 rounded-lg hover:bg-black/[0.06] text-slate-500">
                 <Icon name="X" size={16} />
               </button>
             </div>
@@ -125,7 +125,7 @@ function inlineNodes(text, keyBase = 'i') {
       if (img && /^(https?:|data:image\/)/i.test(img[2])) {
         return (
           <span key={key} className="my-2 block">
-            <img src={img[2]} alt={img[1] || ''} loading="lazy" className="max-h-64 w-auto max-w-full rounded-xl border border-white/10 object-cover" />
+            <img src={img[2]} alt={img[1] || ''} loading="lazy" className="max-h-64 w-auto max-w-full rounded-xl border border-black/10 object-cover" />
             {img[1] && <span className="mt-1 block text-center text-[10px] text-slate-500">{img[1]}</span>}
           </span>
         )

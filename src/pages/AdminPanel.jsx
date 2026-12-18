@@ -58,14 +58,14 @@ function kb(n) {
   return n > 1048576 ? `${(n / 1048576).toFixed(2)} م.ب` : `${(n / 1024).toFixed(1)} ك.ب`
 }
 
-function Tile({ icon, label, value, hint, tone = 'text-indigo-300' }) {
+function Tile({ icon, label, value, hint, tone = 'text-indigo-700' }) {
   return (
     <div className="admin-tile p-3">
       <div className="flex items-center gap-1.5 mb-1">
         <Icon name={icon} size={12} className={tone} />
         <span className="text-[9.5px] text-slate-500">{label}</span>
       </div>
-      <p className="text-[18px] font-extrabold text-slate-100 leading-none">{value}</p>
+      <p className="text-[18px] font-extrabold text-slate-900 leading-none">{value}</p>
       {hint && <p className="text-[9px] text-slate-500 mt-1 leading-relaxed">{hint}</p>}
     </div>
   )
@@ -197,7 +197,10 @@ function FilesTab({ pushToast }) {
 
   const importFromBuilder = async () => {
     try {
-      const row = await db.get('projects', 'builder')
+      // منشئ التطبيقات الجديد يحفظ كل مشروع بمعرّفه الخاص؛ نستورد أحدث مشروع
+      // عدّلته. (المعرّف القديم الثابت 'builder' لم يعد يُكتب.)
+      const rows = await db.select('projects', {}, { order: '-updatedAt', limit: 1 })
+      const row = rows?.[0] || null
       const list = Array.isArray(row?.files) ? row.files : []
       if (!list.length) { pushToast('لا ملفات في مشروع الاستوديو بعد', 'warn'); return }
       for (const f of list) {
@@ -335,10 +338,10 @@ ${draft.slice(0, 24000)}`
   return (
     <div className="grid lg:grid-cols-[260px,1fr] gap-3">
       {/* قائمة الملفات */}
-      <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-2.5 flex flex-col max-h-[560px]">
+      <div className="rounded-2xl border border-black/[0.08] bg-black/[0.05] p-2.5 flex flex-col max-h-[560px]">
         <div className="flex items-center gap-1.5 mb-2">
-          <Icon name="FolderTree" size={13} className="text-indigo-300" />
-          <span className="text-[11.5px] font-bold text-slate-100">ملفات الموقع</span>
+          <Icon name="FolderTree" size={13} className="text-indigo-700" />
+          <span className="text-[11.5px] font-bold text-slate-900">ملفات الموقع</span>
           <span className="chip ms-auto">{files.length}</span>
         </div>
         <div className="field rounded-lg flex items-center gap-1.5 px-2 py-1.5 mb-1.5">
@@ -347,22 +350,22 @@ ${draft.slice(0, 24000)}`
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="بحث في الأسماء والمحتوى…"
-            className="bg-transparent outline-none w-full text-[11px] text-slate-200 placeholder:text-slate-500"
+            className="bg-transparent outline-none w-full text-[11px] text-slate-800 placeholder:text-slate-500"
           />
         </div>
         <div className="flex gap-1 mb-1.5">
-          <button onClick={() => setShowNew((v) => !v)} className="flex-1 text-[10px] px-2 py-1.5 rounded-lg btn-primary text-white font-semibold flex items-center justify-center gap-1">
+          <button onClick={() => setShowNew((v) => !v)} className="flex-1 text-[10px] px-2 py-1.5 rounded-lg btn-primary text-slate-900 font-semibold flex items-center justify-center gap-1">
             <Icon name="FilePlus2" size={10} /> ملف جديد
           </button>
-          <button onClick={importFromBuilder} className="text-[10px] px-2 py-1.5 rounded-lg border border-white/10 text-slate-300 hover:bg-white/[0.06] flex items-center gap-1" title="استيراد ملفات مشروع الاستوديو">
+          <button onClick={importFromBuilder} className="text-[10px] px-2 py-1.5 rounded-lg border border-black/10 text-slate-700 hover:bg-black/[0.05] flex items-center gap-1" title="استيراد ملفات مشروع الاستوديو">
             <Icon name="UploadCloud" size={10} /> استيراد
           </button>
         </div>
         <div className="flex gap-1 mb-1.5">
-          <button onClick={() => importRef.current?.click()} className="flex-1 text-[9.5px] px-1.5 py-1 rounded-lg border border-white/10 text-slate-300 hover:bg-white/[0.06] flex items-center justify-center gap-1">
+          <button onClick={() => importRef.current?.click()} className="flex-1 text-[9.5px] px-1.5 py-1 rounded-lg border border-black/10 text-slate-700 hover:bg-black/[0.05] flex items-center justify-center gap-1">
             <Icon name="UploadCloud" size={9} /> من جهازي
           </button>
-          <button onClick={downloadAll} className="flex-1 text-[9.5px] px-1.5 py-1 rounded-lg border border-white/10 text-slate-300 hover:bg-white/[0.06] flex items-center justify-center gap-1">
+          <button onClick={downloadAll} className="flex-1 text-[9.5px] px-1.5 py-1 rounded-lg border border-black/10 text-slate-700 hover:bg-black/[0.05] flex items-center justify-center gap-1">
             <Icon name="Download" size={9} /> تحميل الكل
           </button>
           <input
@@ -381,9 +384,9 @@ ${draft.slice(0, 24000)}`
               onKeyDown={(e) => { if (e.key === 'Enter') createFile() }}
               placeholder="style.css"
               dir="ltr"
-              className="field rounded-lg flex-1 px-2 py-1.5 text-[11px] text-slate-100 outline-none ltr text-left"
+              className="field rounded-lg flex-1 px-2 py-1.5 text-[11px] text-slate-900 outline-none ltr text-left"
             />
-            <button onClick={createFile} className="text-[10px] px-2 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-100 border border-emerald-400/25">إنشاء</button>
+            <button onClick={createFile} className="text-[10px] px-2 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-700 border border-emerald-400/25">إنشاء</button>
           </div>
         )}
 
@@ -401,7 +404,7 @@ ${draft.slice(0, 24000)}`
             <button
               key={f.id}
               onClick={() => setActiveId(f.id)}
-              className={`w-full text-right flex items-center gap-1.5 px-2 py-1.5 rounded-lg transition-colors ${f.id === activeId ? 'bg-indigo-500/15 text-slate-100 border border-indigo-400/25' : 'text-slate-400 hover:bg-white/[0.05] border border-transparent'}`}
+              className={`w-full text-right flex items-center gap-1.5 px-2 py-1.5 rounded-lg transition-colors ${f.id === activeId ? 'bg-indigo-500/15 text-slate-900 border border-indigo-400/25' : 'text-slate-500 hover:bg-black/[0.05] border border-transparent'}`}
             >
               <Icon name={isCodeName(f.name) ? 'FileCode2' : 'FileText'} size={11} className="shrink-0" />
               <span className="min-w-0 flex-1">
@@ -415,33 +418,33 @@ ${draft.slice(0, 24000)}`
       </div>
 
       {/* المحرر */}
-      <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] flex flex-col min-h-[420px]">
+      <div className="rounded-2xl border border-black/[0.08] bg-black/[0.05] flex flex-col min-h-[420px]">
         {active ? (
           <>
-            <div className="shrink-0 flex flex-wrap items-center gap-1.5 px-2.5 py-2 border-b border-white/[0.06]">
-              <Icon name="Pencil" size={12} className="text-indigo-300" />
-              <span className="text-[11.5px] font-bold text-slate-100 ltr" dir="ltr">{active.name}</span>
+            <div className="shrink-0 flex flex-wrap items-center gap-1.5 px-2.5 py-2 border-b border-black/[0.08]">
+              <Icon name="Pencil" size={12} className="text-indigo-700" />
+              <span className="text-[11.5px] font-bold text-slate-900 ltr" dir="ltr">{active.name}</span>
               {dirty && <span className="chip chip-accent">غير محفوظ</span>}
-              {!dirty && saveStatus === 'pending' && <span className="text-[9px] text-amber-300" role="status">سيُحفظ تلقائياً…</span>}
-              {saveStatus === 'saving' && <span className="text-[9px] text-indigo-300" role="status" aria-live="polite">جارٍ الحفظ…</span>}
-              {saveStatus === 'saved' && <span className="text-[9px] text-emerald-300" role="status">تم الحفظ</span>}
-              {saveStatus === 'error' && <span className="text-[9px] text-rose-300" role="alert">فشل الحفظ — أعد المحاولة</span>}
+              {!dirty && saveStatus === 'pending' && <span className="text-[9px] text-amber-700" role="status">سيُحفظ تلقائياً…</span>}
+              {saveStatus === 'saving' && <span className="text-[9px] text-indigo-700" role="status" aria-live="polite">جارٍ الحفظ…</span>}
+              {saveStatus === 'saved' && <span className="text-[9px] text-emerald-700" role="status">تم الحفظ</span>}
+              {saveStatus === 'error' && <span className="text-[9px] text-rose-600" role="alert">فشل الحفظ — أعد المحاولة</span>}
               <span className="text-[9px] text-slate-500">{lines} سطر · {kb(draft.length)}</span>
               <div className="flex-1" />
-              <button onClick={() => renameFile(active)} className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06]" title="تغيير الاسم">
+              <button onClick={() => renameFile(active)} className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-black/[0.05]" title="تغيير الاسم">
                 <Icon name="Type" size={12} />
               </button>
-              <button onClick={() => download(active)} className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06]" title="تحميل">
+              <button onClick={() => download(active)} className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-black/[0.05]" title="تحميل">
                 <Icon name="Download" size={12} />
               </button>
               <button
                 onClick={saveNow}
                 disabled={saveStatus === 'saving'}
-                className="text-[10px] px-2 py-1 rounded-lg btn-primary text-white font-semibold flex items-center gap-1"
+                className="text-[10px] px-2 py-1 rounded-lg btn-primary text-slate-900 font-semibold flex items-center gap-1"
               >
                 <Icon name="Save" size={11} /> حفظ
               </button>
-              <button onClick={() => removeFile(active)} className="p-1.5 rounded-lg text-slate-500 hover:text-rose-300 hover:bg-rose-500/10" title="حذف">
+              <button onClick={() => removeFile(active)} className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-500/10" title="حذف">
                 <Icon name="Trash2" size={12} />
               </button>
             </div>
@@ -457,15 +460,15 @@ ${draft.slice(0, 24000)}`
               }}
               dir="ltr"
               spellCheck={false}
-              className="codeblock flex-1 w-full bg-[#050810] text-slate-200 p-3 outline-none resize-none scroll-thin min-h-[240px]"
+              className="codeblock flex-1 w-full bg-[#f8fafc] text-slate-800 p-3 outline-none resize-none scroll-thin min-h-[240px]"
               style={{ fontSize: 12.5, lineHeight: 1.75 }}
             />
 
             {/* مساعد الذكاء الاصطناعي */}
-            <div className="shrink-0 border-t border-white/[0.06] p-2.5 space-y-1.5">
+            <div className="shrink-0 border-t border-black/[0.08] p-2.5 space-y-1.5">
               <div className="flex items-center gap-1.5">
-                <Icon name="Sparkles" size={12} className="text-violet-300" />
-                <span className="text-[10.5px] font-bold text-slate-300">عدّل هذا الملف بالذكاء الاصطناعي</span>
+                <Icon name="Sparkles" size={12} className="text-violet-700" />
+                <span className="text-[10.5px] font-bold text-slate-700">عدّل هذا الملف بالذكاء الاصطناعي</span>
                 <span className="text-[9px] text-slate-500 ms-auto">يكتب الملف كاملاً بعد التعديل</span>
               </div>
               <div className="flex gap-1.5">
@@ -474,12 +477,12 @@ ${draft.slice(0, 24000)}`
                   onChange={(e) => setAiPrompt(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') runAi('rewrite') }}
                   placeholder="مثال: أضف وضعاً ليلياً واجعل التصميم متجاوباً"
-                  className="field rounded-lg flex-1 px-2 py-1.5 text-[11px] text-slate-100 outline-none"
+                  className="field rounded-lg flex-1 px-2 py-1.5 text-[11px] text-slate-900 outline-none"
                 />
                 <button
                   onClick={() => runAi('rewrite')}
                   disabled={aiBusy}
-                  className="text-[10px] px-2.5 py-1.5 rounded-lg btn-primary text-white font-semibold flex items-center gap-1 disabled:opacity-50"
+                  className="text-[10px] px-2.5 py-1.5 rounded-lg btn-primary text-slate-900 font-semibold flex items-center gap-1 disabled:opacity-50"
                 >
                   {aiBusy ? <Icon name="Loader2" size={11} className="animate-spin" /> : <Icon name="Wand2" size={11} />}
                   طبّق
@@ -487,7 +490,7 @@ ${draft.slice(0, 24000)}`
                 <button
                   onClick={() => runAi('explain')}
                   disabled={aiBusy}
-                  className="text-[10px] px-2 py-1.5 rounded-lg border border-white/10 text-slate-300 hover:bg-white/[0.06] disabled:opacity-50"
+                  className="text-[10px] px-2 py-1.5 rounded-lg border border-black/10 text-slate-700 hover:bg-black/[0.05] disabled:opacity-50"
                 >
                   اشرح
                 </button>
@@ -501,10 +504,10 @@ ${draft.slice(0, 24000)}`
           </>
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center gap-2 px-5 text-center">
-            <div className="w-12 h-12 rounded-2xl border border-white/10 bg-white/[0.03] flex items-center justify-center">
+            <div className="w-12 h-12 rounded-2xl border border-black/10 bg-black/[0.05] flex items-center justify-center">
               <Icon name="FolderTree" size={20} className="text-slate-600" />
             </div>
-            <p className="text-[11.5px] font-semibold text-slate-300">اختر ملفاً من القائمة</p>
+            <p className="text-[11.5px] font-semibold text-slate-700">اختر ملفاً من القائمة</p>
             <p className="text-[10px] text-slate-500 leading-relaxed max-w-[300px]">
               تُحفظ ملفاتك هنا في حسابك، وتُحرَّر يدوياً أو بالذكاء الاصطناعي، وتُحمَّل كملفات جاهزة.
             </p>
@@ -566,18 +569,18 @@ function ModelsTab({ pushToast }) {
 
   return (
     <div className="space-y-3">
-      <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3">
+      <div className="rounded-2xl border border-black/[0.08] bg-black/[0.05] p-3">
         <div className="flex items-center gap-2 mb-2">
-          <Icon name="Cpu" size={13} className="text-indigo-300" />
-          <h3 className="text-[12px] font-bold text-slate-100">النماذج المثبّتة على جهازك</h3>
+          <Icon name="Cpu" size={13} className="text-indigo-700" />
+          <h3 className="text-[12px] font-bold text-slate-900">النماذج المثبّتة على جهازك</h3>
           <span className="chip">{ollama.models.length}</span>
-          <button onClick={() => refreshOllama()} className="ms-auto text-[10px] text-indigo-300 flex items-center gap-1">
+          <button onClick={() => refreshOllama()} className="ms-auto text-[10px] text-indigo-700 flex items-center gap-1">
             <Icon name="RefreshCw" size={10} /> تحديث
           </button>
         </div>
         {ollama.models.length === 0 ? (
           <div className="rounded-xl border border-amber-400/20 bg-amber-400/[0.06] px-2.5 py-2">
-            <p className="text-[10.5px] text-amber-100 leading-relaxed">
+            <p className="text-[10.5px] text-amber-700 leading-relaxed">
               لا نماذج مكتشفة. إن كان Ollama يعمل فعلاً فالمتصفح يمنع قراءة رده — استخدم «ربط الكمبيوتر بثوانٍ» في تبويب الاتصال،
               وسيمرّر الطلبات تلقائياً.
             </p>
@@ -585,14 +588,14 @@ function ModelsTab({ pushToast }) {
         ) : (
           <div className="space-y-1">
             {ollama.models.map((m) => (
-              <div key={m.name} className="flex items-center gap-2 px-2 py-1.5 rounded-lg border border-white/[0.06] bg-white/[0.02]">
-                <Icon name="Cpu" size={11} className="text-indigo-300 shrink-0" />
-                <span className="text-[11px] text-slate-100 ltr flex-1 truncate" dir="ltr">{m.name}</span>
+              <div key={m.name} className="flex items-center gap-2 px-2 py-1.5 rounded-lg border border-black/[0.08] bg-black/[0.05]">
+                <Icon name="Cpu" size={11} className="text-indigo-700 shrink-0" />
+                <span className="text-[11px] text-slate-900 ltr flex-1 truncate" dir="ltr">{m.name}</span>
                 <span className="text-[9.5px] text-slate-500">{formatBytes(m.size)}</span>
-                <button onClick={() => setSettings({ provider: 'local', localModel: m.name })} className="p-1 text-slate-500 hover:text-indigo-300" title="استخدام">
+                <button onClick={() => setSettings({ provider: 'local', localModel: m.name })} className="p-1 text-slate-500 hover:text-indigo-700" title="استخدام">
                   <Icon name="Play" size={11} />
                 </button>
-                <button onClick={() => removeModel(m.name)} className="p-1 text-slate-500 hover:text-rose-300" title="حذف">
+                <button onClick={() => removeModel(m.name)} className="p-1 text-slate-500 hover:text-rose-600" title="حذف">
                   <Icon name="Trash2" size={11} />
                 </button>
               </div>
@@ -601,10 +604,10 @@ function ModelsTab({ pushToast }) {
         )}
       </div>
 
-      <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3">
+      <div className="rounded-2xl border border-black/[0.08] bg-black/[0.05] p-3">
         <div className="flex items-center gap-2 mb-2">
-          <Icon name="Smartphone" size={13} className="text-emerald-300" />
-          <h3 className="text-[12px] font-bold text-slate-100">نماذج خفيفة للأجهزة المحدودة</h3>
+          <Icon name="Smartphone" size={13} className="text-emerald-700" />
+          <h3 className="text-[12px] font-bold text-slate-900">نماذج خفيفة للأجهزة المحدودة</h3>
         </div>
         <p className="text-[10px] text-slate-500 leading-relaxed mb-2">
           نماذج بحجم صغير (أقل من ٢ ج.ب) تعمل على الحواسيب المتوسطة والأجهزة الضعيفة — وهي الأكثر نجاحاً في التنزيل.
@@ -614,29 +617,29 @@ function ModelsTab({ pushToast }) {
             const pull = pulls[m.name]
             const has = installed.has(m.name)
             return (
-              <div key={m.name} className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-2">
+              <div key={m.name} className="rounded-xl border border-black/[0.08] bg-black/[0.05] p-2">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-[11px] font-bold text-slate-100 flex-1 truncate">{m.title}</span>
-                  {has ? <Icon name="Check" size={11} className="text-emerald-400" /> : <span className="chip">{m.gb} ج.ب</span>}
+                  <span className="text-[11px] font-bold text-slate-900 flex-1 truncate">{m.title}</span>
+                  {has ? <Icon name="Check" size={11} className="text-emerald-600" /> : <span className="chip">{m.gb} ج.ب</span>}
                 </div>
                 <p className="text-[9.5px] text-slate-500 mt-0.5 ltr text-right" dir="ltr">{m.name}</p>
-                <p className="text-[9.5px] text-slate-400 leading-relaxed mt-1">{m.desc}</p>
+                <p className="text-[9.5px] text-slate-500 leading-relaxed mt-1">{m.desc}</p>
                 {pull ? (
                   <div className="mt-1.5">
                     <div className="flex items-center justify-between text-[9px] mb-0.5">
-                      <span className={pull.error ? 'text-rose-300 truncate' : 'text-slate-400 truncate'}>{pull.error || pull.status}</span>
-                      <span className="text-indigo-300 font-mono">{pull.percent || 0}%</span>
+                      <span className={pull.error ? 'text-rose-600 truncate' : 'text-slate-500 truncate'}>{pull.error || pull.status}</span>
+                      <span className="text-indigo-700 font-mono">{pull.percent || 0}%</span>
                     </div>
                     <div className="bar"><span style={{ width: `${Math.max(pull.percent || 0, 2)}%`, backgroundColor: pull.error ? '#E11D48' : undefined, backgroundImage: pull.error ? 'none' : undefined }} /></div>
                     {pull.active && (
-                      <button onClick={() => ctrls.current[m.name]?.abort()} className="mt-1 text-[9px] text-rose-300">إلغاء</button>
+                      <button onClick={() => ctrls.current[m.name]?.abort()} className="mt-1 text-[9px] text-rose-600">إلغاء</button>
                     )}
                   </div>
                 ) : (
                   <button
                     onClick={() => startPull(m.name, { title: m.title })}
                     disabled={has}
-                    className={`mt-1.5 w-full py-1.5 rounded-lg text-[10px] font-semibold flex items-center justify-center gap-1 ${has ? 'bg-white/[0.04] text-slate-500' : 'btn-primary text-white'}`}
+                    className={`mt-1.5 w-full py-1.5 rounded-lg text-[10px] font-semibold flex items-center justify-center gap-1 ${has ? 'bg-black/[0.05] text-slate-500' : 'btn-primary text-slate-900'}`}
                   >
                     <Icon name={has ? 'Check' : 'Download'} size={10} /> {has ? 'مثبّت' : 'تنزيل'}
                   </button>
@@ -647,10 +650,10 @@ function ModelsTab({ pushToast }) {
         </div>
       </div>
 
-      <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3">
+      <div className="rounded-2xl border border-black/[0.08] bg-black/[0.05] p-3">
         <div className="flex items-center gap-2 mb-2">
-          <Icon name="Download" size={13} className="text-indigo-300" />
-          <h3 className="text-[12px] font-bold text-slate-100">تنزيل أي نموذج بالاسم</h3>
+          <Icon name="Download" size={13} className="text-indigo-700" />
+          <h3 className="text-[12px] font-bold text-slate-900">تنزيل أي نموذج بالاسم</h3>
         </div>
         <div className="flex gap-1.5">
           <input
@@ -659,17 +662,17 @@ function ModelsTab({ pushToast }) {
             onKeyDown={(e) => { if (e.key === 'Enter') startPull(custom) }}
             placeholder="qwen2.5:7b"
             dir="ltr"
-            className="field rounded-lg flex-1 px-2 py-1.5 text-[11px] text-slate-100 outline-none ltr text-left"
+            className="field rounded-lg flex-1 px-2 py-1.5 text-[11px] text-slate-900 outline-none ltr text-left"
           />
-          <button onClick={() => startPull(custom)} disabled={!custom.trim()} className="text-[10.5px] px-3 rounded-lg btn-primary text-white font-semibold disabled:opacity-40">
+          <button onClick={() => startPull(custom)} disabled={!custom.trim()} className="text-[10.5px] px-3 rounded-lg btn-primary text-slate-900 font-semibold disabled:opacity-40">
             تنزيل
           </button>
         </div>
         {pulls[custom.trim()] && (
           <div className="mt-1.5">
             <div className="flex items-center justify-between text-[9px] mb-0.5">
-              <span className="text-slate-400 truncate">{pulls[custom.trim()].error || pulls[custom.trim()].status}</span>
-              <span className="text-indigo-300 font-mono">{pulls[custom.trim()].percent || 0}%</span>
+              <span className="text-slate-500 truncate">{pulls[custom.trim()].error || pulls[custom.trim()].status}</span>
+              <span className="text-indigo-700 font-mono">{pulls[custom.trim()].percent || 0}%</span>
             </div>
             <div className="bar"><span style={{ width: `${Math.max(pulls[custom.trim()].percent || 0, 2)}%` }} /></div>
           </div>
@@ -758,10 +761,10 @@ function CloudTab() {
 
   return (
     <div className="space-y-3">
-      <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3">
+      <div className="rounded-2xl border border-black/[0.08] bg-black/[0.05] p-3">
         <div className="flex items-center gap-2 mb-1">
-          <Icon name="Cloud" size={13} className="text-sky-300" />
-          <h3 className="text-[12px] font-bold text-slate-100">مسارات النماذج السحابية</h3>
+          <Icon name="Cloud" size={13} className="text-sky-700" />
+          <h3 className="text-[12px] font-bold text-slate-900">مسارات النماذج السحابية</h3>
           <span className="chip ms-auto">بلا مفاتيح</span>
         </div>
         <p className="text-[10px] text-slate-500 leading-relaxed mb-2.5">
@@ -774,31 +777,31 @@ function CloudTab() {
               <button
                 key={p.id}
                 onClick={() => { setSettings({ cloudProfile: p.id, provider: 'cloud' }); pushToast(`المسار السحابي: ${p.name}`, 'ok') }}
-                className={`text-right p-2.5 rounded-xl border transition-all ${on ? 'border-sky-400/45 bg-sky-500/[0.12]' : 'border-white/[0.07] hover:bg-white/[0.05]'}`}
+                className={`text-right p-2.5 rounded-xl border transition-all ${on ? 'border-sky-400/45 bg-sky-500/[0.12]' : 'border-black/[0.08] hover:bg-black/[0.05]'}`}
               >
                 <div className="flex items-center gap-1.5 mb-0.5">
-                  <Icon name={p.icon} size={12} className={on ? 'text-sky-300' : 'text-slate-400'} />
-                  <span className="text-[11px] font-bold text-slate-100">{p.name}</span>
-                  {on && <Icon name="Check" size={11} className="text-sky-300 ms-auto" />}
+                  <Icon name={p.icon} size={12} className={on ? 'text-sky-700' : 'text-slate-500'} />
+                  <span className="text-[11px] font-bold text-slate-900">{p.name}</span>
+                  {on && <Icon name="Check" size={11} className="text-sky-700 ms-auto" />}
                 </div>
-                <p className="text-[9.5px] text-slate-400 leading-relaxed">{p.desc}</p>
+                <p className="text-[9.5px] text-slate-500 leading-relaxed">{p.desc}</p>
               </button>
             )
           })}
         </div>
         <p className="text-[9.5px] text-slate-500 mt-2 leading-relaxed">
-          النشط الآن: <span className="text-slate-300">{active.name}</span> — يُطبَّق تلقائياً على كل رد سحابي.
+          النشط الآن: <span className="text-slate-700">{active.name}</span> — يُطبَّق تلقائياً على كل رد سحابي.
         </p>
       </div>
 
-      <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3">
+      <div className="rounded-2xl border border-black/[0.08] bg-black/[0.05] p-3">
         <div className="flex items-center gap-2 mb-1">
-          <Icon name="Server" size={13} className="text-emerald-300" />
-          <h3 className="text-[12px] font-bold text-slate-100">الحاسوب السحابي المجاني الحالي (يبقى الآن)</h3>
+          <Icon name="Server" size={13} className="text-emerald-700" />
+          <h3 className="text-[12px] font-bold text-slate-900">الحاسوب السحابي المجاني الحالي (يبقى الآن)</h3>
           <span className="chip ms-auto">يبقى الآن</span>
         </div>
         <p className="text-[10px] text-slate-500 leading-relaxed mb-2">
-          يبقى هذا الخيار الحالي لاستضافة المنصة: <b className="text-slate-200">Oracle Cloud Always Free — VM.Standard.A1.Flex</b>،
+          يبقى هذا الخيار الحالي لاستضافة المنصة: <b className="text-slate-800">Oracle Cloud Always Free — VM.Standard.A1.Flex</b>،
           بحدود Always Free الرسمية الحالية (1,500 ساعة OCPU و9,000 ساعة GB شهريًا، أي عمليًا حتى 2 OCPU و12GB).
           حاسوب افتراضي ARM دائم على مدار الساعة، مناسب لواجهة AIOS وواجهاتها الخادمية على منفذ واحد.
           يحتاج بطاقة تحقق من الهوية عند إنشاء الحساب، ولا تُخصم مبالغ من الطبقة المجانية عند الالتزام بالحدود.
@@ -810,15 +813,15 @@ function CloudTab() {
             ['التخزين', 'حتى 200GB Block Volume'],
             ['النقل', 'حتى 10TB شهرياً'],
           ].map(([label, value]) => (
-            <div key={label} className="rounded-xl border border-white/[0.06] bg-black/20 px-2.5 py-2">
-              <p className="text-[9px] font-bold text-emerald-200/80">{label}</p>
-              <p className="text-[10.5px] font-semibold text-slate-100 mt-0.5 leading-relaxed">{value}</p>
+            <div key={label} className="rounded-xl border border-black/[0.08] bg-slate-100 px-2.5 py-2">
+              <p className="text-[9px] font-bold text-emerald-700/80">{label}</p>
+              <p className="text-[10.5px] font-semibold text-slate-900 mt-0.5 leading-relaxed">{value}</p>
             </div>
           ))}
         </div>
-        <div className="rounded-xl border border-white/[0.06] bg-black/20 p-2.5 mb-2">
-          <p className="text-[10px] text-slate-300 font-bold mb-1">ما الذي سيعمل عليه؟</p>
-          <ul className="list-disc ps-5 space-y-1 text-[10px] text-slate-400 leading-relaxed">
+        <div className="rounded-xl border border-black/[0.08] bg-slate-100 p-2.5 mb-2">
+          <p className="text-[10px] text-slate-700 font-bold mb-1">ما الذي سيعمل عليه؟</p>
+          <ul className="list-disc ps-5 space-y-1 text-[10px] text-slate-500 leading-relaxed">
             <li>واجهة المنصة المبنية (<span className="font-mono" dir="ltr">dist</span>) وخادم Express عبر <span className="font-mono" dir="ltr">/healthz</span> و<span className="font-mono" dir="ltr">/api/*</span>.</li>
             <li>حزمة النشر الجاهزة في <span className="font-mono" dir="ltr">deploy/</span>: Dockerfile متعدد المراحل + docker-compose + دليل عربي كامل.</li>
             <li>لن تستضيف السحابة: جسر التحكم بالكمبيوتر (8090)، Ollama، أو ComfyUI — هذه تبقى على جهاز المستخدم لأسباب الصلاحيات والخصوصية.</li>
@@ -827,9 +830,9 @@ function CloudTab() {
           </ul>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          <button type="button" onClick={cloudHealth} disabled={cloudChecking} className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300/25 bg-emerald-400/[0.08] px-2.5 py-1.5 text-[11px] font-bold text-emerald-200 hover:bg-emerald-400/[0.16] disabled:opacity-50"><Icon name="Activity" size={11} /> {cloudChecking ? 'جارٍ الفحص…' : 'فحص صحة الخادم الآن'}</button>
-          <button type="button" onClick={copyDeployCommand} className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-[11px] font-bold text-slate-200 hover:bg-white/[0.07]"><Icon name="Copy" size={11} /> نسخ أمر النشر</button>
-          {cloudStatus ? <span className="text-[10.5px] text-slate-300" role="status">{cloudStatus}{cloudCheckedAt ? ` · فُحص ${cloudCheckedAt}` : ''}</span> : null}
+          <button type="button" onClick={cloudHealth} disabled={cloudChecking} className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300/25 bg-emerald-400/[0.08] px-2.5 py-1.5 text-[11px] font-bold text-emerald-700 hover:bg-emerald-400/[0.16] disabled:opacity-50"><Icon name="Activity" size={11} /> {cloudChecking ? 'جارٍ الفحص…' : 'فحص صحة الخادم الآن'}</button>
+          <button type="button" onClick={copyDeployCommand} className="inline-flex items-center gap-1.5 rounded-lg border border-black/10 bg-black/[0.05] px-2.5 py-1.5 text-[11px] font-bold text-slate-800 hover:bg-black/[0.05]"><Icon name="Copy" size={11} /> نسخ أمر النشر</button>
+          {cloudStatus ? <span className="text-[10.5px] text-slate-700" role="status">{cloudStatus}{cloudCheckedAt ? ` · فُحص ${cloudCheckedAt}` : ''}</span> : null}
         </div>
         <p className="text-[9.5px] text-slate-500 mt-2 leading-relaxed">
           نشر سريع: حساب Oracle ← إنشاء Instance‏ Ubuntu (شكل A1) ← فتح المنفذ 8787 ← تثبيت Docker ← من مجلد deploy: ‏<span className="font-mono" dir="ltr">docker compose up -d --build</span>.
@@ -837,10 +840,10 @@ function CloudTab() {
         </p>
       </div>
 
-      <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3">
+      <div className="rounded-2xl border border-black/[0.08] bg-black/[0.05] p-3">
         <div className="flex items-center gap-2 mb-1">
-          <Icon name="Cpu" size={13} className="text-amber-300" />
-          <h3 className="text-[12px] font-bold text-slate-100">حواسيب أقوى مجانية للنماذج والاختبارات (طبقة ثانية)</h3>
+          <Icon name="Cpu" size={13} className="text-amber-700" />
+          <h3 className="text-[12px] font-bold text-slate-900">حواسيب أقوى مجانية للنماذج والاختبارات (طبقة ثانية)</h3>
           <span className="chip ms-auto">GPU مؤقت / ائتماني</span>
         </div>
         <p className="text-[10px] text-slate-500 leading-relaxed mb-2">
@@ -856,12 +859,12 @@ function CloudTab() {
             ['Hugging Face Spaces', 'عروض نماذج عامة', 'CPU Basic: 2 vCPU و16GB و50GB، وGPU بالمنح المجتمعية أحيانًا — ينام بعد 48 ساعة خمول.'],
             ['E2B', 'صناديق اختبار CPU معزولة', 'ائتمان مرة واحدة $100، حتى 8 vCPU و8GB وساعة/جلسة في Hobby — بلا GPU، مناسب لاختبارات الكود القصيرة.'],
           ].map(([name, role, desc]) => (
-            <article key={name} className="rounded-xl border border-white/[0.06] bg-black/20 px-2.5 py-2">
+            <article key={name} className="rounded-xl border border-black/[0.08] bg-slate-100 px-2.5 py-2">
               <div className="flex items-center gap-1.5">
-                <h4 className="text-[11px] font-bold text-slate-100" dir="ltr">{name}</h4>
+                <h4 className="text-[11px] font-bold text-slate-900" dir="ltr">{name}</h4>
                 <span className="chip ms-auto shrink-0">{role}</span>
               </div>
-              <p className="text-[10px] text-slate-400 leading-relaxed mt-1">{desc}</p>
+              <p className="text-[10px] text-slate-500 leading-relaxed mt-1">{desc}</p>
             </article>
           ))}
         </div>
@@ -874,10 +877,10 @@ function CloudTab() {
         </ul>
       </div>
 
-      <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3">
+      <div className="rounded-2xl border border-black/[0.08] bg-black/[0.05] p-3">
         <div className="flex items-center gap-2 mb-1">
-          <Icon name="Rocket" size={13} className="text-rose-300" />
-          <h3 className="text-[12px] font-bold text-slate-100">كتالوج كل الخيارات المجانية القوية حسب المدة</h3>
+          <Icon name="Rocket" size={13} className="text-rose-600" />
+          <h3 className="text-[12px] font-bold text-slate-900">كتالوج كل الخيارات المجانية القوية حسب المدة</h3>
           <span className="chip ms-auto">{FREE_COMPUTE_OFFERS.length} خيارًا موثقًا</span>
         </div>
         <p className="text-[10px] text-slate-500 leading-relaxed mb-2">
@@ -898,7 +901,7 @@ function CloudTab() {
               type="button"
               aria-pressed={offerFilter === id}
               onClick={() => setOfferFilter(id)}
-              className={`rounded-lg border px-2.5 py-1 text-[10px] font-bold transition ${offerFilter === id ? 'border-rose-400/45 bg-rose-500/[0.14] text-rose-100' : 'border-white/[0.08] bg-white/[0.03] text-slate-400 hover:text-slate-100'}`}
+              className={`rounded-lg border px-2.5 py-1 text-[10px] font-bold transition ${offerFilter === id ? 'border-rose-400/45 bg-rose-500/[0.14] text-rose-600' : 'border-black/[0.08] bg-black/[0.05] text-slate-500 hover:text-slate-900'}`}
             >
               {label}
             </button>
@@ -906,14 +909,14 @@ function CloudTab() {
         </div>
         <div className="grid md:grid-cols-2 gap-1.5">
           {FREE_COMPUTE_OFFERS.filter((o) => offerFilter === 'all' || o.cat === offerFilter).map((o) => (
-            <article key={o.name} className="rounded-xl border border-white/[0.06] bg-black/20 px-2.5 py-2">
+            <article key={o.name} className="rounded-xl border border-black/[0.08] bg-slate-100 px-2.5 py-2">
               <div className="flex items-center gap-1.5">
-                <h4 className="text-[11px] font-bold text-slate-100" dir="ltr">{o.name}</h4>
-                <span className="chip ms-auto shrink-0 border-rose-300/25 bg-rose-400/[0.08] text-rose-100">{o.duration}</span>
+                <h4 className="text-[11px] font-bold text-slate-900" dir="ltr">{o.name}</h4>
+                <span className="chip ms-auto shrink-0 border-rose-300/25 bg-rose-400/[0.08] text-rose-600">{o.duration}</span>
               </div>
-              <p className="text-[10px] font-bold text-emerald-200/90 mt-1" dir="auto">{o.specs}</p>
-              <p className="text-[10px] text-slate-400 leading-relaxed mt-1">{o.desc}</p>
-              <p className="text-[9.5px] text-amber-200/80 leading-relaxed mt-1">تنبيه: {o.caveat}</p>
+              <p className="text-[10px] font-bold text-emerald-700/90 mt-1" dir="auto">{o.specs}</p>
+              <p className="text-[10px] text-slate-500 leading-relaxed mt-1">{o.desc}</p>
+              <p className="text-[9.5px] text-amber-700/80 leading-relaxed mt-1">تنبيه: {o.caveat}</p>
             </article>
           ))}
         </div>
@@ -923,11 +926,11 @@ function CloudTab() {
         </p>
       </div>
 
-      <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3">
+      <div className="rounded-2xl border border-black/[0.08] bg-black/[0.05] p-3">
         <div className="flex items-center gap-2 mb-1">
-          <Icon name="Rocket" size={13} className="text-emerald-300" />
-          <h3 className="text-[12px] font-bold text-slate-100">تشغيل الحواسيب الأربعة الأطول مدة</h3>
-          <span className="chip ms-auto border-emerald-300/25 bg-emerald-400/[0.08] text-emerald-100">
+          <Icon name="Rocket" size={13} className="text-emerald-700" />
+          <h3 className="text-[12px] font-bold text-slate-900">تشغيل الحواسيب الأربعة الأطول مدة</h3>
+          <span className="chip ms-auto border-emerald-300/25 bg-emerald-400/[0.08] text-emerald-700">
             {Object.values(computeTargets).filter((s) => s === 'running').length}/4 يعمل · {Object.values(computeTargets).filter((s) => s === 'applied' || s === 'approved').length} قيد المعالجة
           </span>
         </div>
@@ -945,25 +948,25 @@ function CloudTab() {
           ].map((t) => {
             const status = computeTargets[t.id] || 'not-started'
             const statusMeta = {
-              'not-started': ['لم يبدأ', 'border-white/10 bg-white/[0.03] text-slate-300'],
-              applied: ['قُدّم — بانتظار المراجعة', 'border-amber-300/30 bg-amber-400/[0.10] text-amber-100'],
-              approved: ['قُبل — جارٍ الإعداد', 'border-sky-300/30 bg-sky-400/[0.10] text-sky-100'],
-              running: ['يعمل', 'border-emerald-300/35 bg-emerald-400/[0.12] text-emerald-100'],
+              'not-started': ['لم يبدأ', 'border-black/10 bg-black/[0.05] text-slate-700'],
+              applied: ['قُدّم — بانتظار المراجعة', 'border-amber-300/30 bg-amber-400/[0.10] text-amber-700'],
+              approved: ['قُبل — جارٍ الإعداد', 'border-sky-300/30 bg-sky-400/[0.10] text-sky-700'],
+              running: ['يعمل', 'border-emerald-300/35 bg-emerald-400/[0.12] text-emerald-700'],
             }[status]
             return (
-              <article key={t.id} className="rounded-xl border border-white/[0.06] bg-black/20 px-2.5 py-2.5">
+              <article key={t.id} className="rounded-xl border border-black/[0.08] bg-slate-100 px-2.5 py-2.5">
                 <div className="flex items-center gap-1.5">
-                  <h4 className="text-[11px] font-bold text-slate-100" dir="ltr">{t.name}</h4>
+                  <h4 className="text-[11px] font-bold text-slate-900" dir="ltr">{t.name}</h4>
                   <span className={`chip ms-auto shrink-0 ${statusMeta[1]}`}>{statusMeta[0]}</span>
                 </div>
-                <p className="text-[9.5px] font-bold text-emerald-200/85 mt-1">{t.duration} · <span dir="auto">{t.specs}</span></p>
-                <p className="text-[10px] text-slate-400 leading-relaxed mt-1">{t.desc}</p>
+                <p className="text-[9.5px] font-bold text-emerald-700/85 mt-1">{t.duration} · <span dir="auto">{t.specs}</span></p>
+                <p className="text-[10px] text-slate-500 leading-relaxed mt-1">{t.desc}</p>
                 <div className="flex flex-wrap gap-1.5 mt-2">
                   <a href={t.url} target="_blank" rel="noopener noreferrer" onClick={() => setComputeTarget(t.id, status === 'not-started' ? 'applied' : status)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-400 px-2.5 py-1.5 text-[10.5px] font-extrabold text-[#052e22] hover:bg-emerald-300">
                     <Icon name="Rocket" size={11} /> {t.cta}
                   </a>
-                  <button type="button" onClick={() => setComputeTarget(t.id, 'approved')} disabled={status === 'approved' || status === 'running'} className="rounded-lg border border-white/10 px-2 py-1.5 text-[10px] font-bold text-slate-300 hover:bg-white/[0.06] disabled:opacity-40">قُبل طلبي</button>
-                  <button type="button" onClick={() => setComputeTarget(t.id, 'running')} disabled={status === 'running'} className="rounded-lg border border-emerald-300/25 bg-emerald-400/[0.08] px-2 py-1.5 text-[10px] font-bold text-emerald-100 hover:bg-emerald-400/[0.16] disabled:opacity-40">علّم كعامل</button>
+                  <button type="button" onClick={() => setComputeTarget(t.id, 'approved')} disabled={status === 'approved' || status === 'running'} className="rounded-lg border border-black/10 px-2 py-1.5 text-[10px] font-bold text-slate-700 hover:bg-black/[0.05] disabled:opacity-40">قُبل طلبي</button>
+                  <button type="button" onClick={() => setComputeTarget(t.id, 'running')} disabled={status === 'running'} className="rounded-lg border border-emerald-300/25 bg-emerald-400/[0.08] px-2 py-1.5 text-[10px] font-bold text-emerald-700 hover:bg-emerald-400/[0.16] disabled:opacity-40">علّم كعامل</button>
                 </div>
               </article>
             )
@@ -974,11 +977,11 @@ function CloudTab() {
         </p>
       </div>
 
-      <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3">
+      <div className="rounded-2xl border border-black/[0.08] bg-black/[0.05] p-3">
         <div className="flex items-center gap-2 mb-1">
-          <Icon name="Zap" size={13} className="text-amber-300" />
-          <h3 className="text-[12px] font-bold text-slate-100">حواسيب جاهزة رخيصة — بسقف دولار واحد/يوم</h3>
-          <span className="chip ms-auto border-amber-300/25 bg-amber-400/[0.08] text-amber-100">جاهز فورًا بعد التسجيل</span>
+          <Icon name="Zap" size={13} className="text-amber-700" />
+          <h3 className="text-[12px] font-bold text-slate-900">حواسيب جاهزة رخيصة — بسقف دولار واحد/يوم</h3>
+          <span className="chip ms-auto border-amber-300/25 bg-amber-400/[0.08] text-amber-700">جاهز فورًا بعد التسجيل</span>
         </div>
         <p className="text-[10px] text-slate-500 leading-relaxed mb-2">
           خيارات تعمل خلال دقائق بلا انتظار قبول منح، مرتبة من الأرخص. عدّل ساعات الاستخدام والسقف اليومي لترى ما يناسب ميزانيتك:
@@ -986,12 +989,12 @@ function CloudTab() {
         </p>
         <div className="flex flex-wrap items-end gap-2 mb-2">
           <label className="block">
-            <span className="text-[9.5px] font-bold text-slate-400">ساعات GPU/اليوم: {budgetHours}</span>
+            <span className="text-[9.5px] font-bold text-slate-500">ساعات GPU/اليوم: {budgetHours}</span>
             <input type="range" min="1" max="24" step="1" value={budgetHours} onChange={(e) => setBudgetHours(Number(e.target.value))} className="block w-44 accent-amber-400" aria-label="ساعات الاستخدام اليومية" />
           </label>
           <label className="block">
-            <span className="text-[9.5px] font-bold text-slate-400">السقف اليومي ($)</span>
-            <input type="number" min="0.1" max="10" step="0.1" value={dailyCap} onChange={(e) => setDailyCap(Math.max(0.1, Number(e.target.value) || 0.1))} className="field w-24 rounded-lg px-2 py-1.5 text-[11px] bg-[#080c16]" aria-label="السقف اليومي بالدولار" />
+            <span className="text-[9.5px] font-bold text-slate-500">السقف اليومي ($)</span>
+            <input type="number" min="0.1" max="10" step="0.1" value={dailyCap} onChange={(e) => setDailyCap(Math.max(0.1, Number(e.target.value) || 0.1))} className="field w-24 rounded-lg px-2 py-1.5 text-[11px] bg-[#ffffff]" aria-label="السقف اليومي بالدولار" />
           </label>
           <span className="text-[10px] text-slate-500">≈ ${(dailyCap * 30).toFixed(0)}/شهر كحد أقصى بالسقف الحالي</span>
         </div>
@@ -1001,19 +1004,19 @@ function CloudTab() {
             const within = dailyCost <= dailyCap + 1e-9
             const monthlyCost = o.kind === 'flat' ? o.monthly : dailyCost * 30
             return (
-              <article key={o.id} className="rounded-xl border border-white/[0.06] bg-black/20 px-2.5 py-2">
+              <article key={o.id} className="rounded-xl border border-black/[0.08] bg-slate-100 px-2.5 py-2">
                 <div className="flex items-center gap-1.5">
-                  <h4 className="text-[11px] font-bold text-slate-100" dir="ltr">{o.name}</h4>
-                  <span className={`chip ms-auto shrink-0 ${within ? 'border-emerald-300/30 bg-emerald-400/[0.10] text-emerald-100' : 'border-rose-300/30 bg-rose-400/[0.10] text-rose-100'}`}>
+                  <h4 className="text-[11px] font-bold text-slate-900" dir="ltr">{o.name}</h4>
+                  <span className={`chip ms-auto shrink-0 ${within ? 'border-emerald-300/30 bg-emerald-400/[0.10] text-emerald-700' : 'border-rose-300/30 bg-rose-400/[0.10] text-rose-600'}`}>
                     {within ? 'ضمن السقف' : 'فوق السقف'} · ${dailyCost.toFixed(2)}/يوم
                   </span>
                 </div>
-                <p className="text-[10px] text-slate-300 leading-relaxed mt-1" dir="auto">{o.specs}</p>
-                <p className="text-[10px] text-slate-400 leading-relaxed mt-1">{o.role}</p>
+                <p className="text-[10px] text-slate-700 leading-relaxed mt-1" dir="auto">{o.specs}</p>
+                <p className="text-[10px] text-slate-500 leading-relaxed mt-1">{o.role}</p>
                 <p className="text-[9.5px] text-slate-500 leading-relaxed mt-1">
                   {o.kind === 'flat' ? `ثابت ≈ $${o.monthly}/شهر` : `عند الطلب $${o.hourly}/ساعة ⇒ ≈ $${monthlyCost.toFixed(0)}/شهر عند ${budgetHours} س/يوم`} · {o.note}
                 </p>
-                <a href={o.url} target="_blank" rel="noopener noreferrer" onClick={() => pushToast(`فُتحت بوابة ${o.name} — أكمل التسجيل والدفع هناك`, 'ok')} className="inline-flex items-center gap-1 mt-2 rounded-lg border border-amber-300/25 bg-amber-400/[0.08] px-2.5 py-1.5 text-[10.5px] font-bold text-amber-100 hover:bg-amber-400/[0.16]">
+                <a href={o.url} target="_blank" rel="noopener noreferrer" onClick={() => pushToast(`فُتحت بوابة ${o.name} — أكمل التسجيل والدفع هناك`, 'ok')} className="inline-flex items-center gap-1 mt-2 rounded-lg border border-amber-300/25 bg-amber-400/[0.08] px-2.5 py-1.5 text-[10.5px] font-bold text-amber-700 hover:bg-amber-400/[0.16]">
                   <Icon name="Rocket" size={11} /> افتح بوابة التسجيل
                 </a>
               </article>
@@ -1025,32 +1028,32 @@ function CloudTab() {
         </p>
       </div>
 
-      <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3">
+      <div className="rounded-2xl border border-black/[0.08] bg-black/[0.05] p-3">
         <div className="flex items-center gap-2 mb-2">
-          <Icon name="Palette" size={13} className="text-violet-300" />
-          <h3 className="text-[12px] font-bold text-slate-100">لون التمييز</h3>
+          <Icon name="Palette" size={13} className="text-violet-700" />
+          <h3 className="text-[12px] font-bold text-slate-900">لون التمييز</h3>
         </div>
         <div className="flex flex-wrap gap-1.5">
           {ACCENTS.map((a) => (
             <button
               key={a.id}
               onClick={() => { setSettings({ accent: a.id }); pushToast('تم تغيير لون الواجهة', 'ok') }}
-              className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg border transition-all ${(settings.accent || 'blue') === a.id ? 'border-white/30 bg-white/[0.08]' : 'border-white/[0.07] hover:bg-white/[0.05]'}`}
+              className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg border transition-all ${(settings.accent || 'blue') === a.id ? 'border-white/30 bg-black/[0.05]' : 'border-black/[0.08] hover:bg-black/[0.05]'}`}
             >
               <span className="w-3.5 h-3.5 rounded-md" style={{ backgroundImage: `linear-gradient(135deg, ${a.from}, ${a.to})` }} />
-              <span className="text-[10px] text-slate-200">{a.name}</span>
+              <span className="text-[10px] text-slate-800">{a.name}</span>
             </button>
           ))}
         </div>
       </div>
 
-      <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3">
-        <h3 className="text-[12px] font-bold text-slate-100 mb-1.5 flex items-center gap-1.5">
-          <Icon name="Gauge" size={13} className="text-indigo-300" /> ضبط التوليد المحلي
+      <div className="rounded-2xl border border-black/[0.08] bg-black/[0.05] p-3">
+        <h3 className="text-[12px] font-bold text-slate-900 mb-1.5 flex items-center gap-1.5">
+          <Icon name="Gauge" size={13} className="text-indigo-700" /> ضبط التوليد المحلي
         </h3>
         <div className="flex items-center justify-between mb-1">
-          <span className="text-[10.5px] text-slate-400">درجة الإبداع</span>
-          <span className="text-[10.5px] font-mono text-indigo-200">{Number(settings.temperature || 0).toFixed(2)}</span>
+          <span className="text-[10.5px] text-slate-500">درجة الإبداع</span>
+          <span className="text-[10.5px] font-mono text-indigo-700">{Number(settings.temperature || 0).toFixed(2)}</span>
         </div>
         <input
           type="range" min="0" max="1.5" step="0.05"
@@ -1059,11 +1062,11 @@ function CloudTab() {
           className="w-full accent-indigo-500"
         />
         <div className="flex items-center justify-between mt-2">
-          <span className="text-[10.5px] text-slate-400">طول السياق</span>
+          <span className="text-[10.5px] text-slate-500">طول السياق</span>
           <select
             value={settings.numCtx}
             onChange={(e) => setSettings({ numCtx: Number(e.target.value) })}
-            className="field rounded-lg px-2 py-1 text-[10.5px] text-slate-200 bg-[#060A13] outline-none"
+            className="field rounded-lg px-2 py-1 text-[10.5px] text-slate-800 bg-[#f8fafc] outline-none"
           >
             {[4096, 8192, 16384, 32768, 65536].map((n) => <option key={n} value={n}>{n}</option>)}
           </select>
@@ -1078,18 +1081,18 @@ function CapsTab({ onActivate }) {
   const results = useMemo(() => searchCapabilities(query, 60), [query])
   return (
     <div className="space-y-3">
-      <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3">
+      <div className="rounded-2xl border border-black/[0.08] bg-black/[0.05] p-3">
         <div className="flex flex-wrap items-center gap-1.5 mb-2">
-          <Icon name="Zap" size={13} className="text-indigo-300" />
-          <h3 className="text-[12px] font-bold text-slate-100">مكتبة القدرات</h3>
+          <Icon name="Zap" size={13} className="text-indigo-700" />
+          <h3 className="text-[12px] font-bold text-slate-900">مكتبة القدرات</h3>
           <span className="chip chip-accent">{CAPABILITY_COUNT} قدرة</span>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5 mb-2.5">
           {CAPABILITY_TABS.map((t) => (
-            <div key={t.id} className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-2 py-1.5">
+            <div key={t.id} className="rounded-xl border border-black/[0.08] bg-black/[0.05] px-2 py-1.5">
               <div className="flex items-center gap-1.5">
-                <Icon name={t.icon} size={11} className="text-indigo-300" />
-                <span className="text-[10px] text-slate-300 truncate">{t.short}</span>
+                <Icon name={t.icon} size={11} className="text-indigo-700" />
+                <span className="text-[10px] text-slate-700 truncate">{t.short}</span>
                 <span className="text-[10px] text-slate-500 ms-auto">{t.items.length}</span>
               </div>
             </div>
@@ -1101,18 +1104,18 @@ function CapsTab({ onActivate }) {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="ابحث عن قدرة… (ترجمة، دراسة جدوى، اختبار)"
-            className="bg-transparent outline-none w-full text-[11px] text-slate-200 placeholder:text-slate-500"
+            className="bg-transparent outline-none w-full text-[11px] text-slate-800 placeholder:text-slate-500"
           />
         </div>
         <div className="grid sm:grid-cols-2 gap-1">
           {results.map((c) => (
-            <div key={c.id} className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg border border-white/[0.05] bg-white/[0.02]">
-              <Icon name={c.icon} size={11} className="text-indigo-300 shrink-0" />
+            <div key={c.id} className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg border border-black/[0.08] bg-black/[0.05]">
+              <Icon name={c.icon} size={11} className="text-indigo-700 shrink-0" />
               <div className="min-w-0 flex-1">
-                <p className="text-[10.5px] text-slate-100 truncate">{c.title}</p>
+                <p className="text-[10.5px] text-slate-900 truncate">{c.title}</p>
                 <p className="text-[9px] text-slate-500 truncate">{c.desc}</p>
               </div>
-              <button onClick={() => onActivate(c)} className="text-[9.5px] px-1.5 py-0.5 rounded-md bg-indigo-500/20 text-indigo-200 border border-indigo-400/25">تفعيل</button>
+              <button onClick={() => onActivate(c)} className="text-[9.5px] px-1.5 py-0.5 rounded-md bg-indigo-500/20 text-indigo-700 border border-indigo-400/25">تفعيل</button>
             </div>
           ))}
         </div>
@@ -1125,10 +1128,10 @@ function LessonsTab() {
   const { lessons, addLesson, removeLesson, pushToast } = useApp()
   const [draft, setDraft] = useState('')
   return (
-    <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3">
+    <div className="rounded-2xl border border-black/[0.08] bg-black/[0.05] p-3">
       <div className="flex items-center gap-2 mb-2">
-        <Icon name="GraduationCap" size={13} className="text-amber-300" />
-        <h3 className="text-[12px] font-bold text-slate-100">دروس المساعد</h3>
+        <Icon name="GraduationCap" size={13} className="text-amber-700" />
+        <h3 className="text-[12px] font-bold text-slate-900">دروس المساعد</h3>
         <span className="chip">{lessons.length}</span>
       </div>
       <p className="text-[10px] text-slate-500 leading-relaxed mb-2">
@@ -1144,7 +1147,7 @@ function LessonsTab() {
             if (ok) { setDraft(''); pushToast('أُضيف الدرس', 'ok') }
           }}
           placeholder="مثال: لا تنسَ ذكر التاريخ الهجري في المواعيد"
-          className="field rounded-lg flex-1 px-2 py-1.5 text-[11px] text-slate-100 outline-none"
+          className="field rounded-lg flex-1 px-2 py-1.5 text-[11px] text-slate-900 outline-none"
         />
         <button
           onClick={async () => {
@@ -1152,7 +1155,7 @@ function LessonsTab() {
             const ok = await addLesson({ lesson: draft, source: 'manual' })
             if (ok) { setDraft(''); pushToast('أُضيف الدرس', 'ok') }
           }}
-          className="text-[10.5px] px-2.5 rounded-lg btn-primary text-white font-semibold"
+          className="text-[10.5px] px-2.5 rounded-lg btn-primary text-slate-900 font-semibold"
         >
           إضافة
         </button>
@@ -1160,13 +1163,13 @@ function LessonsTab() {
       <div className="space-y-1 max-h-[380px] overflow-y-auto scroll-thin">
         {lessons.length === 0 && <p className="text-[10.5px] text-slate-500 py-3">لا دروس بعد.</p>}
         {lessons.map((l) => (
-          <div key={l.id} className="flex items-start gap-1.5 px-2 py-1.5 rounded-lg bg-[#060A13]/70 border border-white/[0.06]">
-            <Icon name="Sparkles" size={10} className="text-amber-300/80 mt-0.5 shrink-0" />
+          <div key={l.id} className="flex items-start gap-1.5 px-2 py-1.5 rounded-lg bg-[#f8fafc]/70 border border-black/[0.08]">
+            <Icon name="Sparkles" size={10} className="text-amber-700/80 mt-0.5 shrink-0" />
             <div className="min-w-0 flex-1">
-              <p className="text-[10.5px] text-slate-200 leading-relaxed">{l.lesson}</p>
+              <p className="text-[10.5px] text-slate-800 leading-relaxed">{l.lesson}</p>
               {l.mistake && <p className="text-[9px] text-slate-500 truncate mt-0.5">سياق: {l.mistake}</p>}
             </div>
-            <button onClick={() => removeLesson(l.id)} className="p-1 text-slate-600 hover:text-rose-300 shrink-0" title="حذف">
+            <button onClick={() => removeLesson(l.id)} className="p-1 text-slate-600 hover:text-rose-600 shrink-0" title="حذف">
               <Icon name="Trash2" size={11} />
             </button>
           </div>
@@ -1221,20 +1224,20 @@ export default function AdminPanel() {
         {/* العنوان */}
         <div className="flex flex-wrap items-start gap-2 mb-3">
           <div className="min-w-0 flex-1">
-            <h1 className="text-lg md:text-xl font-extrabold text-white flex items-center gap-2">
+            <h1 className="text-lg md:text-xl font-extrabold text-slate-900 flex items-center gap-2">
               <span className="w-8 h-8 rounded-xl grad-primary flex items-center justify-center shrink-0">
-                <Icon name="Crown" size={16} className="text-white" />
+                <Icon name="Crown" size={16} className="text-slate-900" />
               </span>
               لوحة التحكم الإدارية
             </h1>
-            <p className="text-[11px] text-slate-400 mt-1.5">
+            <p className="text-[11px] text-slate-500 mt-1.5">
               مركز واحد لكل شيء: الملفات، النماذج، السحابة، القدرات، الدروس، والاتصال.
             </p>
           </div>
-          <button onClick={runHealth} className="text-[10.5px] px-2.5 py-2 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 flex items-center gap-1.5">
+          <button onClick={runHealth} className="text-[10.5px] px-2.5 py-2 rounded-xl border border-black/10 bg-black/[0.05] hover:bg-black/[0.05] text-slate-800 flex items-center gap-1.5">
             <Icon name="Activity" size={12} /> فحص شامل
           </button>
-          <button onClick={() => navigate('/status')} className="text-[10.5px] px-2.5 py-2 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 flex items-center gap-1.5">
+          <button onClick={() => navigate('/status')} className="text-[10.5px] px-2.5 py-2 rounded-xl border border-black/10 bg-black/[0.05] hover:bg-black/[0.05] text-slate-800 flex items-center gap-1.5">
             <Icon name="Stethoscope" size={12} /> التشخيص
           </button>
         </div>
@@ -1246,7 +1249,7 @@ export default function AdminPanel() {
               key={t.id}
               onClick={() => setTab(t.id)}
               className={`shrink-0 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border transition-all ${
-                tab === t.id ? 'grad-primary text-white border-transparent' : 'border-white/[0.08] bg-white/[0.03] text-slate-400 hover:text-slate-200'
+                tab === t.id ? 'grad-primary text-slate-900 border-transparent' : 'border-black/[0.08] bg-black/[0.05] text-slate-500 hover:text-slate-800'
               }`}
             >
               <Icon name={t.icon} size={12} /> {t.title}
@@ -1258,15 +1261,15 @@ export default function AdminPanel() {
           <div className="space-y-3 anim-fade">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
               <Tile icon="MessageSquare" label="المحادثات" value={conversations.length} hint={`${messagesCount} رسالة`} />
-              <Tile icon="Cpu" label="نماذج محلية" value={ollama.models.length} tone="text-emerald-300" hint={ready ? 'Ollama متصل' : 'غير متصل'} />
-              <Tile icon="Zap" label="القدرات" value={CAPABILITY_COUNT} tone="text-violet-300" hint="في ٥ تبويبات" />
-              <Tile icon="GraduationCap" label="دروس محفوظة" value={lessons.length} tone="text-amber-300" hint="تُحقن في كل محادثة" />
+              <Tile icon="Cpu" label="نماذج محلية" value={ollama.models.length} tone="text-emerald-700" hint={ready ? 'Ollama متصل' : 'غير متصل'} />
+              <Tile icon="Zap" label="القدرات" value={CAPABILITY_COUNT} tone="text-violet-700" hint="في ٥ تبويبات" />
+              <Tile icon="GraduationCap" label="دروس محفوظة" value={lessons.length} tone="text-amber-700" hint="تُحقن في كل محادثة" />
             </div>
 
             <div className="grid md:grid-cols-2 gap-2">
               <div className="admin-tile p-3">
-                <h3 className="text-[12px] font-bold text-slate-100 mb-2 flex items-center gap-1.5">
-                  <Icon name="Activity" size={12} className="text-emerald-300" /> حالة الخدمات
+                <h3 className="text-[12px] font-bold text-slate-900 mb-2 flex items-center gap-1.5">
+                  <Icon name="Activity" size={12} className="text-emerald-700" /> حالة الخدمات
                 </h3>
                 {[
                   { key: 'ollama', label: 'Ollama — النماذج المحلية', on: services.ollama },
@@ -1275,46 +1278,46 @@ export default function AdminPanel() {
                 ].map((s) => (
                   <div key={s.key} className="flex items-center gap-1.5 py-1">
                     <span className={`w-1.5 h-1.5 rounded-full ${s.on ? 'bg-emerald-400 dot-live' : 'bg-rose-400'}`} />
-                    <span className="text-[10.5px] text-slate-300 flex-1">{s.label}</span>
-                    <span className={`text-[9.5px] ${s.on ? 'text-emerald-300' : 'text-rose-300'}`}>{s.on ? 'متاح' : 'غير متاح'}</span>
+                    <span className="text-[10.5px] text-slate-700 flex-1">{s.label}</span>
+                    <span className={`text-[9.5px] ${s.on ? 'text-emerald-700' : 'text-rose-600'}`}>{s.on ? 'متاح' : 'غير متاح'}</span>
                   </div>
                 ))}
-                <div className="mt-1.5 rounded-lg bg-[#060A13]/70 border border-white/[0.06] px-2 py-1.5">
+                <div className="mt-1.5 rounded-lg bg-[#f8fafc]/70 border border-black/[0.08] px-2 py-1.5">
                   <p className="text-[9px] text-slate-500 mb-0.5">عنوان Ollama المستخدم</p>
-                  <p className="text-[9.5px] text-slate-300 ltr text-right truncate" dir="ltr">{ep.ollamaEffective}</p>
+                  <p className="text-[9.5px] text-slate-700 ltr text-right truncate" dir="ltr">{ep.ollamaEffective}</p>
                   <p className="text-[9px] text-slate-500 mt-1">طريقة التمرير: {settings.relayServices || relayState() === 'active' ? 'عبر الجسر' : 'اتصال مباشر'}</p>
                 </div>
               </div>
 
               <div className="admin-tile p-3">
-                <h3 className="text-[12px] font-bold text-slate-100 mb-2 flex items-center gap-1.5">
-                  <Icon name="Gauge" size={12} className="text-indigo-300" /> المحرّك النشط
+                <h3 className="text-[12px] font-bold text-slate-900 mb-2 flex items-center gap-1.5">
+                  <Icon name="Gauge" size={12} className="text-indigo-700" /> المحرّك النشط
                 </h3>
-                <div className="rounded-xl border border-white/[0.07] bg-[#060A13]/70 px-2.5 py-2 mb-2">
+                <div className="rounded-xl border border-black/[0.08] bg-[#f8fafc]/70 px-2.5 py-2 mb-2">
                   <p className="text-[9px] text-slate-500 mb-0.5">{settings.provider === 'local' ? 'نموذج محلي' : 'مسار سحابي'}</p>
-                  <p className="text-[11.5px] font-bold text-slate-100 ltr text-right truncate" dir="ltr">
+                  <p className="text-[11.5px] font-bold text-slate-900 ltr text-right truncate" dir="ltr">
                     {settings.provider === 'local' ? (settings.localModel || 'لم يُختر') : findCloudProfile(settings.cloudProfile).name}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-1">
-                  <button onClick={() => navigate('/chat')} className="text-[10px] px-2 py-1 rounded-lg border border-white/10 text-slate-300 hover:bg-white/[0.06]">فتح المحادثة</button>
-                  <button onClick={() => navigate('/builder')} className="text-[10px] px-2 py-1 rounded-lg border border-white/10 text-slate-300 hover:bg-white/[0.06]">الاستوديو</button>
-                  <button onClick={() => navigate('/models')} className="text-[10px] px-2 py-1 rounded-lg border border-white/10 text-slate-300 hover:bg-white/[0.06]">النماذج</button>
-                  <button onClick={() => navigate('/pc')} className="text-[10px] px-2 py-1 rounded-lg border border-white/10 text-slate-300 hover:bg-white/[0.06]">الكمبيوتر</button>
+                  <button onClick={() => navigate('/chat')} className="text-[10px] px-2 py-1 rounded-lg border border-black/10 text-slate-700 hover:bg-black/[0.05]">فتح المحادثة</button>
+                  <button onClick={() => navigate('/builder')} className="text-[10px] px-2 py-1 rounded-lg border border-black/10 text-slate-700 hover:bg-black/[0.05]">الاستوديو</button>
+                  <button onClick={() => navigate('/models')} className="text-[10px] px-2 py-1 rounded-lg border border-black/10 text-slate-700 hover:bg-black/[0.05]">النماذج</button>
+                  <button onClick={() => navigate('/pc')} className="text-[10px] px-2 py-1 rounded-lg border border-black/10 text-slate-700 hover:bg-black/[0.05]">الكمبيوتر</button>
                 </div>
               </div>
             </div>
 
             <div className="admin-tile p-3">
-              <h3 className="text-[12px] font-bold text-slate-100 mb-2 flex items-center gap-1.5">
-                <Icon name="ListTree" size={12} className="text-violet-300" /> آخر الفحوص
+              <h3 className="text-[12px] font-bold text-slate-900 mb-2 flex items-center gap-1.5">
+                <Icon name="ListTree" size={12} className="text-violet-700" /> آخر الفحوص
               </h3>
               {activity.length === 0
                 ? <p className="text-[10.5px] text-slate-500">اضغط «فحص شامل» لتسجيل أول نتيجة.</p>
                 : activity.map((a) => (
                   <div key={a.id} className="flex items-start gap-1.5 text-[10px] py-0.5">
-                    <Icon name="Check" size={9} className="text-emerald-400 mt-0.5 shrink-0" />
-                    <span className="text-slate-300 flex-1">{a.text}</span>
+                    <Icon name="Check" size={9} className="text-emerald-600 mt-0.5 shrink-0" />
+                    <span className="text-slate-700 flex-1">{a.text}</span>
                     <span className="text-slate-600 text-[9px]">{a.at}</span>
                   </div>
                 ))}
@@ -1331,10 +1334,10 @@ export default function AdminPanel() {
         {tab === 'team' && (
           <div className="anim-fade admin-tile p-5">
             <div className="flex items-start gap-3">
-              <span className="w-10 h-10 rounded-xl grad-primary flex items-center justify-center shrink-0"><Icon name="Users" size={18} className="text-white" /></span>
+              <span className="w-10 h-10 rounded-xl grad-primary flex items-center justify-center shrink-0"><Icon name="Users" size={18} className="text-slate-900" /></span>
               <div>
-                <h3 className="font-bold text-slate-100">الفريق والصلاحيات — غير مفعّل بعد</h3>
-                <p className="text-[11px] leading-relaxed text-slate-400 mt-1">
+                <h3 className="font-bold text-slate-900">الفريق والصلاحيات — غير مفعّل بعد</h3>
+                <p className="text-[11px] leading-relaxed text-slate-500 mt-1">
                   كان نظام الفرق السابق يعتمد على منصة الاستضافة القديمة ولا يعمل في هذا النشر المستقل،
                   لذلك عُطّل التبويب بدل عرض أدوات معطّلة. حسابات Supabase الحالية شخصية (كل مستخدم يرى بياناته فقط).
                   لبناء فرق حقيقية لاحقًا يلزم مخطط عضويات جديد بسياسات RLS على Supabase.

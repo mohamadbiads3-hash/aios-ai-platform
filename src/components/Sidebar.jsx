@@ -71,7 +71,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse, on
       <aside
         className={[
           'fixed md:static inset-y-0 right-0 z-50 flex flex-col shrink-0',
-          'border-l border-white/[0.07] bg-[#080C16]/95 md:bg-[#080C16]/80 backdrop-blur-xl',
+          'border-l border-black/[0.08] bg-[#ffffff]/95 md:bg-[#ffffff]/80 backdrop-blur-xl',
           'transition-[transform,width] duration-300 ease-out',
           open ? 'translate-x-0' : 'translate-x-full md:translate-x-0',
           collapsed ? 'md:w-[78px]' : 'md:w-[280px]',
@@ -82,25 +82,25 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse, on
         {/* الشعار */}
         <div className="flex items-center gap-2.5 px-4 pt-[calc(env(safe-area-inset-top,0px)+14px)] pb-3">
           <div className="w-9 h-9 rounded-xl grad-primary flex items-center justify-center shrink-0 shadow-[0_8px_22px_-8px_rgba(59,130,246,.9)]">
-            <Icon name="Zap" size={18} className="text-white" strokeWidth={2.4} />
+            <Icon name="Zap" size={18} className="text-slate-900" strokeWidth={2.4} />
           </div>
           {!collapsed && (
             <div className="min-w-0 flex-1">
-              <h1 className="text-[13.5px] font-extrabold text-white leading-tight tracking-tight">AI Operating System</h1>
+              <h1 className="text-[13.5px] font-extrabold text-slate-900 leading-tight tracking-tight">AI Operating System</h1>
               <div className="flex items-center gap-1.5 mt-0.5">
                 <span className={`w-1.5 h-1.5 rounded-full ${dotColor}`} />
-                <span className="text-[10.5px] text-slate-400 truncate">{statusText}</span>
+                <span className="text-[10.5px] text-slate-500 truncate">{statusText}</span>
               </div>
             </div>
           )}
           <button
             onClick={onToggleCollapse}
-            className="hidden md:flex p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06] transition-colors"
+            className="hidden md:flex p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-black/[0.05] transition-colors"
             title={collapsed ? 'توسيع' : 'طيّ'}
           >
             <Icon name={collapsed ? 'PanelLeftOpen' : 'PanelLeftClose'} size={16} />
           </button>
-          <button onClick={onClose} className="md:hidden p-1.5 rounded-lg text-slate-400 hover:bg-white/[0.06]">
+          <button onClick={onClose} className="md:hidden p-1.5 rounded-lg text-slate-500 hover:bg-black/[0.05]">
             <Icon name="X" size={16} />
           </button>
         </div>
@@ -110,7 +110,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse, on
           <button
             onClick={() => { createConversation(); navigate('/chat'); onClose?.() }}
             className={[
-              'btn-primary w-full text-white rounded-xl flex items-center justify-center gap-2 font-semibold transition-all',
+              'btn-primary w-full text-slate-900 rounded-xl flex items-center justify-center gap-2 font-semibold transition-all',
               collapsed ? 'md:px-0 md:py-2.5 text-[13px] px-3 py-2.5' : 'px-3 py-2.5 text-[13px]',
             ].join(' ')}
             title="محادثة جديدة"
@@ -132,18 +132,18 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse, on
                 collapsed ? 'md:justify-center md:px-0 px-3' : 'px-3',
                 'py-3 min-h-[46px]',
                 isActive
-                  ? 'bg-gradient-to-l from-indigo-500/[0.18] to-blue-500/[0.08] text-white border border-indigo-400/20'
-                  : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.045] border border-transparent',
+                  ? 'bg-gradient-to-l from-indigo-500/[0.18] to-blue-500/[0.08] text-slate-900 border border-indigo-400/20'
+                  : 'text-slate-500 hover:text-slate-900 hover:bg-white/[0.045] border border-transparent',
               ].join(' ')}
               title={w.title}
             >
               {({ isActive }) => (
                 <>
                   {isActive && <span className="absolute right-0 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-full grad-primary" />}
-                  <Icon name={w.icon} size={17} className={isActive ? 'text-indigo-300' : ''} />
+                  <Icon name={w.icon} size={17} className={isActive ? 'text-indigo-700' : ''} />
                   <span className={`text-[12.5px] font-medium flex-1 truncate ${collapsed ? 'md:hidden' : ''}`}>{w.title}</span>
                   {w.badge && (
-                    <span className={`text-[9.5px] font-bold px-1.5 py-0.5 rounded-md bg-indigo-500/25 text-indigo-200 ${collapsed ? 'md:hidden' : ''}`}>
+                    <span className={`text-[9.5px] font-bold px-1.5 py-0.5 rounded-md bg-indigo-500/25 text-indigo-700 ${collapsed ? 'md:hidden' : ''}`}>
                       {w.badge}
                     </span>
                   )}
@@ -165,7 +165,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse, on
               type="button"
               onClick={() => setShowArchived((v) => !v)}
               aria-pressed={showArchived}
-              className={`w-full flex items-center gap-1.5 px-2 py-1 rounded-lg text-[9.5px] font-bold transition-colors ${showArchived ? 'bg-amber-400/15 text-amber-100' : 'text-slate-500 hover:text-slate-300 hover:bg-white/[0.04]'}`}
+              className={`w-full flex items-center gap-1.5 px-2 py-1 rounded-lg text-[9.5px] font-bold transition-colors ${showArchived ? 'bg-amber-400/15 text-amber-700' : 'text-slate-500 hover:text-slate-700 hover:bg-black/[0.05]'}`}
             >
               <Icon name="Archive" size={10} /> {showArchived ? 'عرض المحادثات الحالية' : `المحادثات المؤرشفة${archivedCount ? ` (${archivedCount})` : ''}`}
             </button>
@@ -182,7 +182,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse, on
                 key={c.id}
                 className={[
                   'group flex items-center gap-2 px-2.5 py-2 rounded-lg cursor-pointer transition-colors',
-                  c.id === activeId ? 'bg-white/[0.07] text-slate-100' : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-200',
+                  c.id === activeId ? 'bg-black/[0.05] text-slate-900' : 'text-slate-500 hover:bg-black/[0.05] hover:text-slate-800',
                 ].join(' ')}
                 onClick={() => { setActiveId(c.id); navigate('/chat'); onClose?.() }}
               >
@@ -193,14 +193,14 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse, on
                 </div>
                 <button
                   onClick={(e) => { e.stopPropagation(); updateConversation(c.id, { pinned: !c.pinned }) }}
-                  className={`p-1 rounded transition-all ${c.pinned ? 'text-amber-300' : 'opacity-0 group-hover:opacity-100 text-slate-500 hover:text-amber-300'}`}
+                  className={`p-1 rounded transition-all ${c.pinned ? 'text-amber-700' : 'opacity-0 group-hover:opacity-100 text-slate-500 hover:text-amber-700'}`}
                   title={c.pinned ? 'إلغاء التثبيت' : 'تثبيت المحادثة'}
                 >
                   <Icon name="Pin" size={11} />
                 </button>
                 <button
                   onClick={(e) => { e.stopPropagation(); updateConversation(c.id, { archived: !c.archived }) }}
-                  className="opacity-0 group-hover:opacity-100 p-1 rounded text-slate-500 hover:text-amber-300 hover:bg-amber-500/10 transition-all"
+                  className="opacity-0 group-hover:opacity-100 p-1 rounded text-slate-500 hover:text-amber-700 hover:bg-amber-500/10 transition-all"
                   title={c.archived ? 'استعادة من الأرشيف' : 'أرشفة المحادثة'}
                   aria-label={c.archived ? 'استعادة المحادثة من الأرشيف' : 'أرشفة المحادثة'}
                 >
@@ -208,7 +208,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse, on
                 </button>
                 <button
                   onClick={(e) => { e.stopPropagation(); deleteConversation(c.id) }}
-                  className="opacity-0 group-hover:opacity-100 p-1 rounded text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-all"
+                  className="opacity-0 group-hover:opacity-100 p-1 rounded text-slate-500 hover:text-rose-600 hover:bg-rose-500/10 transition-all"
                   title="حذف"
                 >
                   <Icon name="Trash2" size={12} />
@@ -219,10 +219,10 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse, on
         </div>
 
         {/* التذييل */}
-        <div className="border-t border-white/[0.07] p-2.5 space-y-1.5 pb-[calc(env(safe-area-inset-bottom,0px)+10px)]">
+        <div className="border-t border-black/[0.08] p-2.5 space-y-1.5 pb-[calc(env(safe-area-inset-bottom,0px)+10px)]">
           <button
             onClick={onOpenSettings}
-            className={`w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-slate-400 hover:text-slate-100 hover:bg-white/[0.05] transition-colors ${collapsed ? 'md:justify-center' : ''}`}
+            className={`w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-slate-500 hover:text-slate-900 hover:bg-black/[0.05] transition-colors ${collapsed ? 'md:justify-center' : ''}`}
             title="الإعدادات"
           >
             <Icon name="Settings" size={16} />

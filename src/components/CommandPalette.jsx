@@ -139,8 +139,8 @@ export default function CommandPalette({ open, onOpenChange }) {
         className="w-full max-w-lg glass rounded-2xl overflow-hidden shadow-2xl shadow-black/70 anim-pop"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-2 px-3 py-2.5 border-b border-white/[0.07]">
-          <Icon name="Command" size={14} className="text-indigo-300 shrink-0" />
+        <div className="flex items-center gap-2 px-3 py-2.5 border-b border-black/[0.08]">
+          <Icon name="Command" size={14} className="text-indigo-700 shrink-0" />
           <input
             ref={inputRef}
             value={query}
@@ -152,9 +152,9 @@ export default function CommandPalette({ open, onOpenChange }) {
               if (e.key === 'Enter' && items[index]) { e.preventDefault(); runItem(items[index]) }
             }}
             placeholder="ابحث عن صفحة، محادثة، قدرة، أو أمر…"
-            className="bg-transparent outline-none flex-1 text-[13px] text-slate-100 placeholder:text-slate-500"
+            className="bg-transparent outline-none flex-1 text-[13px] text-slate-900 placeholder:text-slate-500"
           />
-          <kbd className="hidden sm:block text-[9px] text-slate-500 border border-white/10 rounded px-1 py-0.5">Esc</kbd>
+          <kbd className="hidden sm:block text-[9px] text-slate-500 border border-black/10 rounded px-1 py-0.5">Esc</kbd>
         </div>
 
         <div ref={listRef} className="max-h-[52vh] overflow-y-auto scroll-thin p-1.5">
@@ -167,11 +167,11 @@ export default function CommandPalette({ open, onOpenChange }) {
               data-idx={i}
               onMouseEnter={() => setIndex(i)}
               onClick={() => runItem(item)}
-              className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-right transition-colors ${i === index ? 'bg-indigo-500/18 border border-indigo-400/25' : 'border border-transparent hover:bg-white/[0.05]'}`}
+              className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-right transition-colors ${i === index ? 'bg-indigo-500/18 border border-indigo-400/25' : 'border border-transparent hover:bg-black/[0.05]'}`}
             >
-              <Icon name={item.icon} size={12} className={i === index ? 'text-indigo-200' : 'text-slate-500'} />
+              <Icon name={item.icon} size={12} className={i === index ? 'text-indigo-700' : 'text-slate-500'} />
               <span className="min-w-0 flex-1">
-                <span className="block text-[11.5px] text-slate-100 truncate">{item.label}</span>
+                <span className="block text-[11.5px] text-slate-900 truncate">{item.label}</span>
                 {item.sub && <span className="block text-[9px] text-slate-500 truncate">{item.sub}</span>}
               </span>
               {item.hint && <span className="text-[9px] text-slate-500 shrink-0">{item.hint}</span>}
@@ -179,7 +179,7 @@ export default function CommandPalette({ open, onOpenChange }) {
           ))}
         </div>
 
-        <div className="flex items-center gap-2 px-3 py-1.5 border-t border-white/[0.06] text-[9px] text-slate-500">
+        <div className="flex items-center gap-2 px-3 py-1.5 border-t border-black/[0.08] text-[9px] text-slate-500">
           <span>↑↓ تنقّل</span>
           <span>·</span>
           <span>Enter تنفيذ</span>

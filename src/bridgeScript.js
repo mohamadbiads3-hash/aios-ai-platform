@@ -900,7 +900,7 @@ function fileInfo(full) {
 
 const ROOT = '<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">' +
   '<title>جسر AI OS يعمل — v10</title>' +
-  '<body style="font-family:system-ui;background:#070A12;color:#e2e8f0;padding:40px;line-height:1.9">' +
+  '<body style="font-family:system-ui;background:#f8f9fa;color:#e2e8f0;padding:40px;line-height:1.9">' +
   '<h2 style="color:#a5b4fc">جسر التحكم المحلي يعمل — v10 ✔</h2>' +
   '<p>المنفذ: ' + PORT + ' — المنصة: ' + process.platform + ' — Node ' + process.version + ' — إصدار الجسر v' + VERSION + '</p>' +
   '<p>ارجع إلى التطبيق واضغط «فحص» في مركز التحكم أو مركز النماذج.</p>' +

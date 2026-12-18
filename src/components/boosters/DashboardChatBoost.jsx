@@ -102,7 +102,7 @@ function DashQuote() {
   }, [offset])
   return (
     <div className="rounded-xl border border-amber-300/20 bg-amber-400/[0.06] p-3.5">
-      <p className="text-[14px] font-bold leading-relaxed text-amber-100">{QUOTES[idx]}</p>
+      <p className="text-[14px] font-bold leading-relaxed text-amber-700">{QUOTES[idx]}</p>
       <div className="mt-2 flex gap-1.5">
         <button type="button" className={boostBtn} onClick={() => setOffset((v) => v - 1)}>السابق</button>
         <button type="button" className={boostBtn} onClick={() => setOffset((v) => v + 1)}>التالي</button>
@@ -144,8 +144,8 @@ function DashFocus({ pushToast }) {
         <button type="button" className={boostPrimary} disabled={remaining === 0} onClick={() => setRunning((v) => !v)}>{running ? 'إيقاف مؤقت' : 'بدء التركيز'}</button>
         <button type="button" className={boostBtn} onClick={() => { setRunning(false); setRemaining(minutes * 60) }}>تصفير</button>
       </div>
-      <p className="mt-3 text-center text-[34px] font-black tabular-nums text-white" dir="ltr">{mm}:{ss}</p>
-      <div className="mt-1 h-2 overflow-hidden rounded-full bg-white/[0.07]">
+      <p className="mt-3 text-center text-[34px] font-black tabular-nums text-slate-900" dir="ltr">{mm}:{ss}</p>
+      <div className="mt-1 h-2 overflow-hidden rounded-full bg-black/[0.05]">
         <div className="h-full rounded-full bg-emerald-400 transition-all" style={{ width: `${total ? Math.round(((total - remaining) / total) * 100) : 0}%` }} />
       </div>
     </div>
@@ -170,7 +170,7 @@ function DashStopwatch() {
   }
   return (
     <div>
-      <p className="text-center text-[30px] font-black tabular-nums text-white" dir="ltr">{fmt(elapsed)}</p>
+      <p className="text-center text-[30px] font-black tabular-nums text-slate-900" dir="ltr">{fmt(elapsed)}</p>
       <div className="mt-2 flex justify-center gap-1.5">
         <button type="button" className={boostPrimary} onClick={() => setRunning((v) => !v)}>{running ? 'إيقاف' : 'بدء'}</button>
         <button type="button" className={boostBtn} disabled={!running} onClick={() => setLaps((l) => [elapsed, ...l])}>لفة</button>
@@ -178,7 +178,7 @@ function DashStopwatch() {
       </div>
       {laps.length ? (
         <ol className="mt-3 space-y-1">
-          {laps.map((lap, i) => <li key={i} className="flex justify-between rounded-lg bg-white/[0.03] px-2.5 py-1.5 text-[11px] text-slate-300"><span>لفة {laps.length - i}</span><span dir="ltr" className="tabular-nums">{fmt(lap)}</span></li>)}
+          {laps.map((lap, i) => <li key={i} className="flex justify-between rounded-lg bg-black/[0.05] px-2.5 py-1.5 text-[11px] text-slate-700"><span>لفة {laps.length - i}</span><span dir="ltr" className="tabular-nums">{fmt(lap)}</span></li>)}
         </ol>
       ) : null}
     </div>
@@ -220,10 +220,10 @@ function DashTasks() {
       <p className="mt-2 text-[10px] text-slate-500">{doneCount} من {tasks.length} منجزة</p>
       <ul className="mt-2 space-y-1.5">
         {tasks.map((t) => (
-          <li key={t.id} className="flex items-center gap-2 rounded-lg border border-white/[0.06] bg-white/[0.02] px-2.5 py-1.5">
-            <button type="button" aria-label={t.done ? 'إلغاء الإنجاز' : 'تعليم كمنجزة'} onClick={() => setTasks((prev) => prev.map((x) => x.id === t.id ? { ...x, done: !x.done } : x))} className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-[11px] ${t.done ? 'border-emerald-400 bg-emerald-400 text-[#052e22]' : 'border-white/20 text-transparent'}`}><Icon name="Check" size={11} strokeWidth={3} /></button>
-            <span className={`flex-1 text-[12px] ${t.done ? 'text-slate-500 line-through' : 'text-slate-200'}`}>{t.text}</span>
-            <button type="button" aria-label="حذف المهمة" className="text-slate-500 hover:text-rose-300" onClick={() => setTasks((prev) => prev.filter((x) => x.id !== t.id))}><Icon name="Trash2" size={13} /></button>
+          <li key={t.id} className="flex items-center gap-2 rounded-lg border border-black/[0.08] bg-black/[0.05] px-2.5 py-1.5">
+            <button type="button" aria-label={t.done ? 'إلغاء الإنجاز' : 'تعليم كمنجزة'} onClick={() => setTasks((prev) => prev.map((x) => x.id === t.id ? { ...x, done: !x.done } : x))} className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-[11px] ${t.done ? 'border-emerald-400 bg-emerald-400 text-[#052e22]' : 'border-black/15 text-transparent'}`}><Icon name="Check" size={11} strokeWidth={3} /></button>
+            <span className={`flex-1 text-[12px] ${t.done ? 'text-slate-500 line-through' : 'text-slate-800'}`}>{t.text}</span>
+            <button type="button" aria-label="حذف المهمة" className="text-slate-500 hover:text-rose-600" onClick={() => setTasks((prev) => prev.filter((x) => x.id !== t.id))}><Icon name="Trash2" size={13} /></button>
           </li>
         ))}
       </ul>
@@ -252,11 +252,11 @@ function DashHabits() {
   return (
     <div className="grid gap-2 sm:grid-cols-3">
       {items.map((it) => (
-        <div key={it.id} className="rounded-xl border border-white/[0.07] bg-black/20 p-3 text-center">
-          <p className="text-[11px] font-bold text-slate-300">{it.name}</p>
-          <p className="mt-1 text-[18px] font-black text-white" dir="ltr">{it.count}<span className="text-[11px] text-slate-500"> / {it.target}</span></p>
+        <div key={it.id} className="rounded-xl border border-black/[0.08] bg-slate-100 p-3 text-center">
+          <p className="text-[11px] font-bold text-slate-700">{it.name}</p>
+          <p className="mt-1 text-[18px] font-black text-slate-900" dir="ltr">{it.count}<span className="text-[11px] text-slate-500"> / {it.target}</span></p>
           <label className="mt-1 block text-[9.5px] text-slate-500">الهدف
-            <input type="number" min="1" value={it.target} onChange={(e) => setState((prev) => ({ date: todayKey(), items: (prev.date === todayKey() ? prev.items : defaults).map((x) => x.id === it.id ? { ...x, target: Math.max(1, Number(e.target.value) || 1) } : x) }))} className="mt-0.5 w-full rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 text-center text-[11px] text-slate-100" dir="ltr" />
+            <input type="number" min="1" value={it.target} onChange={(e) => setState((prev) => ({ date: todayKey(), items: (prev.date === todayKey() ? prev.items : defaults).map((x) => x.id === it.id ? { ...x, target: Math.max(1, Number(e.target.value) || 1) } : x) }))} className="mt-0.5 w-full rounded-lg border border-black/10 bg-black/[0.05] px-2 py-1 text-center text-[11px] text-slate-900" dir="ltr" />
           </label>
           <div className="mt-2 flex justify-center gap-1.5">
             <button type="button" className={boostBtn} onClick={() => bump(it.id, -1)}>−</button>
@@ -281,10 +281,10 @@ function DashGoal() {
         <NumField label="هدف اليوم الرقمي" value={data.target} onChange={(v) => set({ target: Math.max(1, Number(v) || 1) })} />
         <NumField label="المُنجز حتى الآن" value={data.current} onChange={(v) => set({ current: Math.max(0, Number(v) || 0) })} />
       </div>
-      <div className="mt-3 h-3 overflow-hidden rounded-full bg-white/[0.07]">
+      <div className="mt-3 h-3 overflow-hidden rounded-full bg-black/[0.05]">
         <div className="h-full rounded-full bg-gradient-to-l from-emerald-400 to-teal-300 transition-all" style={{ width: `${pct}%` }} />
       </div>
-      <p className="mt-1.5 text-[11px] text-slate-400">{pct}% — أكملت {data.current} من {data.target}</p>
+      <p className="mt-1.5 text-[11px] text-slate-500">{pct}% — أكملت {data.current} من {data.target}</p>
       <div className="mt-2 flex gap-1.5">
         <button type="button" className={boostBtn} onClick={() => set({ current: data.current + 1 })}>+1</button>
         <button type="button" className={boostBtn} onClick={() => set({ current: data.current + 5 })}>+5</button>
@@ -307,12 +307,12 @@ function DashStorage() {
   const total = rows.reduce((a, r) => a + r.bytes, 0)
   return (
     <div>
-      <p className="text-[11px] text-slate-400">أكبر مفاتيح التخزين المحلي في متصفحك (تقريبي، تُحسب من النص المخزّن):</p>
+      <p className="text-[11px] text-slate-500">أكبر مفاتيح التخزين المحلي في متصفحك (تقريبي، تُحسب من النص المخزّن):</p>
       <ul className="mt-2 space-y-1">
         {rows.map((r) => (
-          <li key={r.key} className="flex items-center gap-2 rounded-lg bg-white/[0.03] px-2.5 py-1.5 text-[11px]">
-            <span className="min-w-0 flex-1 truncate text-slate-300" dir="ltr">{r.key}</span>
-            <span className="shrink-0 font-bold text-slate-100" dir="ltr">{r.bytes >= 1024 ? `${(r.bytes / 1024).toFixed(1)} KB` : `${r.bytes} B`}</span>
+          <li key={r.key} className="flex items-center gap-2 rounded-lg bg-black/[0.05] px-2.5 py-1.5 text-[11px]">
+            <span className="min-w-0 flex-1 truncate text-slate-700" dir="ltr">{r.key}</span>
+            <span className="shrink-0 font-bold text-slate-900" dir="ltr">{r.bytes >= 1024 ? `${(r.bytes / 1024).toFixed(1)} KB` : `${r.bytes} B`}</span>
           </li>
         ))}
       </ul>
@@ -338,9 +338,9 @@ function DashSections() {
       {entries.length ? (
         <ul className="space-y-1">
           {entries.map(([path, count]) => (
-            <li key={path} className="flex items-center gap-2 rounded-lg bg-white/[0.03] px-2.5 py-1.5 text-[11px]">
-              <span className="flex-1 text-slate-200">{SECTION_NAMES[path] || path}</span>
-              <span className="font-bold text-emerald-200" dir="ltr">{count} مرة</span>
+            <li key={path} className="flex items-center gap-2 rounded-lg bg-black/[0.05] px-2.5 py-1.5 text-[11px]">
+              <span className="flex-1 text-slate-800">{SECTION_NAMES[path] || path}</span>
+              <span className="font-bold text-emerald-700" dir="ltr">{count} مرة</span>
             </li>
           ))}
         </ul>
@@ -371,7 +371,7 @@ function DashCalculator() {
   return (
     <div>
       <input value={expr} onChange={(e) => setExpr(e.target.value.replace(/[^0-9+\-*/.()%×÷ ]/g, ''))} onKeyDown={(e) => { if (e.key === 'Enter') equals() }} placeholder="0" className={`${boostField} text-left text-[16px] font-bold tabular-nums`} dir="ltr" aria-label="شاشة الآلة الحاسبة" />
-      {error ? <p role="alert" className="mt-1 text-[11px] font-bold text-rose-300">{error}</p> : null}
+      {error ? <p role="alert" className="mt-1 text-[11px] font-bold text-rose-600">{error}</p> : null}
       <div className="mt-2 grid grid-cols-4 gap-1.5" dir="ltr">
         {keys.map((k) => (
           <button key={k} type="button" className={`${boostBtn} justify-center text-[14px]`} onClick={() => press(k)}>{k}</button>
@@ -382,7 +382,7 @@ function DashCalculator() {
       </div>
       {history.length ? (
         <ul className="mt-3 space-y-1">
-          {history.map((h, i) => <li key={i} className="rounded-lg bg-white/[0.03] px-2.5 py-1 text-[11px] text-slate-300" dir="ltr">{h}</li>)}
+          {history.map((h, i) => <li key={i} className="rounded-lg bg-black/[0.05] px-2.5 py-1 text-[11px] text-slate-700" dir="ltr">{h}</li>)}
         </ul>
       ) : null}
     </div>
@@ -397,9 +397,9 @@ function DashShortcuts() {
       <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ابحث في الاختصارات…" className={boostField} aria-label="بحث الاختصارات" />
       <ul className="mt-2 space-y-1">
         {filtered.map((s) => (
-          <li key={s.keys} className="flex items-center gap-2 rounded-lg bg-white/[0.03] px-2.5 py-1.5 text-[11px]">
-            <kbd className="shrink-0 rounded-md border border-white/15 bg-black/30 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-200" dir="ltr">{s.keys}</kbd>
-            <span className="text-slate-300">{s.desc}</span>
+          <li key={s.keys} className="flex items-center gap-2 rounded-lg bg-black/[0.05] px-2.5 py-1.5 text-[11px]">
+            <kbd className="shrink-0 rounded-md border border-black/10 bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-700" dir="ltr">{s.keys}</kbd>
+            <span className="text-slate-700">{s.desc}</span>
           </li>
         ))}
       </ul>
@@ -413,9 +413,9 @@ function DashServices() {
   const [checking, setChecking] = useState(false)
   const refresh = async () => { setChecking(true); try { await checkServices() } finally { setChecking(false) } }
   const row = (label, ok, hint) => (
-    <div className="flex items-center gap-2 rounded-xl border border-white/[0.07] bg-black/20 px-3 py-2.5">
+    <div className="flex items-center gap-2 rounded-xl border border-black/[0.08] bg-slate-100 px-3 py-2.5">
       <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${ok ? 'bg-emerald-400' : 'bg-rose-400'}`} />
-      <span className="flex-1 text-[12px] font-bold text-slate-200">{label}</span>
+      <span className="flex-1 text-[12px] font-bold text-slate-800">{label}</span>
       <span className="text-[10px] text-slate-500">{hint}</span>
     </div>
   )
@@ -460,11 +460,11 @@ function DashAlarm({ pushToast }) {
       </div>
       <ul className="mt-2 space-y-1">
         {alarms.map((a) => (
-          <li key={a.id} className="flex items-center gap-2 rounded-lg bg-white/[0.03] px-2.5 py-1.5 text-[11px]">
-            <span className="font-mono font-bold text-emerald-200" dir="ltr">{a.time}</span>
-            <span className="flex-1 text-slate-300">{a.label || 'تنبيه'}</span>
+          <li key={a.id} className="flex items-center gap-2 rounded-lg bg-black/[0.05] px-2.5 py-1.5 text-[11px]">
+            <span className="font-mono font-bold text-emerald-700" dir="ltr">{a.time}</span>
+            <span className="flex-1 text-slate-700">{a.label || 'تنبيه'}</span>
             <span className="text-[9.5px] text-slate-500">{a.firedDate === todayKey() ? 'انطلق اليوم' : 'مجدول اليوم'}</span>
-            <button type="button" aria-label="حذف التنبيه" className="text-slate-500 hover:text-rose-300" onClick={() => setAlarms((p) => p.filter((x) => x.id !== a.id))}><Icon name="Trash2" size={13} /></button>
+            <button type="button" aria-label="حذف التنبيه" className="text-slate-500 hover:text-rose-600" onClick={() => setAlarms((p) => p.filter((x) => x.id !== a.id))}><Icon name="Trash2" size={13} /></button>
           </li>
         ))}
       </ul>
@@ -495,7 +495,7 @@ function DashCurrency() {
         <label className="block"><span className={boostLabel}>من</span><select value={from} onChange={(e) => setFrom(e.target.value)} className={boostField} dir="ltr">{['USD', 'EUR', 'ILS'].map(cur)}</select></label>
         <label className="block"><span className={boostLabel}>إلى</span><select value={to} onChange={(e) => setTo(e.target.value)} className={boostField} dir="ltr">{['USD', 'EUR', 'ILS'].map(cur)}</select></label>
       </div>
-      <p className="mt-2 text-[13px] font-bold text-emerald-200" role="status">
+      <p className="mt-2 text-[13px] font-bold text-emerald-700" role="status">
         {result !== null ? `${amt} ${from} = ${Math.round(result * 100) / 100} ${to}` : 'أدخل الأسعار والمبلغ للحساب — الأسعار يدوية منك ولا تُجلب تلقائيًا.'}
       </p>
     </div>
@@ -575,9 +575,9 @@ function ChatSearch() {
       <ul className="mt-2 space-y-1.5">
         {matches.map(({ m, i }) => (
           <li key={m.id || i}>
-            <button type="button" className="w-full rounded-lg border border-white/[0.06] bg-white/[0.02] px-2.5 py-1.5 text-right transition hover:bg-white/[0.05]" onClick={() => flashMessageElement(m.id)}>
-              <span className={`text-[9.5px] font-bold ${m.role === 'user' ? 'text-violet-300' : 'text-emerald-300'}`}>{m.role === 'user' ? 'أنت' : 'المساعد'} · رسالة {i + 1}</span>
-              <span className="block truncate text-[11px] text-slate-300">{String(m.content || '').replace(/\s+/g, ' ').slice(0, 140)}</span>
+            <button type="button" className="w-full rounded-lg border border-black/[0.08] bg-black/[0.05] px-2.5 py-1.5 text-right transition hover:bg-black/[0.05]" onClick={() => flashMessageElement(m.id)}>
+              <span className={`text-[9.5px] font-bold ${m.role === 'user' ? 'text-violet-700' : 'text-emerald-700'}`}>{m.role === 'user' ? 'أنت' : 'المساعد'} · رسالة {i + 1}</span>
+              <span className="block truncate text-[11px] text-slate-700">{String(m.content || '').replace(/\s+/g, ' ').slice(0, 140)}</span>
             </button>
           </li>
         ))}
@@ -594,8 +594,8 @@ function ChatQuestions({ pinned, onTogglePin }) {
     <ul className="max-h-64 space-y-1.5 overflow-y-auto scroll-thin pe-0.5">
       {questions.map((m, i) => (
         <li key={m.id || i} className="flex items-center gap-1.5">
-          <button type="button" className="min-w-0 flex-1 truncate rounded-lg border border-white/[0.06] bg-white/[0.02] px-2.5 py-1.5 text-right text-[11px] text-slate-200 transition hover:bg-white/[0.05]" onClick={() => flashMessageElement(m.id)}>{String(m.content || '').replace(/\s+/g, ' ').slice(0, 120)}</button>
-          <button type="button" aria-label={pinned.includes(m.id) ? 'إلغاء التثبيت' : 'تثبيت الرسالة'} aria-pressed={pinned.includes(m.id)} className={`shrink-0 rounded-lg border px-2 py-1.5 ${pinned.includes(m.id) ? 'border-amber-300/40 bg-amber-400/15 text-amber-200' : 'border-white/[0.08] text-slate-400 hover:bg-white/[0.06]'}`} onClick={() => onTogglePin(m.id)}>
+          <button type="button" className="min-w-0 flex-1 truncate rounded-lg border border-black/[0.08] bg-black/[0.05] px-2.5 py-1.5 text-right text-[11px] text-slate-800 transition hover:bg-black/[0.05]" onClick={() => flashMessageElement(m.id)}>{String(m.content || '').replace(/\s+/g, ' ').slice(0, 120)}</button>
+          <button type="button" aria-label={pinned.includes(m.id) ? 'إلغاء التثبيت' : 'تثبيت الرسالة'} aria-pressed={pinned.includes(m.id)} className={`shrink-0 rounded-lg border px-2 py-1.5 ${pinned.includes(m.id) ? 'border-amber-300/40 bg-amber-400/15 text-amber-700' : 'border-black/[0.08] text-slate-500 hover:bg-black/[0.05]'}`} onClick={() => onTogglePin(m.id)}>
             <Icon name="Pin" size={12} />
           </button>
         </li>
@@ -612,8 +612,8 @@ function ChatPinned({ pinned, onTogglePin }) {
     <ul className="max-h-64 space-y-1.5 overflow-y-auto scroll-thin pe-0.5">
       {list.map((m) => (
         <li key={m.id} className="flex items-center gap-1.5 rounded-lg border border-amber-300/20 bg-amber-400/[0.05] px-2.5 py-1.5">
-          <button type="button" className="min-w-0 flex-1 truncate text-right text-[11px] text-slate-200" onClick={() => flashMessageElement(m.id)}>{String(m.content || '').replace(/\s+/g, ' ').slice(0, 140)}</button>
-          <button type="button" aria-label="إلغاء تثبيت الرسالة" className="shrink-0 text-amber-300 hover:text-amber-100" onClick={() => onTogglePin(m.id)}><Icon name="Pin" size={12} /></button>
+          <button type="button" className="min-w-0 flex-1 truncate text-right text-[11px] text-slate-800" onClick={() => flashMessageElement(m.id)}>{String(m.content || '').replace(/\s+/g, ' ').slice(0, 140)}</button>
+          <button type="button" aria-label="إلغاء تثبيت الرسالة" className="shrink-0 text-amber-700 hover:text-amber-700" onClick={() => onTogglePin(m.id)}><Icon name="Pin" size={12} /></button>
         </li>
       ))}
     </ul>
@@ -645,7 +645,7 @@ function ChatToolPanel({ active, pinned, onTogglePin, pushToast }) {
     case 'exportMd':
       return (
         <div>
-          <p className="text-[11px] leading-relaxed text-slate-400">تصدير كامل للمحادثة الحالية بصيغة Markdown (عناوين لكل رسالة).</p>
+          <p className="text-[11px] leading-relaxed text-slate-500">تصدير كامل للمحادثة الحالية بصيغة Markdown (عناوين لكل رسالة).</p>
           <div className="mt-2 flex flex-wrap gap-1.5">
             <button type="button" className={boostPrimary} onClick={() => downloadTextFile('aios-chat.md', markdown, 'text/markdown;charset=utf-8')}><Icon name="Download" size={12} /> تنزيل Markdown</button>
             <button type="button" className={boostBtn} onClick={() => copyText(markdown, pushToast)}><Icon name="Copy" size={12} /> نسخ</button>
@@ -655,7 +655,7 @@ function ChatToolPanel({ active, pinned, onTogglePin, pushToast }) {
     case 'exportHtml':
       return (
         <div>
-          <p className="text-[11px] leading-relaxed text-slate-400">صفحة HTML منسّقة للمحادثة تُفتح في أي متصفح.</p>
+          <p className="text-[11px] leading-relaxed text-slate-500">صفحة HTML منسّقة للمحادثة تُفتح في أي متصفح.</p>
           <div className="mt-2 flex flex-wrap gap-1.5">
             <button type="button" className={boostPrimary} onClick={() => downloadTextFile('aios-chat.html', html, 'text/html;charset=utf-8')}><Icon name="Download" size={12} /> تنزيل HTML</button>
             <button type="button" className={boostBtn} onClick={() => copyText(html, pushToast)}><Icon name="Copy" size={12} /> نسخ HTML</button>
@@ -665,7 +665,7 @@ function ChatToolPanel({ active, pinned, onTogglePin, pushToast }) {
     case 'copyAll':
       return (
         <div>
-          <p className="text-[11px] text-slate-400">{stats.messages} رسالة · {stats.words} كلمة · {stats.tokens} رمز تقديري تقريبًا</p>
+          <p className="text-[11px] text-slate-500">{stats.messages} رسالة · {stats.words} كلمة · {stats.tokens} رمز تقديري تقريبًا</p>
           <div className="mt-2"><button type="button" className={boostPrimary} onClick={() => copyText(markdown, pushToast, 'نُسخت المحادثة كاملة')}><Icon name="Copy" size={12} /> نسخ المحادثة كاملة</button></div>
         </div>
       )
@@ -686,8 +686,8 @@ function ChatToolPanel({ active, pinned, onTogglePin, pushToast }) {
       return (
         <div>
           <div className="mb-2 flex items-center gap-2">
-            <label className="text-[11px] font-bold text-slate-400" htmlFor="chat-summary-count">عدد الجمل</label>
-            <select id="chat-summary-count" value={summaryCount} onChange={(e) => setSummaryCount(Number(e.target.value))} className="field rounded-lg px-2 py-1 text-[11px] text-slate-100">
+            <label className="text-[11px] font-bold text-slate-500" htmlFor="chat-summary-count">عدد الجمل</label>
+            <select id="chat-summary-count" value={summaryCount} onChange={(e) => setSummaryCount(Number(e.target.value))} className="field rounded-lg px-2 py-1 text-[11px] text-slate-900">
               <option value={3}>3</option><option value={5}>5</option><option value={8}>8</option>
             </select>
           </div>
@@ -700,9 +700,9 @@ function ChatToolPanel({ active, pinned, onTogglePin, pushToast }) {
         <div>
           <ul className="max-h-56 space-y-1 overflow-y-auto scroll-thin">
             {links.map((u, i) => (
-              <li key={i} className="flex items-center gap-1.5 rounded-lg bg-white/[0.03] px-2.5 py-1.5">
-                <a href={u} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate text-[11px] text-sky-300 hover:underline" dir="ltr">{u}</a>
-                <button type="button" aria-label="نسخ الرابط" className="shrink-0 text-slate-400 hover:text-white" onClick={() => copyText(u, pushToast)}><Icon name="Copy" size={12} /></button>
+              <li key={i} className="flex items-center gap-1.5 rounded-lg bg-black/[0.05] px-2.5 py-1.5">
+                <a href={u} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate text-[11px] text-sky-700 hover:underline" dir="ltr">{u}</a>
+                <button type="button" aria-label="نسخ الرابط" className="shrink-0 text-slate-500 hover:text-slate-900" onClick={() => copyText(u, pushToast)}><Icon name="Copy" size={12} /></button>
               </li>
             ))}
           </ul>
@@ -713,12 +713,12 @@ function ChatToolPanel({ active, pinned, onTogglePin, pushToast }) {
       return codes.length ? (
         <div className="max-h-72 space-y-2 overflow-y-auto scroll-thin pe-0.5">
           {codes.map((block, i) => (
-            <div key={i} className="overflow-hidden rounded-xl border border-white/[0.08]">
-              <div className="flex items-center justify-between bg-white/[0.04] px-2.5 py-1.5">
-                <span className="text-[10px] font-bold text-slate-300" dir="ltr">{block.lang}</span>
+            <div key={i} className="overflow-hidden rounded-xl border border-black/[0.08]">
+              <div className="flex items-center justify-between bg-black/[0.05] px-2.5 py-1.5">
+                <span className="text-[10px] font-bold text-slate-700" dir="ltr">{block.lang}</span>
                 <button type="button" className={boostBtn} onClick={() => copyText(block.code, pushToast)}><Icon name="Copy" size={11} /> نسخ</button>
               </div>
-              <pre className="max-h-44 overflow-auto scroll-thin whitespace-pre-wrap bg-black/30 p-2.5 text-[10.5px] leading-relaxed text-slate-200" dir="auto">{block.code}</pre>
+              <pre className="max-h-44 overflow-auto scroll-thin whitespace-pre-wrap bg-slate-100 p-2.5 text-[10.5px] leading-relaxed text-slate-800" dir="auto">{block.code}</pre>
             </div>
           ))}
         </div>
@@ -732,9 +732,9 @@ function ChatToolPanel({ active, pinned, onTogglePin, pushToast }) {
         <div>
           <div className="max-h-72 space-y-2 overflow-y-auto scroll-thin pe-0.5">
             {messages.map((m, i) => (
-              <div key={m.id || i} className={`rounded-lg px-2.5 py-2 ${m.role === 'user' ? 'bg-violet-500/[0.08]' : 'bg-white/[0.03]'}`}>
-                <p className={`text-[9.5px] font-bold ${m.role === 'user' ? 'text-violet-300' : 'text-emerald-300'}`}>{m.role === 'user' ? 'أنت' : 'المساعد'}</p>
-                <p className="mt-0.5 whitespace-pre-wrap text-[11.5px] leading-relaxed text-slate-200">{m.content}</p>
+              <div key={m.id || i} className={`rounded-lg px-2.5 py-2 ${m.role === 'user' ? 'bg-violet-500/[0.08]' : 'bg-black/[0.05]'}`}>
+                <p className={`text-[9.5px] font-bold ${m.role === 'user' ? 'text-violet-700' : 'text-emerald-700'}`}>{m.role === 'user' ? 'أنت' : 'المساعد'}</p>
+                <p className="mt-0.5 whitespace-pre-wrap text-[11.5px] leading-relaxed text-slate-800">{m.content}</p>
               </div>
             ))}
           </div>
@@ -744,7 +744,7 @@ function ChatToolPanel({ active, pinned, onTogglePin, pushToast }) {
     case 'print':
       return (
         <div>
-          <p className="text-[11px] leading-relaxed text-slate-400">يفتح نسخة مهيأة للطباعة أو الحفظ PDF من متصفحك.</p>
+          <p className="text-[11px] leading-relaxed text-slate-500">يفتح نسخة مهيأة للطباعة أو الحفظ PDF من متصفحك.</p>
           <button type="button" className={`${boostPrimary} mt-2`} onClick={() => {
             const w = window.open('', '_blank')
             if (!w) { pushToast('المتصفح منع فتح نافذة الطباعة', 'warn'); return }
@@ -758,7 +758,7 @@ function ChatToolPanel({ active, pinned, onTogglePin, pushToast }) {
     case 'share':
       return (
         <div>
-          <p className="text-[11px] leading-relaxed text-slate-400">مشاركة خلاصة المحادثة عبر قائمة المشاركة في جهازك، أو نسخها.</p>
+          <p className="text-[11px] leading-relaxed text-slate-500">مشاركة خلاصة المحادثة عبر قائمة المشاركة في جهازك، أو نسخها.</p>
           <div className="mt-2 flex flex-wrap gap-1.5">
             <button type="button" className={boostPrimary} onClick={async () => {
               const text = `${title}\n\n${summary || markdown.slice(0, 2000)}`
@@ -775,9 +775,9 @@ function ChatToolPanel({ active, pinned, onTogglePin, pushToast }) {
       return tasks.length ? (
         <ul className="space-y-1.5">
           {tasks.map((t, i) => (
-            <li key={i} className="flex items-center gap-2 rounded-lg bg-white/[0.03] px-2.5 py-1.5 text-[12px]">
+            <li key={i} className="flex items-center gap-2 rounded-lg bg-black/[0.05] px-2.5 py-1.5 text-[12px]">
               <input type="checkbox" checked={Boolean(checkedTasks[i])} onChange={(e) => setCheckedTasks((p) => ({ ...p, [i]: e.target.checked }))} aria-label={`إنجاز: ${t.text}`} className="h-4 w-4 shrink-0 accent-emerald-400" />
-              <span className={checkedTasks[i] ? 'text-slate-500 line-through' : 'text-slate-200'}>{t.text}</span>
+              <span className={checkedTasks[i] ? 'text-slate-500 line-through' : 'text-slate-800'}>{t.text}</span>
             </li>
           ))}
         </ul>
@@ -785,7 +785,7 @@ function ChatToolPanel({ active, pinned, onTogglePin, pushToast }) {
     case 'archive':
       return (
         <div>
-          <p className="text-[11px] leading-relaxed text-slate-400">تنزيل كل محادثاتك (العناوين والرسائل) كملف JSON احتياطي على جهازك.</p>
+          <p className="text-[11px] leading-relaxed text-slate-500">تنزيل كل محادثاتك (العناوين والرسائل) كملف JSON احتياطي على جهازك.</p>
           <button type="button" className={`${boostPrimary} mt-2`} onClick={() => downloadTextFile('aios-conversations-backup.json', JSON.stringify(conv ? [conv] : [], null, 2), 'application/json;charset=utf-8')}>
             <Icon name="Download" size={12} /> تنزيل نسخة المحادثة الحالية JSON
           </button>
@@ -901,7 +901,7 @@ export function ChatBoosters({ onQuickSend, onInsertDraft }) {
       pushToast('تعذّر استيراد الملف — تأكد أنه JSON محادثة مُصدّر من المنصة', 'warn')
     }
   }
-  const sectionTitle = 'mb-1.5 text-[11px] font-extrabold text-slate-400'
+  const sectionTitle = 'mb-1.5 text-[11px] font-extrabold text-slate-500'
   return (
     <>
       <style>{`body.chat-density-compact [data-msg] p { font-size: 12px !important; line-height: 1.55 !important; }`}</style>
@@ -909,14 +909,14 @@ export function ChatBoosters({ onQuickSend, onInsertDraft }) {
       {open && createPortal((
         <div className="fixed inset-0 z-[85]" role="dialog" aria-modal="true" aria-label="أدوات المحادثة">
           <button type="button" aria-label="إغلاق الأدوات" className="absolute inset-0 bg-black/60" onClick={() => setOpen(false)} />
-          <aside className="absolute inset-y-0 end-0 w-[min(400px,94vw)] overflow-y-auto scroll-thin border-s border-white/10 bg-[#0B0F16] p-4 shadow-2xl">
+          <aside className="absolute inset-y-0 end-0 w-[min(400px,94vw)] overflow-y-auto scroll-thin border-s border-black/10 bg-[#ffffff] p-4 shadow-2xl">
             <div className="mb-3 flex items-center gap-2">
               <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-400 text-[#052e22]"><Icon name="Sparkles" size={16} /></span>
               <div className="min-w-0 flex-1">
-                <h2 className="text-[13px] font-extrabold text-white">أدوات المحادثة</h2>
+                <h2 className="text-[13px] font-extrabold text-slate-900">أدوات المحادثة</h2>
                 <p className="text-[10px] text-slate-500">بحث وتصدير وإجراءات سريعة — القدرات تعمل صامتًا في الخلفية</p>
               </div>
-              <button type="button" onClick={() => setOpen(false)} aria-label="إغلاق" className="rounded-lg border border-white/10 p-1.5 text-slate-400 hover:bg-white/[0.06] hover:text-white"><Icon name="X" size={15} /></button>
+              <button type="button" onClick={() => setOpen(false)} aria-label="إغلاق" className="rounded-lg border border-black/10 p-1.5 text-slate-500 hover:bg-black/[0.05] hover:text-slate-900"><Icon name="X" size={15} /></button>
             </div>
 
             <p className={sectionTitle}>إجراءات سريعة على الرد الأخير</p>
@@ -948,11 +948,11 @@ export function ChatBoosters({ onQuickSend, onInsertDraft }) {
 
             <p className={sectionTitle}>إعدادات العرض</p>
             <div className="mb-4 space-y-1.5">
-              <label className="flex items-center gap-2 rounded-lg bg-white/[0.03] px-2.5 py-2 text-[12px] text-slate-200">
+              <label className="flex items-center gap-2 rounded-lg bg-black/[0.05] px-2.5 py-2 text-[12px] text-slate-800">
                 <input type="checkbox" checked={settings.showThinking !== true} onChange={(e) => setSettings({ showThinking: e.target.checked ? false : true })} className="h-4 w-4 accent-emerald-400" />
                 إخفاء خطوات التفكير الداخلية
               </label>
-              <label className="flex items-center gap-2 rounded-lg bg-white/[0.03] px-2.5 py-2 text-[12px] text-slate-200">
+              <label className="flex items-center gap-2 rounded-lg bg-black/[0.05] px-2.5 py-2 text-[12px] text-slate-800">
                 <input type="checkbox" checked={compact} onChange={(e) => setCompact(e.target.checked)} className="h-4 w-4 accent-emerald-400" />
                 كثافة عرض مضغوطة للرسائل
               </label>
@@ -963,10 +963,10 @@ export function ChatBoosters({ onQuickSend, onInsertDraft }) {
               <div className="mb-4 space-y-1.5">
                 <ul className="space-y-1">
                   {memories.map((m, i) => (
-                    <li key={`${m.key}_${m.value}_${i}`} className="flex items-center gap-2 rounded-lg bg-white/[0.03] px-2.5 py-1.5 text-[11px]">
-                      <span className="shrink-0 font-bold text-emerald-200">{m.label}</span>
-                      <span className="min-w-0 flex-1 truncate text-slate-200">{m.value}</span>
-                      <button type="button" aria-label={`حذف ${m.label}: ${m.value}`} onClick={() => { const next = memories.filter((x) => x !== m); saveMemories(next); setMemories(next) }} className="shrink-0 text-slate-500 hover:text-rose-300"><Icon name="Trash2" size={12} /></button>
+                    <li key={`${m.key}_${m.value}_${i}`} className="flex items-center gap-2 rounded-lg bg-black/[0.05] px-2.5 py-1.5 text-[11px]">
+                      <span className="shrink-0 font-bold text-emerald-700">{m.label}</span>
+                      <span className="min-w-0 flex-1 truncate text-slate-800">{m.value}</span>
+                      <button type="button" aria-label={`حذف ${m.label}: ${m.value}`} onClick={() => { const next = memories.filter((x) => x !== m); saveMemories(next); setMemories(next) }} className="shrink-0 text-slate-500 hover:text-rose-600"><Icon name="Trash2" size={12} /></button>
                     </li>
                   ))}
                 </ul>

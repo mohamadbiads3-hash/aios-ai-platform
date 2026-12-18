@@ -100,9 +100,9 @@ function CopyLine({ text, label }) {
       type="button"
       aria-label={label ? `نسخ ${label}` : 'نسخ النص إلى الحافظة'}
       onClick={() => { copyText(text).then(() => pushToast('تم النسخ', 'ok')).catch((err) => pushToast(err?.message || 'تعذّر النسخ — جرّب اتصالاً آمناً أو انسخ النص يدوياً', 'error')) }}
-      className="group w-full flex items-center gap-2 text-right codeblock text-[10.5px] text-indigo-200 bg-[#050810] border border-white/[0.07] rounded-lg px-2 py-1.5 hover:border-indigo-400/40 transition-colors"
+      className="group w-full flex items-center gap-2 text-right codeblock text-[10.5px] text-indigo-700 bg-[#f8fafc] border border-black/[0.08] rounded-lg px-2 py-1.5 hover:border-indigo-400/40 transition-colors"
     >
-      <Icon name="Copy" size={10} className="shrink-0 text-slate-500 group-hover:text-indigo-300" />
+      <Icon name="Copy" size={10} className="shrink-0 text-slate-500 group-hover:text-indigo-700" />
       <span dir="ltr" className="ltr flex-1 truncate text-left">{text}</span>
       {label && <span className="text-[9px] text-slate-500 shrink-0">{label}</span>}
     </button>
@@ -236,17 +236,17 @@ export default function Diagnostics() {
       <div className="max-w-5xl mx-auto px-3 md:px-6 py-4 pb-[calc(env(safe-area-inset-bottom,0px)+30px)]">
         <div className="flex items-start justify-between gap-3 mb-4">
           <div>
-            <h1 className="text-lg md:text-xl font-extrabold text-white flex items-center gap-2">
+            <h1 className="text-lg md:text-xl font-extrabold text-slate-900 flex items-center gap-2">
               <span className="w-8 h-8 rounded-xl grad-primary flex items-center justify-center shrink-0">
-                <Icon name="Sliders" size={16} className="text-white" />
+                <Icon name="Sliders" size={16} className="text-slate-900" />
               </span>
               مركز الاتصال والتشخيص
             </h1>
-            <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">
+            <p className="text-[11px] text-slate-500 mt-1.5 leading-relaxed">
               كل خدمة محلية تُفحص فحصاً حقيقياً: هل تعمل؟ هل يمنع المتصفح قراءتها؟ وما الخطوة التالية بدقة.
             </p>
           </div>
-          <button type="button" onClick={testAll} disabled={checkingAll || savingHosts} aria-busy={checkingAll} className="shrink-0 btn-primary text-white text-[11px] font-semibold px-3 py-2 rounded-xl flex items-center gap-1.5 disabled:opacity-60 disabled:cursor-wait">
+          <button type="button" onClick={testAll} disabled={checkingAll || savingHosts} aria-busy={checkingAll} className="shrink-0 btn-primary text-slate-900 text-[11px] font-semibold px-3 py-2 rounded-xl flex items-center gap-1.5 disabled:opacity-60 disabled:cursor-wait">
             <Icon name="RefreshCw" size={12} className={checkingAll ? 'animate-spin' : ''} /> {checkingAll ? 'جارٍ فحص الخدمات…' : 'فحص الكل'}
           </button>
         </div>
@@ -257,22 +257,22 @@ export default function Diagnostics() {
 
         <section className="rounded-2xl border border-indigo-400/20 bg-indigo-500/[0.06] p-3 mb-3" aria-live="polite">
           <div className="flex flex-wrap items-center gap-2">
-            <Icon name="Activity" size={13} className="text-indigo-300" />
-            <h2 className="text-[11px] font-bold text-slate-100">ملخص الفحص</h2>
+            <Icon name="Activity" size={13} className="text-indigo-700" />
+            <h2 className="text-[11px] font-bold text-slate-900">ملخص الفحص</h2>
             <span className="chip">{completedChecks.length} من {SERVICES.length} خدمات مفحوصة</span>
             {completedChecks.length > 0 && <span className={`chip ${passedChecks === completedChecks.length ? 'chip-on' : ''}`}>{passedChecks} متصلة · {completedChecks.length - passedChecks} تحتاج مراجعة</span>}
-            <button type="button" onClick={() => navigate('/help')} className="ms-auto inline-flex items-center gap-1 text-[10px] text-indigo-300 hover:text-indigo-200">
+            <button type="button" onClick={() => navigate('/help')} className="ms-auto inline-flex items-center gap-1 text-[10px] text-indigo-700 hover:text-indigo-700">
               مركز المساعدة <Icon name="ArrowUpRight" size={10} />
             </button>
           </div>
-          <p className="text-[9.5px] text-slate-400 mt-1.5">{completedChecks.length ? 'النتيجة محسوبة من آخر فحص تفصيلي لكل خدمة؛ افتح بطاقة الخدمة لمعرفة الخطوة التالية.' : 'ابدأ بفحص خدمة أو اضغط «فحص الكل» لعرض نتيجة حديثة.'} يُسجّل سجل النشاط حالة الفحص فقط، لا عناوين الاتصال أو تفاصيل الخطأ.</p>
+          <p className="text-[9.5px] text-slate-500 mt-1.5">{completedChecks.length ? 'النتيجة محسوبة من آخر فحص تفصيلي لكل خدمة؛ افتح بطاقة الخدمة لمعرفة الخطوة التالية.' : 'ابدأ بفحص خدمة أو اضغط «فحص الكل» لعرض نتيجة حديثة.'} يُسجّل سجل النشاط حالة الفحص فقط، لا عناوين الاتصال أو تفاصيل الخطأ.</p>
         </section>
 
         {/* سياق التشغيل */}
         <div className="rounded-2xl glass p-3 mb-3">
           <div className="flex items-center gap-2 mb-2">
-            <Icon name="Info" size={13} className="text-indigo-300" />
-            <h2 className="text-[11.5px] font-bold text-slate-100">سياق التشغيل</h2>
+            <Icon name="Info" size={13} className="text-indigo-700" />
+            <h2 className="text-[11.5px] font-bold text-slate-900">سياق التشغيل</h2>
           </div>
           <div className="flex flex-wrap gap-1.5">
             <span className="chip">
@@ -302,8 +302,8 @@ export default function Diagnostics() {
         <section className="rounded-2xl glass p-3.5 mb-3" aria-labelledby="cloud-activation-title">
           <div className="flex items-center gap-2 mb-1">
             <Icon name="Cloud" size={13} className="text-cyan-300" />
-            <h2 id="cloud-activation-title" className="text-[11.5px] font-bold text-slate-100">تفعيل السحابة والنماذج</h2>
-            <button type="button" onClick={probeCloud} disabled={cloudChecking} className="ms-auto inline-flex items-center gap-1 text-[10px] text-cyan-300 hover:text-cyan-200 disabled:opacity-60">
+            <h2 id="cloud-activation-title" className="text-[11.5px] font-bold text-slate-900">تفعيل السحابة والنماذج</h2>
+            <button type="button" onClick={probeCloud} disabled={cloudChecking} className="ms-auto inline-flex items-center gap-1 text-[10px] text-cyan-300 hover:text-cyan-700 disabled:opacity-60">
               <Icon name="RefreshCw" size={11} className={cloudChecking ? 'animate-spin' : ''} /> إعادة الفحص
             </button>
           </div>
@@ -334,20 +334,20 @@ export default function Diagnostics() {
                 hint: hasProviderKey ? 'يوجد مفتاح في ذاكرة الصفحة — مسار المفاتيح جاهز متى سجّلت الدخول واتصل الخادم.' : 'الصق مفتاح أي مزوّد من الإعدادات لاستخدام نماذجه السحابية بمفتاحك (لا يُخزّن ولا يُسجّل على الخادم).',
               },
             ].map((item) => (
-              <div key={item.title} className="flex items-start gap-2 rounded-xl border border-white/[0.06] bg-black/20 px-2.5 py-2">
+              <div key={item.title} className="flex items-start gap-2 rounded-xl border border-black/[0.08] bg-slate-100 px-2.5 py-2">
                 <span className="mt-1 shrink-0"><StatusDot ok={item.ok} pending={item.pending} /></span>
                 <span className="min-w-0">
-                  <span className="block text-[11px] font-semibold text-slate-200">{item.title}</span>
+                  <span className="block text-[11px] font-semibold text-slate-800">{item.title}</span>
                   <span className="block text-[9.5px] leading-relaxed text-slate-500 mt-0.5">{item.hint}</span>
                 </span>
               </div>
             ))}
           </div>
           <div className="mt-2.5 flex flex-wrap gap-1.5">
-            <button type="button" onClick={() => navigate('/settings')} className="inline-flex items-center gap-1 rounded-lg border border-cyan-300/20 bg-cyan-400/[0.07] px-2.5 py-1.5 text-[10px] font-semibold text-cyan-200 hover:bg-cyan-400/[0.12]">
+            <button type="button" onClick={() => navigate('/settings')} className="inline-flex items-center gap-1 rounded-lg border border-cyan-300/20 bg-cyan-400/[0.07] px-2.5 py-1.5 text-[10px] font-semibold text-cyan-700 hover:bg-cyan-400/[0.12]">
               <Icon name="Cloud" size={11} /> الحساب ومفاتيح المزوّدين
             </button>
-            <button type="button" onClick={() => navigate('/chat')} className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-[10px] font-semibold text-slate-300 hover:bg-white/[0.08]">
+            <button type="button" onClick={() => navigate('/chat')} className="inline-flex items-center gap-1 rounded-lg border border-black/10 bg-black/[0.05] px-2.5 py-1.5 text-[10px] font-semibold text-slate-700 hover:bg-black/[0.05]">
               <Icon name="MessageSquare" size={11} /> تجربة المحادثة
             </button>
           </div>
@@ -356,14 +356,14 @@ export default function Diagnostics() {
         {/* العناوين */}
         <div className="rounded-2xl glass p-3.5 mb-3">
           <div className="flex items-center gap-2 mb-2.5">
-            <Icon name="Server" size={13} className="text-sky-300" />
-            <h2 className="text-[11.5px] font-bold text-slate-100">عناوين الخدمات</h2>
+            <Icon name="Server" size={13} className="text-sky-700" />
+            <h2 className="text-[11.5px] font-bold text-slate-900">عناوين الخدمات</h2>
             <span className="text-[9.5px] text-slate-500 ms-auto">تُحفظ مع إعداداتك</span>
           </div>
           <div className="grid sm:grid-cols-3 gap-2">
             {HOST_FIELDS.map(({ key, label, placeholder, icon }) => (
               <label key={key} className="block">
-                <span className="flex items-center gap-1 text-[10px] text-slate-400 mb-1">
+                <span className="flex items-center gap-1 text-[10px] text-slate-500 mb-1">
                   <Icon name={icon} size={10} /> {label}
                 </span>
                 <input
@@ -382,9 +382,9 @@ export default function Diagnostics() {
                   aria-invalid={!!hostErrors[key]}
                   aria-describedby={hostErrors[key] ? `${key}-error` : `${key}-hint`}
                   dir="ltr"
-                  className="field rounded-lg w-full px-2 py-1.5 text-[11px] text-slate-100 ltr text-left outline-none"
+                  className="field rounded-lg w-full px-2 py-1.5 text-[11px] text-slate-900 ltr text-left outline-none"
                 />
-                <span id={hostErrors[key] ? `${key}-error` : `${key}-hint`} className={`block text-[9px] mt-1 leading-relaxed ${hostErrors[key] ? 'text-rose-300' : 'text-slate-500'}`}>
+                <span id={hostErrors[key] ? `${key}-error` : `${key}-hint`} className={`block text-[9px] mt-1 leading-relaxed ${hostErrors[key] ? 'text-rose-600' : 'text-slate-500'}`}>
                   {hostErrors[key] || 'أدخل http:// أو https:// أو اسم المضيف والمنفذ؛ بلا مسار.'}
                 </span>
               </label>
@@ -395,17 +395,17 @@ export default function Diagnostics() {
               type="button"
               aria-pressed={form.relayServices}
               onClick={() => setForm((f) => ({ ...f, relayServices: !f.relayServices }))}
-              className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-[10.5px] font-semibold transition-all ${form.relayServices ? 'border-emerald-400/35 bg-emerald-400/10 text-emerald-200' : 'border-white/10 bg-white/[0.03] text-slate-400'}`}
+              className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-[10.5px] font-semibold transition-all ${form.relayServices ? 'border-emerald-400/35 bg-emerald-400/10 text-emerald-700' : 'border-black/10 bg-black/[0.05] text-slate-500'}`}
             >
               <span className={`w-6 h-3.5 rounded-full transition-colors relative ${form.relayServices ? 'bg-emerald-500/70' : 'bg-slate-600'}`}>
                 <span className={`absolute top-0.5 w-2.5 h-2.5 rounded-full bg-white transition-all ${form.relayServices ? 'right-0.5' : 'right-3'}`} />
               </span>
               تمرير الطلبات عبر الجسر
             </button>
-            <button type="button" onClick={() => saveHosts()} disabled={savingHosts || checkingAll} aria-busy={savingHosts} className="btn-primary text-white text-[10.5px] font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1 disabled:opacity-60 disabled:cursor-wait">
+            <button type="button" onClick={() => saveHosts()} disabled={savingHosts || checkingAll} aria-busy={savingHosts} className="btn-primary text-slate-900 text-[10.5px] font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1 disabled:opacity-60 disabled:cursor-wait">
               <Icon name={savingHosts ? 'Loader2' : 'Save'} size={11} className={savingHosts ? 'animate-spin' : ''} /> {savingHosts ? 'جارٍ الحفظ والفحص…' : 'حفظ وتطبيق'}
             </button>
-            {savingHosts && <span className="text-[9.5px] text-sky-200" role="status" aria-live="polite">تم الحفظ؛ يعاد فحص عناوين الخدمات الجديدة.</span>}
+            {savingHosts && <span className="text-[9.5px] text-sky-700" role="status" aria-live="polite">تم الحفظ؛ يعاد فحص عناوين الخدمات الجديدة.</span>}
             {form.relayServices && (
               <span className="text-[9.5px] text-slate-500">يحتاج الجسر مشغّلاً — يمرّر Ollama إلى <span dir="ltr" className="ltr">{ep.pc}/ollama</span></span>
             )}
@@ -422,13 +422,13 @@ export default function Diagnostics() {
             return (
               <section key={s.id} className="rounded-2xl glass p-3.5">
                 <div className="flex items-center gap-2.5">
-                  <span className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border ${on ? 'bg-emerald-400/10 border-emerald-400/25' : 'bg-white/[0.04] border-white/[0.08]'}`}>
-                    <Icon name={s.icon} size={14} className={on ? 'text-emerald-300' : 'text-slate-400'} />
+                  <span className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border ${on ? 'bg-emerald-400/10 border-emerald-400/25' : 'bg-black/[0.05] border-black/[0.08]'}`}>
+                    <Icon name={s.icon} size={14} className={on ? 'text-emerald-700' : 'text-slate-500'} />
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
                       <StatusDot ok={on} pending={pending} />
-                      <h3 className="text-[12px] font-bold text-slate-100 truncate">{s.title}</h3>
+                      <h3 className="text-[12px] font-bold text-slate-900 truncate">{s.title}</h3>
                     </div>
                     <p className="text-[9px] text-slate-500 mt-0.5" aria-live="polite">{pending ? 'جارٍ التحقق من الاتصال…' : on ? 'الخدمة متصلة' : 'الخدمة غير متصلة'}</p>
                     <p className="text-[10px] text-slate-500 mt-0.5 leading-relaxed">{s.why}</p>
@@ -439,28 +439,28 @@ export default function Diagnostics() {
                     disabled={busy[s.id] || savingHosts}
                     aria-label={`إعادة فحص ${s.title}`}
                     aria-busy={!!busy[s.id]}
-                    className="shrink-0 text-[10.5px] font-semibold px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 flex items-center gap-1 disabled:opacity-60 disabled:cursor-wait"
+                    className="shrink-0 text-[10.5px] font-semibold px-2.5 py-1.5 rounded-lg border border-black/10 bg-black/[0.05] hover:bg-black/[0.05] text-slate-800 flex items-center gap-1 disabled:opacity-60 disabled:cursor-wait"
                   >
                     <Icon name="ScanSearch" size={11} className={busy[s.id] ? 'animate-spin' : ''} /> فحص
                   </button>
                 </div>
 
                 {r && (
-                  <div className="mt-2.5 rounded-xl border border-white/[0.07] bg-black/25 p-2.5">
+                  <div className="mt-2.5 rounded-xl border border-black/[0.08] bg-slate-100 p-2.5">
                     <div className="space-y-1">
                       {r.steps.map((st, i) => (
                         <div key={i} className="flex items-start gap-1.5 text-[10px] leading-relaxed">
-                          <Icon name={st.ok ? 'Check' : 'X'} size={10} className={`mt-0.5 shrink-0 ${st.ok ? 'text-emerald-400' : 'text-rose-400'}`} />
-                          <span className="text-slate-400">
-                            <span className="text-slate-300 font-semibold">{st.label}: </span>{st.detail}
+                          <Icon name={st.ok ? 'Check' : 'X'} size={10} className={`mt-0.5 shrink-0 ${st.ok ? 'text-emerald-600' : 'text-rose-600'}`} />
+                          <span className="text-slate-500">
+                            <span className="text-slate-700 font-semibold">{st.label}: </span>{st.detail}
                           </span>
                         </div>
                       ))}
                     </div>
 
                     {!r.ok && (
-                      <div className="mt-2 pt-2 border-t border-white/[0.06]">
-                        <p className="text-[10.5px] font-bold text-amber-200 mb-1 flex items-center gap-1">
+                      <div className="mt-2 pt-2 border-t border-black/[0.08]">
+                        <p className="text-[10.5px] font-bold text-amber-700 mb-1 flex items-center gap-1">
                           <Icon name="Wrench" size={11} /> {s.fixTitle}
                         </p>
                         <p className="text-[9.5px] text-slate-500 mb-1.5 leading-relaxed">{s.fixNote}</p>
@@ -469,13 +469,13 @@ export default function Diagnostics() {
                         </div>
                         {s.id === 'pc' && (
                           <div className="flex flex-wrap gap-1.5 mt-2">
-                            <button onClick={() => download(renderBridgeScript(), BRIDGE_FILENAME, 'text/javascript')} className="text-[10px] px-2 py-1 rounded-lg btn-primary text-white font-semibold flex items-center gap-1">
+                            <button onClick={() => download(renderBridgeScript(), BRIDGE_FILENAME, 'text/javascript')} className="text-[10px] px-2 py-1 rounded-lg btn-primary text-slate-900 font-semibold flex items-center gap-1">
                               <Icon name="Download" size={10} />bridge-v10.cjs · v10
                             </button>
-                            <button onClick={() => download(START_WINDOWS, 'start-bridge.bat', 'application/bat')} className="text-[10px] px-2 py-1 rounded-lg border border-white/12 text-slate-200 hover:bg-white/[0.07] flex items-center gap-1">
+                            <button onClick={() => download(START_WINDOWS, 'start-bridge.bat', 'application/bat')} className="text-[10px] px-2 py-1 rounded-lg border border-black/10 text-slate-800 hover:bg-black/[0.05] flex items-center gap-1">
                               <Icon name="Download" size={10} />start-bridge.bat
                             </button>
-                            <button onClick={() => download(START_UNIX, 'start-bridge.sh', 'text/x-shellscript')} className="text-[10px] px-2 py-1 rounded-lg border border-white/12 text-slate-200 hover:bg-white/[0.07] flex items-center gap-1">
+                            <button onClick={() => download(START_UNIX, 'start-bridge.sh', 'text/x-shellscript')} className="text-[10px] px-2 py-1 rounded-lg border border-black/10 text-slate-800 hover:bg-black/[0.05] flex items-center gap-1">
                               <Icon name="Download" size={10} />start-bridge.sh
                             </button>
                           </div>
@@ -495,10 +495,10 @@ export default function Diagnostics() {
         {/* الجسر */}
         <section className="rounded-2xl glass p-3.5 mt-3">
           <div className="flex items-center gap-2 mb-1.5">
-            <Icon name="Terminal" size={13} className="text-violet-300" />
-            <h2 className="text-[11.5px] font-bold text-slate-100">جسر التحكم v{BRIDGE_VERSION} — النسخة المطلوبة</h2>
+            <Icon name="Terminal" size={13} className="text-violet-700" />
+            <h2 className="text-[11.5px] font-bold text-slate-900">جسر التحكم v{BRIDGE_VERSION} — النسخة المطلوبة</h2>
           </div>
-          <p className="text-[10px] text-slate-400 leading-relaxed mb-2">
+          <p className="text-[10px] text-slate-500 leading-relaxed mb-2">
             الملف المطلوب هو bridge-v10.cjs (v10) ويعمل بـ Node.js. استبدل أي نسخة أقدم وأوقفها قبل تشغيل هذا الملف. ينفّذ أوامرك، يقرأ ويكتب الملفات، ويمرّر Ollama وComfyUI — فيكفي تشغيله
             لتصل كل الخدمات. شغّله مرة واحدة وأبقِ نافذته مفتوحة.
           </p>
@@ -508,26 +508,26 @@ export default function Diagnostics() {
               `٢. نزّل ${BRIDGE_FILENAME} وstart-bridge.bat في مجلد واحد`,
               '٣. شغّل start-bridge.bat ثم اضغط «فحص»',
             ].map((t) => (
-              <div key={t} className="text-[10px] text-slate-300 bg-white/[0.03] border border-white/[0.06] rounded-lg px-2 py-1.5 leading-relaxed">{t}</div>
+              <div key={t} className="text-[10px] text-slate-700 bg-black/[0.05] border border-black/[0.08] rounded-lg px-2 py-1.5 leading-relaxed">{t}</div>
             ))}
           </div>
           <div className="flex flex-wrap gap-1.5">
-            <button type="button" onClick={() => download(renderBridgeScript(), BRIDGE_FILENAME, 'text/javascript')} className="text-[10.5px] px-2.5 py-1.5 rounded-lg btn-primary text-white font-semibold flex items-center gap-1.5">
+            <button type="button" onClick={() => download(renderBridgeScript(), BRIDGE_FILENAME, 'text/javascript')} className="text-[10.5px] px-2.5 py-1.5 rounded-lg btn-primary text-slate-900 font-semibold flex items-center gap-1.5">
               <Icon name="Download" size={11} /> تنزيل bridge-v10.cjs · v10
             </button>
             <button
               type="button"
               aria-label="نسخ كود الجسر إلى الحافظة"
               onClick={() => { copyText(renderBridgeScript()).then(() => pushToast('نُسخ كود الجسر', 'ok')).catch((err) => pushToast(err?.message || 'تعذّر النسخ — جرّب اتصالاً آمناً أو انسخ النص يدوياً', 'error')) }}
-              className="text-[10.5px] px-2.5 py-1.5 rounded-lg border border-white/12 text-slate-200 hover:bg-white/[0.07] flex items-center gap-1.5"
+              className="text-[10.5px] px-2.5 py-1.5 rounded-lg border border-black/10 text-slate-800 hover:bg-black/[0.05] flex items-center gap-1.5"
             >
               <Icon name="Copy" size={11} /> نسخ الكود
             </button>
-            <button type="button" disabled={savingHosts || checkingAll} onClick={() => { const nextForm = { ...form, relayServices: true }; setForm(nextForm); saveHosts(nextForm) }} className="text-[10.5px] px-2.5 py-1.5 rounded-lg border border-emerald-400/30 bg-emerald-400/10 text-emerald-200 font-semibold flex items-center gap-1.5 disabled:opacity-60 disabled:cursor-wait">
+            <button type="button" disabled={savingHosts || checkingAll} onClick={() => { const nextForm = { ...form, relayServices: true }; setForm(nextForm); saveHosts(nextForm) }} className="text-[10.5px] px-2.5 py-1.5 rounded-lg border border-emerald-400/30 bg-emerald-400/10 text-emerald-700 font-semibold flex items-center gap-1.5 disabled:opacity-60 disabled:cursor-wait">
               <Icon name="Workflow" size={11} /> تفعيل التمرير عبر الجسر
             </button>
           </div>
-          <p className="text-[9.5px] text-amber-300/80 mt-2 leading-relaxed flex gap-1.5">
+          <p className="text-[9.5px] text-amber-700/80 mt-2 leading-relaxed flex gap-1.5">
             <Icon name="AlertTriangle" size={11} className="shrink-0 mt-0.5" />
             الجسر ينفّذ أي أمر يُرسل إليه بصلاحيات حسابك. لا تفتحه على شبكة مشتركة، وأغلقه عند الانتهاء.
             التطبيق لا يرسل شيئاً من نفسه — كل أمر يمرّ ببطاقة تأكيد عندك.
@@ -535,11 +535,11 @@ export default function Diagnostics() {
         </section>
 
         {/* لِمَ لا يعمل مباشرة */}
-        <section className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-3.5 mt-3">
-          <h2 className="text-[11.5px] font-bold text-slate-100 mb-1.5 flex items-center gap-1.5">
-            <Icon name="ShieldCheck" size={13} className="text-slate-400" /> لِمَ كل هذا؟ (بصراحة)
+        <section className="rounded-2xl border border-black/[0.08] bg-black/[0.05] p-3.5 mt-3">
+          <h2 className="text-[11.5px] font-bold text-slate-900 mb-1.5 flex items-center gap-1.5">
+            <Icon name="ShieldCheck" size={13} className="text-slate-500" /> لِمَ كل هذا؟ (بصراحة)
           </h2>
-          <ul className="space-y-1 text-[10px] text-slate-400 leading-relaxed list-disc ps-4">
+          <ul className="space-y-1 text-[10px] text-slate-500 leading-relaxed list-disc ps-4">
             <li>المتصفح لا يسمح لصفحة على الإنترنت بفتح منفذ على جهازك دون إذن الخدمة نفسها (CORS).</li>
             <li>Chrome يضيف قيد «الشبكة الخاصة» ويرفض الردود التي لا تحمل رأساً خاصاً — لذلك الجسر أفضل مسار.</li>
             <li>الخدمات الثلاث تعمل على جهازك أنت؛ من يفتح رابط التطبيق من جهاز آخر لن يرى نماذجك (وهذا صحيح ومقصود).</li>

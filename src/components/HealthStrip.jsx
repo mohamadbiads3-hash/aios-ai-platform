@@ -58,8 +58,8 @@ export default function HealthStrip({ onOpenSettings }) {
   if (!issue || dismissed === issue.key) return null
 
   const tone = issue.tone === 'rose'
-    ? 'border-rose-400/30 bg-rose-500/[0.12] text-rose-100'
-    : 'border-amber-400/30 bg-amber-500/[0.12] text-amber-100'
+    ? 'border-rose-400/30 bg-rose-500/[0.12] text-rose-600'
+    : 'border-amber-400/30 bg-amber-500/[0.12] text-amber-700'
 
   return (
     <div className={`shrink-0 border-b ${tone}`}>
@@ -69,14 +69,14 @@ export default function HealthStrip({ onOpenSettings }) {
         {issue.action && (
           <button
             onClick={issue.action.run}
-            className="shrink-0 text-[10px] font-bold px-2 py-1 rounded-md bg-white/10 hover:bg-white/20 transition-colors"
+            className="shrink-0 text-[10px] font-bold px-2 py-1 rounded-md bg-black/[0.06] hover:bg-black/[0.06] transition-colors"
           >
             {issue.action.label}
           </button>
         )}
         <button
           onClick={() => setDismissed(issue.key)}
-          className="shrink-0 p-1 rounded-md hover:bg-white/10 transition-colors"
+          className="shrink-0 p-1 rounded-md hover:bg-black/[0.06] transition-colors"
           title="إخفاء"
         >
           <Icon name="X" size={12} />

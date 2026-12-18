@@ -1180,7 +1180,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
       canvas.width = W
       canvas.height = 140 + shown.length * 40
       const ctx = canvas.getContext('2d')
-      ctx.fillStyle = '#0b0f16'
+      ctx.fillStyle = '#ffffff'
       ctx.fillRect(0, 0, W, canvas.height)
       ctx.fillStyle = '#34d399'
       ctx.font = 'bold 30px Tahoma, Arial'
@@ -1363,8 +1363,8 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
       {dragging && (
         <div className="absolute inset-0 z-20 bg-indigo-500/10 border-2 border-dashed border-indigo-400/50 rounded-2xl m-2 flex items-center justify-center pointer-events-none backdrop-blur-sm">
           <div className="text-center">
-            <Icon name="UploadCloud" size={26} className="mx-auto text-indigo-300 mb-1.5" />
-            <p className="text-[12px] font-semibold text-indigo-100">أفلت الملفات هنا لإرفاقها</p>
+            <Icon name="UploadCloud" size={26} className="mx-auto text-indigo-700 mb-1.5" />
+            <p className="text-[12px] font-semibold text-indigo-700">أفلت الملفات هنا لإرفاقها</p>
           </div>
         </div>
       )}
@@ -1374,39 +1374,39 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
         {showWelcome ? (
           <div className="max-w-3xl mx-auto px-4 md:px-6 py-6 md:py-12">
             <div className="anim-fade-up">
-              <div className="relative overflow-hidden rounded-3xl border border-white/[0.08] mb-3">
+              <div className="relative overflow-hidden rounded-3xl border border-black/[0.08] mb-3">
                 <img
                   src="https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=1200&q=70"
                   alt=""
                   className="absolute inset-0 w-full h-full object-cover opacity-40"
                   onError={(e) => { e.currentTarget.style.display = 'none' }}
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#070A12] via-[#070A12]/85 to-[#070A12]/35" />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#f8f9fa] via-[#f8f9fa]/85 to-[#f8f9fa]/35" />
                 <div className="relative p-4 md:p-6">
                   <div className="flex items-center gap-2 mb-2">
                     <span className="w-10 h-10 rounded-2xl grad-primary flex items-center justify-center shadow-[0_12px_30px_-12px_rgba(99,102,241,.9)]">
-                      <Icon name="Zap" size={19} className="text-white" strokeWidth={2.4} />
+                      <Icon name="Zap" size={19} className="text-slate-900" strokeWidth={2.4} />
                     </span>
-                    <span className="text-[10px] tracking-widest text-indigo-300/80 font-bold uppercase ltr">AI Operating System</span>
+                    <span className="text-[10px] tracking-widest text-indigo-700/80 font-bold uppercase ltr">AI Operating System</span>
                   </div>
-                  <h1 className="text-lg md:text-2xl font-extrabold text-white leading-tight">اسأل فقط — والباقي علينا</h1>
-                  <p className="text-[11.5px] md:text-[12.5px] text-slate-300/90 mt-1.5 max-w-lg leading-relaxed">
+                  <h1 className="text-lg md:text-2xl font-extrabold text-slate-900 leading-tight">اسأل فقط — والباقي علينا</h1>
+                  <p className="text-[11.5px] md:text-[12.5px] text-slate-700/90 mt-1.5 max-w-lg leading-relaxed">
                     اكتب هدفك بطريقتك؛ ستختار المحادثة القدرات المناسبة وتدمجها في سير عمل واحد، مثل البحث والتلخيص أو الترجمة والتدقيق.
                   </p>
                 </div>
               </div>
 
-              <div className="flex flex-wrap gap-1.5 mt-3 mb-4">                <span className={`flex items-center gap-1.5 text-[10px] px-2 py-1 rounded-lg border ${localReady ? 'border-emerald-400/30 bg-emerald-400/10 text-emerald-300' : 'border-white/10 bg-white/[0.03] text-slate-400'}`}>
+              <div className="flex flex-wrap gap-1.5 mt-3 mb-4">                <span className={`flex items-center gap-1.5 text-[10px] px-2 py-1 rounded-lg border ${localReady ? 'border-emerald-400/30 bg-emerald-400/10 text-emerald-700' : 'border-black/10 bg-black/[0.05] text-slate-500'}`}>
                   <span className={`w-1.5 h-1.5 rounded-full ${localReady ? 'bg-emerald-400' : 'bg-slate-500'}`} />
                   {localReady ? `${ollama.models.length} نموذج محلي` : 'Ollama غير متصل'}
                 </span>
-                <span className="flex items-center gap-1.5 text-[10px] px-2 py-1 rounded-lg border border-sky-400/25 bg-sky-400/10 text-sky-300">
+                <span className="flex items-center gap-1.5 text-[10px] px-2 py-1 rounded-lg border border-sky-400/25 bg-sky-400/10 text-sky-700">
                   <span className="w-1.5 h-1.5 rounded-full bg-sky-400" /> المحرّك السحابي
                 </span>
-                <span className={`flex items-center gap-1.5 text-[10px] px-2 py-1 rounded-lg border ${settings.webSearch ? 'border-emerald-400/25 bg-emerald-400/10 text-emerald-300' : 'border-white/10 text-slate-400'}`}>
+                <span className={`flex items-center gap-1.5 text-[10px] px-2 py-1 rounded-lg border ${settings.webSearch ? 'border-emerald-400/25 bg-emerald-400/10 text-emerald-700' : 'border-black/10 text-slate-500'}`}>
                   <Icon name="Globe" size={10} /> {settings.webSearch ? 'بحث ويب فعّال' : 'بحث ويب متوقف'}
                 </span>
-                <span className="flex items-center gap-1.5 text-[10px] px-2 py-1 rounded-lg border border-violet-400/25 bg-violet-400/10 text-violet-300">
+                <span className="flex items-center gap-1.5 text-[10px] px-2 py-1 rounded-lg border border-violet-400/25 bg-violet-400/10 text-violet-700">
                   <Icon name="Brain" size={10} /> {lessons.length ? `${lessons.length} درس محفوظ` : 'يتعلّم من أخطائه'}
                 </span>
               </div>
@@ -1420,13 +1420,13 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
                     style={{ animationDelay: `${80 + i * 70}ms` }}
                   >
                     <div className="flex items-center gap-2 mb-1">
-                      <span className="w-7 h-7 rounded-lg bg-indigo-500/15 border border-indigo-400/20 flex items-center justify-center text-indigo-300 group-hover:bg-indigo-500/25 transition-colors">
+                      <span className="w-7 h-7 rounded-lg bg-indigo-500/15 border border-indigo-400/20 flex items-center justify-center text-indigo-700 group-hover:bg-indigo-500/25 transition-colors">
                         <Icon name={s.icon} size={13} />
                       </span>
-                      <span className="text-[12px] font-bold text-slate-100">{s.title}</span>
-                      <Icon name="ChevronLeft" size={12} className="ms-auto text-slate-600 group-hover:text-indigo-300 transition-colors" />
+                      <span className="text-[12px] font-bold text-slate-900">{s.title}</span>
+                      <Icon name="ChevronLeft" size={12} className="ms-auto text-slate-600 group-hover:text-indigo-700 transition-colors" />
                     </div>
-                    <p className="text-[10.5px] text-slate-400 leading-relaxed">{s.desc}</p>
+                    <p className="text-[10.5px] text-slate-500 leading-relaxed">{s.desc}</p>
                   </button>
                 ))}
               </div>
@@ -1435,14 +1435,14 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
         ) : (
           <div className="max-w-3xl mx-auto px-3 md:px-6 py-4 space-y-4">
             {messages.map((m, mi) => (
-              <div key={m.id} data-msg={m.id} className={`anim-fade-up ${msgFilter !== 'all' && m.role !== msgFilter ? 'hidden' : ''} ${findMatches[findIdx] === mi ? 'rounded-2xl ring-2 ring-amber-300/70 ring-offset-2 ring-offset-[#070A12]' : ''} ${selectMode ? 'relative' : ''}`}>
+              <div key={m.id} data-msg={m.id} className={`anim-fade-up ${msgFilter !== 'all' && m.role !== msgFilter ? 'hidden' : ''} ${findMatches[findIdx] === mi ? 'rounded-2xl ring-2 ring-amber-300/70 ring-offset-2 ring-offset-[#f8f9fa]' : ''} ${selectMode ? 'relative' : ''}`}>
                 {selectMode && (
                   <button
                     type="button"
                     onClick={() => setSelectedIds((prev) => { const next = new Set(prev); if (next.has(m.id)) next.delete(m.id); else next.add(m.id); return next })}
                     aria-pressed={selectedIds.has(m.id)}
                     aria-label={selectedIds.has(m.id) ? 'إلغاء تحديد الرسالة' : 'تحديد الرسالة للتصدير'}
-                    className={`absolute -top-1.5 start-1 z-10 flex h-6 w-6 items-center justify-center rounded-full border text-[11px] font-black ${selectedIds.has(m.id) ? 'bg-amber-400 border-amber-300 text-[#451a03]' : 'bg-[#0B101E] border-white/25 text-slate-400'}`}
+                    className={`absolute -top-1.5 start-1 z-10 flex h-6 w-6 items-center justify-center rounded-full border text-[11px] font-black ${selectedIds.has(m.id) ? 'bg-amber-400 border-amber-300 text-[#451a03]' : 'bg-[#ffffff] border-black/15 text-slate-500'}`}
                   >
                     {selectedIds.has(m.id) ? '✓' : ''}
                   </button>
@@ -1456,21 +1456,21 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
                             value={editText}
                             onChange={(e) => setEditText(e.target.value)}
                             rows={3}
-                            className="w-full bg-black/25 rounded-lg p-2 text-[13px] text-slate-100 outline-none resize-none scroll-thin"
+                            className="w-full bg-slate-100 rounded-lg p-2 text-[13px] text-slate-900 outline-none resize-none scroll-thin"
                           />
                           <div className="flex gap-1.5 mt-1.5 justify-end">
-                            <button onClick={() => setEditingId(null)} className="px-2 py-1 rounded-lg text-[10.5px] text-slate-400 hover:bg-white/10">إلغاء</button>
-                            <button onClick={() => commitEdit(m)} className="px-2 py-1 rounded-lg text-[10.5px] text-white btn-primary">أعد الإرسال</button>
+                            <button onClick={() => setEditingId(null)} className="px-2 py-1 rounded-lg text-[10.5px] text-slate-500 hover:bg-black/[0.06]">إلغاء</button>
+                            <button onClick={() => commitEdit(m)} className="px-2 py-1 rounded-lg text-[10.5px] text-slate-900 btn-primary">أعد الإرسال</button>
                           </div>
                         </div>
                       ) : (
-                        <p className="text-[13.5px] text-slate-100 leading-relaxed whitespace-pre-wrap">{m.content}</p>
+                        <p className="text-[13.5px] text-slate-900 leading-relaxed whitespace-pre-wrap">{m.content}</p>
                       )}
                       {!!m.attachments?.length && (
                         <div className="mt-2 space-y-2">
                           <div className="flex flex-wrap gap-1.5">
                             {m.attachments.map((a, i) => (
-                              <span key={i} className="flex items-center gap-1 text-[10px] text-indigo-200 bg-indigo-500/15 border border-indigo-400/20 px-1.5 py-0.5 rounded-md">
+                              <span key={i} className="flex items-center gap-1 text-[10px] text-indigo-700 bg-indigo-500/15 border border-indigo-400/20 px-1.5 py-0.5 rounded-md">
                                 <Icon name={a.kind === 'image' ? 'Image' : a.kind === 'video' ? 'Film' : 'FileText'} size={10} /> {a.name || 'مرفق'}{a.size ? ` · ${(a.size / (1024 * 1024)).toFixed(1)} MB` : ''}
                               </span>
                             ))}
@@ -1487,7 +1487,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
                         <div className="flex justify-end mt-1 -mb-0.5">
                           <button
                             onClick={() => startEdit(m)}
-                            className="p-1 rounded text-slate-500 hover:text-slate-200 hover:bg-white/10"
+                            className="p-1 rounded text-slate-500 hover:text-slate-800 hover:bg-black/[0.06]"
                             title="تعديل وإعادة الإرسال"
                           >
                             <Icon name="Pencil" size={11} />
@@ -1499,7 +1499,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
                 ) : (
                   <div className="flex gap-2.5">
                     <span className={`w-7 h-7 rounded-xl shrink-0 flex items-center justify-center mt-0.5 ${m.error ? 'bg-rose-500/20 border border-rose-400/30' : 'grad-primary'} shadow-lg shadow-indigo-950/40`}>
-                      <Icon name={m.error ? 'AlertTriangle' : 'Zap'} size={13} className="text-white" strokeWidth={2.4} />
+                      <Icon name={m.error ? 'AlertTriangle' : 'Zap'} size={13} className="text-slate-900" strokeWidth={2.4} />
                     </span>
                     <div className="min-w-0 flex-1">
                       {/* القدرات تعمل صامتًا في الخلفية ولا تُعرض في المحادثة */}
@@ -1509,9 +1509,9 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
                             <span
                               key={s.label}
                               className={`flex items-center gap-1 text-[9.5px] px-1.5 py-0.5 rounded-md border ${
-                                s.status === 'done' ? 'border-emerald-400/25 bg-emerald-400/10 text-emerald-300'
-                                  : s.status === 'fail' ? 'border-amber-400/25 bg-amber-400/10 text-amber-300'
-                                    : 'border-indigo-400/25 bg-indigo-400/10 text-indigo-200'
+                                s.status === 'done' ? 'border-emerald-400/25 bg-emerald-400/10 text-emerald-700'
+                                  : s.status === 'fail' ? 'border-amber-400/25 bg-amber-400/10 text-amber-700'
+                                    : 'border-indigo-400/25 bg-indigo-400/10 text-indigo-700'
                               }`}
                             >
                               <Icon
@@ -1532,14 +1532,14 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
                       {!!m.searchThoughts?.length && settings.showThinking !== false && (
                         <div className="mb-2 rounded-xl border border-sky-400/20 bg-sky-500/[0.06] overflow-hidden">
                           <div className="flex items-center gap-1.5 px-2.5 py-1.5">
-                            <Icon name="Search" size={12} className="text-sky-300" />
-                            <span className="text-[10.5px] font-semibold text-sky-200">تفكير البحث</span>
-                            <span className="text-[9px] text-sky-300/60">{m.searchThoughts.length} خطوة</span>
+                            <Icon name="Search" size={12} className="text-sky-700" />
+                            <span className="text-[10.5px] font-semibold text-sky-700">تفكير البحث</span>
+                            <span className="text-[9px] text-sky-700/60">{m.searchThoughts.length} خطوة</span>
                           </div>
                           <ul className="px-2.5 pb-2 space-y-0.5">
                             {m.searchThoughts.slice(-8).map((t, i) => (
-                              <li key={i} className="text-[10px] leading-relaxed text-sky-100/80 flex items-start gap-1.5">
-                                <span className="text-sky-400/70 mt-0.5">•</span>
+                              <li key={i} className="text-[10px] leading-relaxed text-sky-700/80 flex items-start gap-1.5">
+                                <span className="text-sky-600/70 mt-0.5">•</span>
                                 <span dir="auto" className="min-w-0 break-words">{t}</span>
                               </li>
                             ))}
@@ -1548,11 +1548,11 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
                       )}
 
                       {!!m.searchWarning && (
-                        <p className="mt-1.5 text-[10.5px] text-amber-300" role="status" aria-live="polite">{m.searchWarning}</p>
+                        <p className="mt-1.5 text-[10.5px] text-amber-700" role="status" aria-live="polite">{m.searchWarning}</p>
                       )}
 
                       {m.content ? (
-                        <div className={m.error ? 'text-rose-200' : ''}>
+                        <div className={m.error ? 'text-rose-600' : ''}>
                           <Markdown text={m.content} streaming={!!m.streaming} />
                         </div>
                       ) : (
@@ -1569,13 +1569,13 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
                       {!!m.images?.length && (
                         <div className="mt-2.5 space-y-2">
                           {m.images.map((url, i) => (
-                            <div key={i} className="rounded-2xl overflow-hidden border border-white/10 max-w-md group relative">
+                            <div key={i} className="rounded-2xl overflow-hidden border border-black/10 max-w-md group relative">
                               <img
                                 src={url}
                                 alt={m.content?.slice(0, 40) || 'صورة مولّدة'}
                                 className="w-full block"
                                 loading="lazy"
-                                onError={(e) => { e.currentTarget.style.minHeight = '120px'; e.currentTarget.style.background = '#0b1220' }}
+                                onError={(e) => { e.currentTarget.style.minHeight = '120px'; e.currentTarget.style.background = '#ffffff' }}
                               />
                               <button
                                 onClick={async () => {
@@ -1600,7 +1600,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
                               href={s.url}
                               target="_blank"
                               rel="noreferrer noopener"
-                              className="text-[9.5px] px-1.5 py-0.5 rounded-md border border-white/10 bg-white/[0.04] text-sky-300 hover:bg-sky-400/10 ltr"
+                              className="text-[9.5px] px-1.5 py-0.5 rounded-md border border-black/10 bg-black/[0.05] text-sky-700 hover:bg-sky-400/10 ltr"
                               dir="ltr"
                             >
                               {s.host}
@@ -1613,7 +1613,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
                         <div className="flex items-center gap-0.5 mt-1.5 -ms-1.5 flex-wrap">
                           <button
                             onClick={() => { navigator.clipboard.writeText(m.content); pushToast('تم نسخ الرد', 'ok') }}
-                            className="p-2.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06] transition-colors"
+                            className="p-2.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-black/[0.05] transition-colors"
                             title="نسخ"
                             aria-label="نسخ الرد"
                           >
@@ -1621,7 +1621,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
                           </button>
                           <button
                             onClick={() => (speaking ? stopSpeak() : say(m.content))}
-                            className={`p-1.5 rounded-lg transition-colors ${speaking ? 'text-sky-300 bg-sky-400/10' : 'text-slate-500 hover:text-slate-200 hover:bg-white/[0.06]'}`}
+                            className={`p-1.5 rounded-lg transition-colors ${speaking ? 'text-sky-700 bg-sky-400/10' : 'text-slate-500 hover:text-slate-800 hover:bg-black/[0.05]'}`}
                             title="قراءة صوتية"
                             aria-label={speaking ? 'إيقاف القراءة الصوتية' : 'قراءة الرد صوتياً'}
                             aria-pressed={speaking}
@@ -1632,7 +1632,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
                             <>
                               <button
                                 onClick={() => regenerateFrom(m)}
-                                className="p-2.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06] transition-colors"
+                                className="p-2.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-black/[0.05] transition-colors"
                                 title="إعادة التوليد من سؤال هذه الرسالة"
                               >
                                 <Icon name="RotateCcw" size={12.5} />
@@ -1651,7 +1651,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
 
                       {feedbackFor === m.id && (
                         <div className="mt-1.5 rounded-xl border border-amber-400/25 bg-amber-400/[0.06] p-2">
-                          <p className="text-[10px] text-amber-200 mb-1.5 flex items-center gap-1">
+                          <p className="text-[10px] text-amber-700 mb-1.5 flex items-center gap-1">
                             <Icon name="Brain" size={10} /> اكتب الخطأ باختصار — سيُحفظ كدرس دائم ويُحقن في كل رد قادم
                           </p>
                           <div className="flex gap-1.5">
@@ -1659,10 +1659,10 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
                               value={feedbackText}
                               onChange={(e) => setFeedbackText(e.target.value)}
                               placeholder="مثال: استخدم مكتبة قديمة، أو تجاهل شرط المستخدم"
-                              className="flex-1 bg-black/25 rounded-lg px-2 py-1.5 text-[11px] text-slate-100 outline-none"
+                              className="flex-1 bg-slate-100 rounded-lg px-2 py-1.5 text-[11px] text-slate-900 outline-none"
                               onKeyDown={(e) => { if (e.key === 'Enter') saveLesson(m) }}
                             />
-                            <button onClick={() => saveLesson(m)} className="px-2.5 py-1.5 rounded-lg btn-primary text-white text-[10.5px]">حفظ</button>
+                            <button onClick={() => saveLesson(m)} className="px-2.5 py-1.5 rounded-lg btn-primary text-slate-900 text-[10.5px]">حفظ</button>
                           </div>
                         </div>
                       )}
@@ -1675,7 +1675,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
               <div className="flex justify-center pt-1">
                 <button
                   onClick={regenerate}
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/10 text-slate-400 hover:text-slate-100 hover:bg-white/[0.05] text-[10.5px]"
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-black/10 text-slate-500 hover:text-slate-900 hover:bg-black/[0.05] text-[10.5px]"
                 >
                   <Icon name="RefreshCw" size={11} /> أعد توليد الرد الأخير
                 </button>
@@ -1684,7 +1684,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
             {!busy && followUps.length > 0 && (
               <div className="flex flex-wrap justify-center gap-1.5 pt-1" aria-label="اقتراحات متابعة">
                 {followUps.map((s) => (
-                  <button key={s} type="button" onClick={() => send(s)} className="rounded-full border border-indigo-300/25 bg-indigo-500/[0.08] px-3 py-1.5 text-[10.5px] font-bold text-indigo-100 transition hover:bg-indigo-500/[0.16]">
+                  <button key={s} type="button" onClick={() => send(s)} className="rounded-full border border-indigo-300/25 bg-indigo-500/[0.08] px-3 py-1.5 text-[10.5px] font-bold text-indigo-700 transition hover:bg-indigo-500/[0.16]">
                     {s}
                   </button>
                 ))}
@@ -1699,24 +1699,24 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
           <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-1.5">
             <div className="flex items-center gap-1" role="group" aria-label="تصفية الرسائل المعروضة">
               {[['all', 'الكل'], ['user', 'أنا'], ['assistant', 'المساعد']].map(([id, label]) => (
-                <button key={id} type="button" onClick={() => setMsgFilter(id)} aria-pressed={msgFilter === id} className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${msgFilter === id ? 'bg-indigo-400 text-[#1e1b4b]' : 'border border-white/10 text-slate-400 hover:text-slate-100'}`}>{label}</button>
+                <button key={id} type="button" onClick={() => setMsgFilter(id)} aria-pressed={msgFilter === id} className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${msgFilter === id ? 'bg-indigo-400 text-[#1e1b4b]' : 'border border-black/10 text-slate-500 hover:text-slate-900'}`}>{label}</button>
               ))}
             </div>
             <span className="text-[9.5px] text-slate-500">{convStats.u} منك · {convStats.a} رد · ~{convStats.tokens.toLocaleString('en-US')} رمز تقديري</span>
             <span className="ms-auto flex items-center gap-1.5">
-              <button type="button" onClick={() => { setSelectMode((v) => !v); setSelectedIds(new Set()) }} aria-pressed={selectMode} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold ${selectMode ? 'bg-amber-400 text-[#451a03]' : 'border border-white/10 text-slate-300 hover:bg-white/[0.06]'}`}>
+              <button type="button" onClick={() => { setSelectMode((v) => !v); setSelectedIds(new Set()) }} aria-pressed={selectMode} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold ${selectMode ? 'bg-amber-400 text-[#451a03]' : 'border border-black/10 text-slate-700 hover:bg-black/[0.05]'}`}>
                 <Icon name="CheckSquare" size={10} /> تحديد رسائل
               </button>
-              <button type="button" onClick={aiTitle} className="inline-flex items-center gap-1 rounded-full border border-white/10 px-2.5 py-1 text-[10px] font-bold text-slate-300 hover:bg-white/[0.06]">
+              <button type="button" onClick={aiTitle} className="inline-flex items-center gap-1 rounded-full border border-black/10 px-2.5 py-1 text-[10px] font-bold text-slate-700 hover:bg-black/[0.05]">
                 <Icon name="Sparkles" size={10} /> سمِّ المحادثة بالذكاء
               </button>
             </span>
           </div>
           {selectMode && (
             <div className="mx-auto mt-1.5 flex max-w-3xl items-center gap-1.5 rounded-xl border border-amber-300/25 bg-amber-400/[0.06] px-2.5 py-1.5">
-              <span className="text-[10.5px] font-bold text-amber-100">{selectedIds.size} رسالة محددة</span>
+              <span className="text-[10.5px] font-bold text-amber-700">{selectedIds.size} رسالة محددة</span>
               <button type="button" disabled={!selectedIds.size} onClick={exportSelectedMD} className="rounded-lg bg-amber-400 px-2.5 py-1 text-[10.5px] font-extrabold text-[#451a03] disabled:opacity-40 inline-flex items-center gap-1"><Icon name="Download" size={10} /> تصدير المحدد Markdown</button>
-              <button type="button" onClick={() => { setSelectMode(false); setSelectedIds(new Set()) }} className="ms-auto text-[10.5px] font-bold text-slate-300 hover:text-white">إلغاء التحديد</button>
+              <button type="button" onClick={() => { setSelectMode(false); setSelectedIds(new Set()) }} className="ms-auto text-[10.5px] font-bold text-slate-700 hover:text-slate-900">إلغاء التحديد</button>
             </div>
           )}
         </div>
@@ -1725,7 +1725,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
       {findOpen && (
         <div className="shrink-0 px-3 md:px-5 pt-2" role="search">
           <div className="mx-auto flex max-w-3xl items-center gap-1.5 rounded-xl border border-amber-300/25 bg-amber-400/[0.05] px-2 py-1.5">
-            <Icon name="Search" size={13} className="text-amber-300 shrink-0" />
+            <Icon name="Search" size={13} className="text-amber-700 shrink-0" />
             <input
               autoFocus
               value={findQuery}
@@ -1733,12 +1733,12 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); goFind(e.shiftKey ? -1 : 1) } if (e.key === 'Escape') { setFindOpen(false); setFindQuery('') } }}
               placeholder="ابحث داخل هذه المحادثة…"
               aria-label="بحث داخل المحادثة"
-              className="min-w-0 flex-1 bg-transparent outline-none text-[12px] text-slate-100 placeholder:text-slate-500"
+              className="min-w-0 flex-1 bg-transparent outline-none text-[12px] text-slate-900 placeholder:text-slate-500"
             />
-            <span className="text-[10px] font-bold text-amber-100 shrink-0" aria-live="polite">{findQuery.trim() ? (findMatches.length ? `${findIdx + 1}/${findMatches.length}` : 'لا نتائج') : ''}</span>
-            <button type="button" onClick={() => goFind(-1)} disabled={!findMatches.length} aria-label="النتيجة السابقة" className="p-1 rounded-md text-slate-300 hover:bg-white/[0.07] disabled:opacity-30"><Icon name="ChevronUp" size={13} /></button>
-            <button type="button" onClick={() => goFind(1)} disabled={!findMatches.length} aria-label="النتيجة التالية" className="p-1 rounded-md text-slate-300 hover:bg-white/[0.07] disabled:opacity-30"><Icon name="ChevronDown" size={13} /></button>
-            <button type="button" onClick={() => { setFindOpen(false); setFindQuery('') }} aria-label="إغلاق البحث" className="p-1 rounded-md text-slate-400 hover:text-rose-300 hover:bg-white/[0.07]"><Icon name="X" size={13} /></button>
+            <span className="text-[10px] font-bold text-amber-700 shrink-0" aria-live="polite">{findQuery.trim() ? (findMatches.length ? `${findIdx + 1}/${findMatches.length}` : 'لا نتائج') : ''}</span>
+            <button type="button" onClick={() => goFind(-1)} disabled={!findMatches.length} aria-label="النتيجة السابقة" className="p-1 rounded-md text-slate-700 hover:bg-black/[0.05] disabled:opacity-30"><Icon name="ChevronUp" size={13} /></button>
+            <button type="button" onClick={() => goFind(1)} disabled={!findMatches.length} aria-label="النتيجة التالية" className="p-1 rounded-md text-slate-700 hover:bg-black/[0.05] disabled:opacity-30"><Icon name="ChevronDown" size={13} /></button>
+            <button type="button" onClick={() => { setFindOpen(false); setFindQuery('') }} aria-label="إغلاق البحث" className="p-1 rounded-md text-slate-500 hover:text-rose-600 hover:bg-black/[0.05]"><Icon name="X" size={13} /></button>
           </div>
         </div>
       )}
@@ -1750,7 +1750,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
           <div className="shrink-0 px-3 md:px-5 pt-2">
             <div className="mx-auto flex max-w-3xl flex-wrap gap-1.5">
               {pinned.map((m) => (
-                <button key={m.id} type="button" onClick={() => document.querySelector(`[data-msg="${m.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })} className="inline-flex max-w-[240px] items-center gap-1 truncate rounded-full border border-amber-300/25 bg-amber-400/[0.08] px-2.5 py-1 text-[10px] font-bold text-amber-100">
+                <button key={m.id} type="button" onClick={() => document.querySelector(`[data-msg="${m.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })} className="inline-flex max-w-[240px] items-center gap-1 truncate rounded-full border border-amber-300/25 bg-amber-400/[0.08] px-2.5 py-1 text-[10px] font-bold text-amber-700">
                   <Icon name="Pin" size={10} /> <span className="truncate">{String(m.content || '').slice(0, 40)}</span>
                 </button>
               ))}
@@ -1760,7 +1760,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
       })()}
 
       {/* المرسل */}
-      <div className="shrink-0 border-t border-white/[0.06] bg-[#070A12]/85 backdrop-blur-xl px-3 md:px-5 pt-2.5 pb-[calc(env(safe-area-inset-bottom,0px)+12px)]">
+      <div className="shrink-0 border-t border-black/[0.08] bg-[#f8f9fa]/85 backdrop-blur-xl px-3 md:px-5 pt-2.5 pb-[calc(env(safe-area-inset-bottom,0px)+12px)]">
         <div className="max-w-3xl mx-auto relative">
           {!!slashMatches.length && (
             <div className="absolute bottom-[calc(100%+6px)] right-0 left-0 glass rounded-xl overflow-hidden anim-pop z-30">
@@ -1768,11 +1768,11 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
                 <button
                   key={s.cmd}
                   onClick={() => runSlash(s)}
-                  className="w-full flex items-center gap-2 px-3 py-2 text-right hover:bg-white/[0.06] border-b border-white/[0.05] last:border-0"
+                  className="w-full flex items-center gap-2 px-3 py-2 text-right hover:bg-black/[0.05] border-b border-black/[0.08] last:border-0"
                 >
-                  <Icon name={s.icon} size={12} className="text-indigo-300" />
-                  <span className="text-[11.5px] font-semibold text-slate-100 ltr" dir="ltr">{s.cmd}</span>
-                  <span className="text-[10.5px] text-slate-400">{s.label}</span>
+                  <Icon name={s.icon} size={12} className="text-indigo-700" />
+                  <span className="text-[11.5px] font-semibold text-slate-900 ltr" dir="ltr">{s.cmd}</span>
+                  <span className="text-[10.5px] text-slate-500">{s.label}</span>
                 </button>
               ))}
             </div>
@@ -1780,14 +1780,14 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
 
           {showTemplates && (
             <div className="mb-2 glass rounded-xl p-2 anim-pop" role="menu" aria-label="قوالب الأوامر الجاهزة">
-              <p className="px-1 pb-1.5 text-[10px] font-bold text-slate-400">قوالب جاهزة — اضغط أي قالب لملء حقل الكتابة (يمكنك تعديله قبل الإرسال):</p>
+              <p className="px-1 pb-1.5 text-[10px] font-bold text-slate-500">قوالب جاهزة — اضغط أي قالب لملء حقل الكتابة (يمكنك تعديله قبل الإرسال):</p>
               <div className="flex flex-wrap gap-1.5">
                 {PROMPT_TEMPLATES.map((t) => (
                   <button
                     key={t.label}
                     type="button"
                     onClick={() => { setDraft(t.text); setShowTemplates(false) }}
-                    className="rounded-full border border-indigo-300/25 bg-indigo-400/[0.08] px-2.5 py-1 text-[10.5px] font-bold text-indigo-100 hover:bg-indigo-400/[0.16]"
+                    className="rounded-full border border-indigo-300/25 bg-indigo-400/[0.08] px-2.5 py-1 text-[10.5px] font-bold text-indigo-700 hover:bg-indigo-400/[0.16]"
                   >
                     {t.label}
                   </button>
@@ -1799,16 +1799,16 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
           {!!attachments.length && (
             <div className="flex flex-wrap gap-1.5 mb-2">
               {attachments.map((a) => (
-                <span key={a.id} className="flex items-center gap-1.5 text-[10.5px] text-slate-200 bg-white/[0.06] border border-white/10 px-2 py-1 rounded-lg">
+                <span key={a.id} className="flex items-center gap-1.5 text-[10.5px] text-slate-800 bg-black/[0.05] border border-black/10 px-2 py-1 rounded-lg">
                   {a.kind === 'image' ? (
                     <img src={a.url} alt="" className="w-5 h-5 rounded object-cover" />
                   ) : a.kind === 'video' ? (
-                    <Icon name="Film" size={11} className="text-emerald-300" />
+                    <Icon name="Film" size={11} className="text-emerald-700" />
                   ) : (
-                    <Icon name="FileText" size={11} className="text-indigo-300" />
+                    <Icon name="FileText" size={11} className="text-indigo-700" />
                   )}
                   <span className="max-w-[120px] truncate">{a.name}{a.size ? ` · ${(a.size / (1024 * 1024)).toFixed(1)} MB` : ''}</span>
-                  <button onClick={() => setAttachments((prev) => prev.filter((x) => x.id !== a.id))} className="text-slate-500 hover:text-rose-300">
+                  <button onClick={() => setAttachments((prev) => prev.filter((x) => x.id !== a.id))} className="text-slate-500 hover:text-rose-600">
                     <Icon name="X" size={11} />
                   </button>
                 </span>
@@ -1816,10 +1816,10 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
             </div>
           )}
 
-          {recognition.error && <p className="text-[10px] text-amber-300 mb-1.5" role="alert" aria-live="assertive">تعذّر الإدخال الصوتي: {recognition.error}</p>}
+          {recognition.error && <p className="text-[10px] text-amber-700 mb-1.5" role="alert" aria-live="assertive">تعذّر الإدخال الصوتي: {recognition.error}</p>}
 
           {(!isOnline || queueCount > 0) && (
-            <div className="mb-1.5 flex items-center gap-2 rounded-xl border border-amber-300/25 bg-amber-400/[0.08] px-3 py-1.5 text-[11px] font-semibold text-amber-100" role="status">
+            <div className="mb-1.5 flex items-center gap-2 rounded-xl border border-amber-300/25 bg-amber-400/[0.08] px-3 py-1.5 text-[11px] font-semibold text-amber-700" role="status">
               <Icon name="WifiOff" size={13} className="shrink-0" />
               <span>{!isOnline ? (queueCount ? `غير متصل — لديك ${queueCount} رسالة محفوظة ستُرسل تلقائيًا عند عودة الاتصال` : 'غير متصل — ستُحفظ رسائلك وتُرسل تلقائيًا عند عودة الاتصال') : `عاد الاتصال — جارٍ إرسال ${queueCount} رسالة محفوظة…`}</span>
             </div>
@@ -1838,7 +1838,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
                       ta?.focus()
                     })
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-indigo-300/25 bg-indigo-500/[0.12] px-2.5 py-1 text-[11px] font-bold text-indigo-100 transition hover:bg-indigo-500/[0.22]"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-indigo-300/25 bg-indigo-500/[0.12] px-2.5 py-1 text-[11px] font-bold text-indigo-700 transition hover:bg-indigo-500/[0.22]"
                 >
                   <span className="font-mono" dir="ltr">{c.cmd}</span> {c.label}
                 </button>
@@ -1848,7 +1848,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
 
           <div className="relative field rounded-[26px] px-2.5 pt-2.5 pb-2">
             {plusOpen && (
-              <div className="absolute bottom-full start-2 mb-2 z-30 w-60 rounded-2xl border border-white/10 bg-[#0D1220] p-1.5 shadow-2xl" role="menu" aria-label="خيارات إضافية">
+              <div className="absolute bottom-full start-2 mb-2 z-30 w-60 rounded-2xl border border-black/10 bg-[#ffffff] p-1.5 shadow-2xl" role="menu" aria-label="خيارات إضافية">
                 {[
                   { icon: 'Paperclip', label: 'إرفاق صورة أو فيديو أو ملف', onClick: () => fileRef.current?.click(), disabled: uploading },
                   { icon: 'Sparkles', label: 'أدوات المحادثة', onClick: () => window.dispatchEvent(new Event('aios-open-chat-tools')) },
@@ -1867,9 +1867,9 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
                     disabled={item.disabled}
                     aria-pressed={item.pressed}
                     onClick={() => { setPlusOpen(false); item.onClick() }}
-                    className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-right text-[12.5px] font-semibold text-slate-200 transition hover:bg-white/[0.06] disabled:opacity-40"
+                    className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-right text-[12.5px] font-semibold text-slate-800 transition hover:bg-black/[0.05] disabled:opacity-40"
                   >
-                    <Icon name={item.icon} size={16} className="shrink-0 text-slate-400" /> {item.label}
+                    <Icon name={item.icon} size={16} className="shrink-0 text-slate-500" /> {item.label}
                   </button>
                 ))}
               </div>
@@ -1897,7 +1897,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
               rows={1}
               placeholder={explicitCap ? `وضع «${explicitCap.title}» مفعّل…` : 'اكتب سؤالك — سأختار الأداة المناسبة بنفسي…'}
               aria-label="اكتب رسالتك"
-              className="w-full bg-transparent outline-none resize-none text-[16px] sm:text-[13.5px] text-slate-100 placeholder:text-slate-500 px-1.5 max-h-[136px] scroll-thin"
+              className="w-full bg-transparent outline-none resize-none text-[16px] sm:text-[13.5px] text-slate-900 placeholder:text-slate-500 px-1.5 max-h-[136px] scroll-thin"
               style={{ minHeight: 36 }}
               onInput={(e) => {
                 e.target.style.height = 'auto'
@@ -1910,7 +1910,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
                 onClick={() => setPlusOpen((v) => !v)}
                 aria-expanded={plusOpen}
                 aria-haspopup="menu"
-                className={`p-2 rounded-full transition-colors shrink-0 ${plusOpen ? 'text-emerald-300 bg-emerald-400/15' : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.06]'}`}
+                className={`p-2 rounded-full transition-colors shrink-0 ${plusOpen ? 'text-emerald-700 bg-emerald-400/15' : 'text-slate-500 hover:text-slate-800 hover:bg-black/[0.05]'}`}
                 title="المزيد من الخيارات"
                 aria-label="المزيد من الخيارات"
               >
@@ -1919,7 +1919,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
               <button
                 type="button"
                 onClick={startMic}
-                className={`p-2 rounded-full transition-colors shrink-0 ${recognition.listening ? 'text-rose-300 bg-rose-500/15' : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.06]'}`}
+                className={`p-2 rounded-full transition-colors shrink-0 ${recognition.listening ? 'text-rose-600 bg-rose-500/15' : 'text-slate-500 hover:text-slate-800 hover:bg-black/[0.05]'}`}
                 title={recognition.listening ? 'إيقاف التسجيل' : 'إدخال صوتي'}
                 aria-label={recognition.listening ? 'إيقاف الإدخال الصوتي' : 'بدء الإدخال الصوتي بالعربية'}
                 aria-pressed={recognition.listening}
@@ -1928,7 +1928,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
               </button>
               <span className="flex-1" />
               {busy ? (
-                <button type="button" onClick={stop} className="p-2.5 rounded-full bg-rose-500/20 border border-rose-400/30 text-rose-300 shrink-0" title="إيقاف" aria-label="إيقاف التوليد والبحث والاحتياط">
+                <button type="button" onClick={stop} className="p-2.5 rounded-full bg-rose-500/20 border border-rose-400/30 text-rose-600 shrink-0" title="إيقاف" aria-label="إيقاف التوليد والبحث والاحتياط">
                   <Icon name="Square" size={15} />
                 </button>
               ) : (
@@ -1936,7 +1936,7 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
                   type="button"
                   onClick={() => send()}
                   disabled={!draft.trim()}
-                  className="btn-primary p-2.5 min-w-[42px] min-h-[42px] rounded-full text-white shrink-0 disabled:opacity-30"
+                  className="btn-primary p-2.5 min-w-[42px] min-h-[42px] rounded-full text-slate-900 shrink-0 disabled:opacity-30"
                   title="إرسال"
                   aria-label="إرسال الرسالة"
                 >

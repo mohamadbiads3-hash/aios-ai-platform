@@ -65,8 +65,8 @@ function ReadinessRing({ value, label }) {
         </defs>
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-[19px] font-extrabold text-white leading-none">{v}</span>
-        <span className="text-[8.5px] text-slate-400 mt-0.5">{label}</span>
+        <span className="text-[19px] font-extrabold text-slate-900 leading-none">{v}</span>
+        <span className="text-[8.5px] text-slate-500 mt-0.5">{label}</span>
       </div>
     </div>
   )
@@ -107,50 +107,50 @@ function MorningBriefing() {
   return (
     <section className="card p-3.5 mb-3 anim-fade-up" aria-label="نشرة الصباح">
       <div className="flex flex-wrap items-center gap-2">
-        <Icon name="CloudSun" size={14} className="text-amber-300" />
-        <h2 className="text-[12px] font-bold text-slate-100">نشرة الصباح</h2>
-        <span className="ms-auto text-[11px] font-bold text-slate-200">{timeText}</span>
+        <Icon name="CloudSun" size={14} className="text-amber-700" />
+        <h2 className="text-[12px] font-bold text-slate-900">نشرة الصباح</h2>
+        <span className="ms-auto text-[11px] font-bold text-slate-800">{timeText}</span>
         <span className="text-[10px] text-slate-500">{dateText}{tz ? ` · ${tz}` : ''}</span>
       </div>
       <div className="mt-2.5 grid gap-2 md:grid-cols-3">
-        <div className="rounded-xl border border-white/[0.06] bg-black/20 p-3">
+        <div className="rounded-xl border border-black/[0.08] bg-slate-100 p-3">
           <div className="flex items-center gap-1.5">
-            <span className="text-[10.5px] font-extrabold text-slate-300">الطقس</span>
+            <span className="text-[10.5px] font-extrabold text-slate-700">الطقس</span>
             <input
               value={city}
               onChange={(e) => { setCity(e.target.value); try { localStorage.setItem('aios_dash_city', e.target.value) } catch { /* ignore */ } }}
               aria-label="مدينة الطقس"
-              className="field ms-auto w-28 rounded-lg px-2 py-1 text-[11px] text-slate-100 outline-none"
+              className="field ms-auto w-28 rounded-lg px-2 py-1 text-[11px] text-slate-900 outline-none"
             />
           </div>
           {weather?.notes ? (
-            <pre dir="auto" className="mt-1.5 max-h-32 overflow-hidden whitespace-pre-wrap break-words text-[11px] leading-relaxed text-slate-300">{weather.notes.split('\n').slice(0, 5).join('\n')}</pre>
+            <pre dir="auto" className="mt-1.5 max-h-32 overflow-hidden whitespace-pre-wrap break-words text-[11px] leading-relaxed text-slate-700">{weather.notes.split('\n').slice(0, 5).join('\n')}</pre>
           ) : (
             <p className="mt-1.5 text-[11px] text-slate-500">جارٍ جلب الطقس… أو المدينة غير موجودة — اكتب مدينة أخرى أعلاه.</p>
           )}
           {!!triggered.length && (
-            <p className="mt-1.5 rounded-lg bg-amber-400/10 px-2 py-1 text-[10.5px] font-bold text-amber-100" role="alert">
+            <p className="mt-1.5 rounded-lg bg-amber-400/10 px-2 py-1 text-[10.5px] font-bold text-amber-700" role="alert">
               تنبيه سعر: {triggered.map((a) => `${a.code} وصل ${a.value}`).join('، ')}
             </p>
           )}
         </div>
-        <div className="rounded-xl border border-white/[0.06] bg-black/20 p-3">
-          <p className="text-[10.5px] font-extrabold text-slate-300">الدولار مقابل العملات {rates?.data?.date ? `(${rates.data.date})` : ''}</p>
+        <div className="rounded-xl border border-black/[0.08] bg-slate-100 p-3">
+          <p className="text-[10.5px] font-extrabold text-slate-700">الدولار مقابل العملات {rates?.data?.date ? `(${rates.data.date})` : ''}</p>
           {rates?.data?.rates?.length ? (
-            <ul className="mt-1.5 space-y-0.5 text-[11px] text-slate-300">
-              {rates.data.rates.slice(0, 5).map((r) => <li key={r.code} className="flex justify-between"><span>{r.code}</span><b className="text-slate-100">{r.rate}</b></li>)}
+            <ul className="mt-1.5 space-y-0.5 text-[11px] text-slate-700">
+              {rates.data.rates.slice(0, 5).map((r) => <li key={r.code} className="flex justify-between"><span>{r.code}</span><b className="text-slate-900">{r.rate}</b></li>)}
             </ul>
           ) : (
             <p className="mt-1.5 text-[11px] text-slate-500">جارٍ جلب الأسعار…</p>
           )}
         </div>
-        <div className="rounded-xl border border-white/[0.06] bg-black/20 p-3">
-          <p className="text-[10.5px] font-extrabold text-slate-300">تنبيهات الأسعار (مقابل الدولار)</p>
+        <div className="rounded-xl border border-black/[0.08] bg-slate-100 p-3">
+          <p className="text-[10.5px] font-extrabold text-slate-700">تنبيهات الأسعار (مقابل الدولار)</p>
           <div className="mt-1.5 flex gap-1.5">
-            <select value={alertCur} onChange={(e) => setAlertCur(e.target.value)} aria-label="عملة التنبيه" className="field rounded-lg px-1.5 py-1 text-[11px] text-slate-100 outline-none">
+            <select value={alertCur} onChange={(e) => setAlertCur(e.target.value)} aria-label="عملة التنبيه" className="field rounded-lg px-1.5 py-1 text-[11px] text-slate-900 outline-none">
               {['ILS', 'EGP', 'SAR', 'AED', 'JOD', 'KWD', 'EUR', 'GBP'].map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
-            <input value={alertTarget} onChange={(e) => setAlertTarget(e.target.value)} inputMode="decimal" placeholder="السعر المستهدف" aria-label="السعر المستهدف للتنبيه" className="field min-w-0 flex-1 rounded-lg px-2 py-1 text-[11px] text-slate-100 outline-none" />
+            <input value={alertTarget} onChange={(e) => setAlertTarget(e.target.value)} inputMode="decimal" placeholder="السعر المستهدف" aria-label="السعر المستهدف للتنبيه" className="field min-w-0 flex-1 rounded-lg px-2 py-1 text-[11px] text-slate-900 outline-none" />
             <button
               type="button"
               disabled={!alertTarget}
@@ -161,14 +161,14 @@ function MorningBriefing() {
             </button>
           </div>
           {!!alerts.length && (
-            <ul className="mt-1.5 space-y-1 text-[11px] text-slate-300">
+            <ul className="mt-1.5 space-y-1 text-[11px] text-slate-700">
               {alerts.map((a, i) => {
                 const r = (rates?.data?.rates || []).find((x) => x.code === a.code)
                 const hit = r && Number(r.rate) >= Number(a.target)
                 return (
                   <li key={i} className="flex items-center gap-1.5">
-                    <span className={hit ? 'font-black text-amber-200' : ''}>{a.code} ≥ {a.target}{r ? ` (الآن ${r.rate})` : ''}</span>
-                    <button type="button" onClick={() => saveAlerts(alerts.filter((_, j) => j !== i))} aria-label={`حذف تنبيه ${a.code}`} className="ms-auto text-slate-500 hover:text-rose-300"><Icon name="X" size={11} /></button>
+                    <span className={hit ? 'font-black text-amber-700' : ''}>{a.code} ≥ {a.target}{r ? ` (الآن ${r.rate})` : ''}</span>
+                    <button type="button" onClick={() => saveAlerts(alerts.filter((_, j) => j !== i))} aria-label={`حذف تنبيه ${a.code}`} className="ms-auto text-slate-500 hover:text-rose-600"><Icon name="X" size={11} /></button>
                   </li>
                 )
               })}
@@ -200,18 +200,18 @@ function RssReader() {
     <section className="card p-3.5 anim-fade-up" aria-label="قارئ خلاصات RSS">
       <div className="flex items-center gap-1.5">
         <Icon name="Rss" size={14} className="text-orange-300" />
-        <h2 className="text-[12px] font-bold text-slate-100">قارئ خلاصات RSS</h2>
+        <h2 className="text-[12px] font-bold text-slate-900">قارئ خلاصات RSS</h2>
         <span className="ms-auto text-[9.5px] text-slate-500">يجلب عبر خادم التطبيق عند حظر CORS</span>
       </div>
       <div className="mt-2 flex gap-1.5">
-        <input value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') load() }} dir="ltr" placeholder="https://example.com/feed.xml" aria-label="رابط خلاصة RSS" className="field min-w-0 flex-1 rounded-lg px-2 py-1.5 text-[11px] text-slate-100 outline-none text-left" />
+        <input value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') load() }} dir="ltr" placeholder="https://example.com/feed.xml" aria-label="رابط خلاصة RSS" className="field min-w-0 flex-1 rounded-lg px-2 py-1.5 text-[11px] text-slate-900 outline-none text-left" />
         <button type="button" disabled={busy || !url.trim()} onClick={() => load()} className="rounded-lg bg-orange-400 px-3 py-1.5 text-[11px] font-extrabold text-[#431407] disabled:opacity-40 inline-flex items-center gap-1">
           <Icon name={busy ? 'Loader2' : 'RefreshCw'} size={11} className={busy ? 'animate-spin' : ''} /> قراءة
         </button>
       </div>
       <div className="mt-1.5 flex flex-wrap gap-1">
         {[['أخبار Google (عربي)', 'https://news.google.com/rss?hl=ar&gl=EG&ceid=EG:ar'], ['أخبار Google (إنجليزي)', 'https://news.google.com/rss?hl=en&gl=US&ceid=US:en']].map(([label, preset]) => (
-          <button key={preset} type="button" onClick={() => { setUrl(preset); load(preset) }} className="rounded-full border border-white/[0.09] bg-white/[0.03] px-2 py-0.5 text-[9.5px] font-bold text-slate-300 hover:border-orange-300/40">{label}</button>
+          <button key={preset} type="button" onClick={() => { setUrl(preset); load(preset) }} className="rounded-full border border-black/[0.08] bg-black/[0.05] px-2 py-0.5 text-[9.5px] font-bold text-slate-700 hover:border-orange-300/40">{label}</button>
         ))}
       </div>
       {loaded && !items.length && !busy && <p className="mt-2 text-[11px] text-slate-500">لا عناصر — الصق رابط خلاصة RSS/Atom عام (https) ثم اضغط قراءة.</p>}
@@ -219,10 +219,10 @@ function RssReader() {
         <ul className="mt-2 space-y-1 max-h-44 overflow-y-auto scroll-thin">
           {items.slice(0, 10).map((it, i) => (
             <li key={i}>
-              <a href={it.link} target="_blank" rel="noopener noreferrer" className="group flex items-start gap-1.5 rounded-lg px-1.5 py-1 hover:bg-white/[0.04]">
+              <a href={it.link} target="_blank" rel="noopener noreferrer" className="group flex items-start gap-1.5 rounded-lg px-1.5 py-1 hover:bg-black/[0.05]">
                 <Icon name="ExternalLink" size={10} className="mt-0.5 shrink-0 text-slate-600 group-hover:text-orange-300" />
                 <span className="min-w-0">
-                  <span className="block truncate text-[11px] font-semibold text-slate-200 group-hover:text-white">{it.title}</span>
+                  <span className="block truncate text-[11px] font-semibold text-slate-800 group-hover:text-slate-900">{it.title}</span>
                   <span className="block text-[9px] text-slate-500">{it.source}{it.pubDate ? ` · ${it.pubDate}` : ''}</span>
                 </span>
               </a>
@@ -248,23 +248,23 @@ function CustomQuickButtons() {
   return (
     <section className="card p-3.5 anim-fade-up" aria-label="أزراري السريعة المخصصة">
       <div className="flex items-center gap-1.5">
-        <Icon name="Zap" size={14} className="text-amber-300" />
-        <h2 className="text-[12px] font-bold text-slate-100">أزراري السريعة</h2>
+        <Icon name="Zap" size={14} className="text-amber-700" />
+        <h2 className="text-[12px] font-bold text-slate-900">أزراري السريعة</h2>
         <span className="ms-auto text-[9.5px] text-slate-500">اختصاراتك الخاصة لأقسام تفتحها كثيرًا</span>
       </div>
       {!!items.length && (
         <div className="mt-2 flex flex-wrap gap-1.5">
           {items.map((it, i) => (
             <span key={i} className="inline-flex items-center gap-1 rounded-full border border-amber-300/25 bg-amber-400/[0.08] ps-2.5 pe-1 py-1">
-              <button type="button" onClick={() => navigate(it.path)} className="text-[10.5px] font-bold text-amber-100">{it.label}</button>
-              <button type="button" onClick={() => save(items.filter((_, j) => j !== i))} aria-label={`حذف الاختصار ${it.label}`} className="p-0.5 text-slate-500 hover:text-rose-300"><Icon name="X" size={10} /></button>
+              <button type="button" onClick={() => navigate(it.path)} className="text-[10.5px] font-bold text-amber-700">{it.label}</button>
+              <button type="button" onClick={() => save(items.filter((_, j) => j !== i))} aria-label={`حذف الاختصار ${it.label}`} className="p-0.5 text-slate-500 hover:text-rose-600"><Icon name="X" size={10} /></button>
             </span>
           ))}
         </div>
       )}
       <div className="mt-2 flex flex-wrap gap-1.5">
-        <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="اسم الزر…" aria-label="اسم الاختصار الجديد" className="field min-w-[110px] flex-1 rounded-lg px-2 py-1.5 text-[11px] text-slate-100 outline-none" />
-        <select value={route} onChange={(e) => setRoute(e.target.value)} aria-label="قسم الاختصار" className="field rounded-lg px-1.5 py-1.5 text-[11px] text-slate-100 outline-none">
+        <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="اسم الزر…" aria-label="اسم الاختصار الجديد" className="field min-w-[110px] flex-1 rounded-lg px-2 py-1.5 text-[11px] text-slate-900 outline-none" />
+        <select value={route} onChange={(e) => setRoute(e.target.value)} aria-label="قسم الاختصار" className="field rounded-lg px-1.5 py-1.5 text-[11px] text-slate-900 outline-none">
           {SHORTCUT_ROUTES.map(([p, t]) => <option key={p} value={p}>{t}</option>)}
         </select>
         <button type="button" disabled={!label.trim()} onClick={() => { save([...items, { label: label.trim().slice(0, 30), path: route }].slice(0, 12)); setLabel('') }} className="rounded-lg bg-amber-400 px-3 py-1.5 text-[11px] font-extrabold text-[#451a03] disabled:opacity-40">أضف</button>
@@ -288,16 +288,16 @@ function CalculatorWidget() {
   return (
     <section className="card p-3.5 anim-fade-up" aria-label="آلة حاسبة سريعة">
       <div className="flex items-center gap-1.5">
-        <Icon name="Calculator" size={14} className="text-sky-300" />
-        <h2 className="text-[12px] font-bold text-slate-100">آلة حاسبة سريعة</h2>
+        <Icon name="Calculator" size={14} className="text-sky-700" />
+        <h2 className="text-[12px] font-bold text-slate-900">آلة حاسبة سريعة</h2>
         <span className="ms-auto text-[9.5px] text-slate-500" dir="ltr">0-9 + - * / ( ) %</span>
       </div>
       <div className="mt-2 flex gap-1.5">
-        <input value={expr} onChange={(e) => setExpr(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') compute() }} dir="ltr" inputMode="decimal" placeholder="2 * (45 + 5) / 4" aria-label="تعبير حسابي" className="field min-w-0 flex-1 rounded-lg px-2 py-1.5 text-[12px] text-slate-100 outline-none text-left font-mono" />
+        <input value={expr} onChange={(e) => setExpr(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') compute() }} dir="ltr" inputMode="decimal" placeholder="2 * (45 + 5) / 4" aria-label="تعبير حسابي" className="field min-w-0 flex-1 rounded-lg px-2 py-1.5 text-[12px] text-slate-900 outline-none text-left font-mono" />
         <button type="button" onClick={compute} className="rounded-lg bg-sky-400 px-3 py-1.5 text-[11px] font-extrabold text-[#082f49]">=</button>
-        <button type="button" onClick={() => { setExpr(''); setResult('') }} aria-label="مسح الآلة الحاسبة" className="rounded-lg border border-white/10 px-2 py-1.5 text-slate-400 hover:text-slate-100"><Icon name="X" size={11} /></button>
+        <button type="button" onClick={() => { setExpr(''); setResult('') }} aria-label="مسح الآلة الحاسبة" className="rounded-lg border border-black/10 px-2 py-1.5 text-slate-500 hover:text-slate-900"><Icon name="X" size={11} /></button>
       </div>
-      {result && <p className="mt-1.5 text-[12px] font-bold text-sky-100 font-mono" dir="auto" aria-live="polite">{result}</p>}
+      {result && <p className="mt-1.5 text-[12px] font-bold text-sky-700 font-mono" dir="auto" aria-live="polite">{result}</p>}
     </section>
   )
 }
@@ -317,14 +317,14 @@ function DailyReminderWidget() {
   return (
     <section className="card p-3.5 anim-fade-up" aria-label="تذكير يومي">
       <div className="flex items-center gap-1.5">
-        <Icon name="Bell" size={14} className="text-violet-300" />
-        <h2 className="text-[12px] font-bold text-slate-100">تذكير يومي</h2>
+        <Icon name="Bell" size={14} className="text-violet-700" />
+        <h2 className="text-[12px] font-bold text-slate-900">تذكير يومي</h2>
         <span className="ms-auto text-[9.5px] text-slate-500">إشعار متصفح أو تنبيه داخل التطبيق في الوقت المحدد</span>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
-        <input type="time" value={cfg.time} onChange={(e) => save({ ...cfg, time: e.target.value })} aria-label="وقت التذكير اليومي" className="field rounded-lg px-2 py-1.5 text-[12px] text-slate-100 outline-none" dir="ltr" />
-        <input value={cfg.text || ''} onChange={(e) => save({ ...cfg, text: e.target.value })} placeholder="نص التذكير (اختياري)…" aria-label="نص التذكير اليومي" className="field min-w-[140px] flex-1 rounded-lg px-2 py-1.5 text-[11px] text-slate-100 outline-none" />
-        <button type="button" onClick={toggle} aria-pressed={cfg.enabled} className={`rounded-lg px-3 py-1.5 text-[11px] font-extrabold ${cfg.enabled ? 'bg-violet-400 text-[#2e1065]' : 'border border-white/12 text-slate-200'}`}>
+        <input type="time" value={cfg.time} onChange={(e) => save({ ...cfg, time: e.target.value })} aria-label="وقت التذكير اليومي" className="field rounded-lg px-2 py-1.5 text-[12px] text-slate-900 outline-none" dir="ltr" />
+        <input value={cfg.text || ''} onChange={(e) => save({ ...cfg, text: e.target.value })} placeholder="نص التذكير (اختياري)…" aria-label="نص التذكير اليومي" className="field min-w-[140px] flex-1 rounded-lg px-2 py-1.5 text-[11px] text-slate-900 outline-none" />
+        <button type="button" onClick={toggle} aria-pressed={cfg.enabled} className={`rounded-lg px-3 py-1.5 text-[11px] font-extrabold ${cfg.enabled ? 'bg-violet-400 text-[#2e1065]' : 'border border-black/10 text-slate-800'}`}>
           {cfg.enabled ? 'مفعّل — اضغط للإيقاف' : 'تفعيل'}
         </button>
       </div>
@@ -484,26 +484,26 @@ export default function Dashboard() {
   }
 
   const toneMap = {
-    amber: 'text-amber-300 bg-amber-400/10 border-amber-400/25',
-    emerald: 'text-emerald-300 bg-emerald-400/10 border-emerald-400/25',
-    indigo: 'text-indigo-300 bg-indigo-400/10 border-indigo-400/25',
-    violet: 'text-violet-300 bg-violet-400/10 border-violet-400/25',
-    sky: 'text-sky-300 bg-sky-400/10 border-sky-400/25',
+    amber: 'text-amber-700 bg-amber-400/10 border-amber-400/25',
+    emerald: 'text-emerald-700 bg-emerald-400/10 border-emerald-400/25',
+    indigo: 'text-indigo-700 bg-indigo-400/10 border-indigo-400/25',
+    violet: 'text-violet-700 bg-violet-400/10 border-violet-400/25',
+    sky: 'text-sky-700 bg-sky-400/10 border-sky-400/25',
   }
 
   return (
     <div className="h-full overflow-y-auto scroll-thin">
       <div className="max-w-6xl mx-auto px-3 md:px-6 py-4 pb-[calc(env(safe-area-inset-bottom,0px)+34px)]">
         {/* الترحيب + الجاهزية */}
-        <section className="relative overflow-hidden rounded-3xl border border-white/[0.08] mb-3 anim-fade-up">
+        <section className="relative overflow-hidden rounded-3xl border border-black/[0.08] mb-3 anim-fade-up">
           <div className="absolute inset-0 bg-gradient-to-bl from-indigo-500/[0.16] via-transparent to-sky-500/[0.08]" />
           <div className="relative p-4 md:p-5 flex items-center gap-4">
             <div className="min-w-0 flex-1">
-              <p className="text-[10px] tracking-widest text-indigo-300/80 font-bold uppercase ltr">AI Operating System</p>
-              <h1 className="text-lg md:text-2xl font-extrabold text-white leading-tight mt-1">
+              <p className="text-[10px] tracking-widest text-indigo-700/80 font-bold uppercase ltr">AI Operating System</p>
+              <h1 className="text-lg md:text-2xl font-extrabold text-slate-900 leading-tight mt-1">
                 {greet}{displayName ? `، ${displayName}` : ''}
               </h1>
-              <p className="text-[11.5px] text-slate-300/90 mt-1.5 leading-relaxed max-w-lg">
+              <p className="text-[11.5px] text-slate-700/90 mt-1.5 leading-relaxed max-w-lg">
                 {localReady
                   ? `${ollama.models.length} نموذج محلي متصل · ${settings.webSearch ? 'بحث ويب فعّال' : 'بحث الويب متوقف'} · كل شيء تحت السيطرة.`
                   : 'المنصة تعمل سحابياً الآن — وصّل Ollama لتشغيل النماذج المحلية مجاناً على جهازك.'}
@@ -522,10 +522,10 @@ export default function Dashboard() {
               className="admin-tile anim-fade-up p-2.5 flex flex-col items-center gap-1.5 text-center"
               style={{ animationDelay: `${40 + i * 35}ms` }}
             >
-              <span className="w-8 h-8 rounded-xl bg-indigo-500/15 border border-indigo-400/20 flex items-center justify-center text-indigo-300">
+              <span className="w-8 h-8 rounded-xl bg-indigo-500/15 border border-indigo-400/20 flex items-center justify-center text-indigo-700">
                 <Icon name={q.icon} size={14} />
               </span>
-              <span className="text-[10px] font-semibold text-slate-300 leading-tight">{q.label}</span>
+              <span className="text-[10px] font-semibold text-slate-700 leading-tight">{q.label}</span>
             </button>
           ))}
         </div>
@@ -533,21 +533,21 @@ export default function Dashboard() {
         {/* الأرقام */}
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2 mb-3">
           {[
-            { label: 'محادثات محمّلة', value: loadingConversations ? '—' : conversations.length, detail: loadingConversations ? 'جارٍ التحميل' : 'من آخر 40 محادثة كحد أقصى', icon: 'MessageSquare', tone: 'text-indigo-300' },
-            { label: 'الرسائل', value: loadingConversations ? '—' : stats.messages, detail: loadingConversations ? 'جارٍ التحميل' : 'ضمن المحادثات المحمّلة', icon: 'Files', tone: 'text-sky-300' },
-            { label: 'نماذج مثبّتة', value: ollama.models.length, detail: 'النماذج التي أبلغ عنها Ollama', icon: 'Cpu', tone: 'text-emerald-300' },
-            { label: 'حجم النماذج', value: formatBytes(stats.modelsSize), detail: 'إجمالي الأحجام المعلنة', icon: 'HardDrive', tone: 'text-amber-300' },
-            { label: 'مشاريع محمّلة', value: projectsLoading ? '—' : projectsError ? '—' : (projects || []).length, detail: projectsLoading ? 'جارٍ التحميل' : projectsError ? 'تعذّر التحميل' : 'من أحدث 60 مشروعاً كحد أقصى', retry: projectsError ? refetchProjects : null, icon: 'LayoutTemplate', tone: 'text-violet-300' },
-            { label: 'متوسط زمن الرد', value: loadingConversations ? '—' : stats.avgMs == null ? '—' : `${(stats.avgMs / 1000).toFixed(1)}ث`, detail: loadingConversations ? 'جارٍ التحميل' : stats.replyCount ? `${stats.replyCount} رداً مقاساً · آخر 40 محادثة` : 'لا توجد قياسات بعد', icon: 'Clock', tone: 'text-rose-300' },
+            { label: 'محادثات محمّلة', value: loadingConversations ? '—' : conversations.length, detail: loadingConversations ? 'جارٍ التحميل' : 'من آخر 40 محادثة كحد أقصى', icon: 'MessageSquare', tone: 'text-indigo-700' },
+            { label: 'الرسائل', value: loadingConversations ? '—' : stats.messages, detail: loadingConversations ? 'جارٍ التحميل' : 'ضمن المحادثات المحمّلة', icon: 'Files', tone: 'text-sky-700' },
+            { label: 'نماذج مثبّتة', value: ollama.models.length, detail: 'النماذج التي أبلغ عنها Ollama', icon: 'Cpu', tone: 'text-emerald-700' },
+            { label: 'حجم النماذج', value: formatBytes(stats.modelsSize), detail: 'إجمالي الأحجام المعلنة', icon: 'HardDrive', tone: 'text-amber-700' },
+            { label: 'مشاريع محمّلة', value: projectsLoading ? '—' : projectsError ? '—' : (projects || []).length, detail: projectsLoading ? 'جارٍ التحميل' : projectsError ? 'تعذّر التحميل' : 'من أحدث 60 مشروعاً كحد أقصى', retry: projectsError ? refetchProjects : null, icon: 'LayoutTemplate', tone: 'text-violet-700' },
+            { label: 'متوسط زمن الرد', value: loadingConversations ? '—' : stats.avgMs == null ? '—' : `${(stats.avgMs / 1000).toFixed(1)}ث`, detail: loadingConversations ? 'جارٍ التحميل' : stats.replyCount ? `${stats.replyCount} رداً مقاساً · آخر 40 محادثة` : 'لا توجد قياسات بعد', icon: 'Clock', tone: 'text-rose-600' },
           ].map((k) => (
             <div key={k.label} className="stat-tile px-2.5 py-2">
               <div className="flex items-center gap-1.5 mb-1">
                 <Icon name={k.icon} size={11} className={k.tone} />
                 <span className="text-[9.5px] text-slate-500">{k.label}</span>
               </div>
-              <p className="text-[15px] font-extrabold text-slate-100 leading-none">{k.value}</p>
+              <p className="text-[15px] font-extrabold text-slate-900 leading-none">{k.value}</p>
               {k.retry ? (
-                <button onClick={k.retry} className="mt-1 text-[9px] text-rose-300 underline underline-offset-2" aria-label="إعادة محاولة تحميل المشاريع">{k.detail} · إعادة المحاولة</button>
+                <button onClick={k.retry} className="mt-1 text-[9px] text-rose-600 underline underline-offset-2" aria-label="إعادة محاولة تحميل المشاريع">{k.detail} · إعادة المحاولة</button>
               ) : <p className="text-[9px] text-slate-500 mt-1 leading-relaxed">{k.detail}</p>}
             </div>
           ))}
@@ -558,12 +558,12 @@ export default function Dashboard() {
           <div className="lg:col-span-2 space-y-3">
             <section className="card p-3.5">
               <div className="flex items-center gap-2 mb-2">
-                <Icon name="BarChart3" size={13} className="text-indigo-300" />
-                <h2 className="text-[12px] font-bold text-slate-100">نشاط المحادثات — ٧ أيام</h2>
+                <Icon name="BarChart3" size={13} className="text-indigo-700" />
+                <h2 className="text-[12px] font-bold text-slate-900">نشاط المحادثات — ٧ أيام</h2>
                 <span className="chip ms-auto">{activity7.counts.reduce((a, b) => a + b, 0)} محادثة</span>
               </div>
               {loadingConversations ? (
-                <p className="text-center py-6 text-[11px] text-slate-400" role="status" aria-live="polite">جارٍ تحميل بيانات النشاط…</p>
+                <p className="text-center py-6 text-[11px] text-slate-500" role="status" aria-live="polite">جارٍ تحميل بيانات النشاط…</p>
               ) : activity7.counts.some((n) => n > 0) ? (
                 <div className="rounded-xl overflow-hidden bg-white p-2">
                   <div role="img" aria-label="مخطط أعمدة يوضح عدد المحادثات لكل يوم خلال الأيام السبعة الماضية">
@@ -585,8 +585,8 @@ export default function Dashboard() {
               ) : (
                 <div className="text-center py-6">
                   <Icon name="Radar" size={20} className="mx-auto text-slate-600 mb-1.5" />
-                  <p className="text-[11px] text-slate-400">لا نشاط بعد — أول محادثة ستظهر هنا فوراً.</p>
-                  <button onClick={() => { createConversation(); navigate('/chat') }} className="mt-2 btn-primary text-white text-[11px] font-semibold px-3 py-1.5 rounded-lg">
+                  <p className="text-[11px] text-slate-500">لا نشاط بعد — أول محادثة ستظهر هنا فوراً.</p>
+                  <button onClick={() => { createConversation(); navigate('/chat') }} className="mt-2 btn-primary text-slate-900 text-[11px] font-semibold px-3 py-1.5 rounded-lg">
                     ابدأ محادثة
                   </button>
                 </div>
@@ -595,12 +595,12 @@ export default function Dashboard() {
 
             <section className="card p-3.5">
               <div className="flex items-center gap-2 mb-2">
-                <Icon name="History" size={13} className="text-sky-300" />
-                <h2 className="text-[12px] font-bold text-slate-100">آخر ما جرى</h2>
+                <Icon name="History" size={13} className="text-sky-700" />
+                <h2 className="text-[12px] font-bold text-slate-900">آخر ما جرى</h2>
               </div>
-              {(projectsLoading || commandsLoading) && <p className="text-[10px] text-slate-400 pb-2" role="status" aria-live="polite">جارٍ تحميل بعض سجلات النشاط…</p>}
-              {projectsError && <div className="text-[10px] text-rose-300 pb-2" role="alert">تعذّر تحميل المشاريع. <button onClick={refetchProjects} className="underline underline-offset-2">أعد المحاولة</button></div>}
-              {commandsError && <div className="text-[10px] text-rose-300 pb-2" role="alert">تعذّر تحميل الأوامر. <button onClick={refetchCommands} className="underline underline-offset-2">أعد المحاولة</button></div>}
+              {(projectsLoading || commandsLoading) && <p className="text-[10px] text-slate-500 pb-2" role="status" aria-live="polite">جارٍ تحميل بعض سجلات النشاط…</p>}
+              {projectsError && <div className="text-[10px] text-rose-600 pb-2" role="alert">تعذّر تحميل المشاريع. <button onClick={refetchProjects} className="underline underline-offset-2">أعد المحاولة</button></div>}
+              {commandsError && <div className="text-[10px] text-rose-600 pb-2" role="alert">تعذّر تحميل الأوامر. <button onClick={refetchCommands} className="underline underline-offset-2">أعد المحاولة</button></div>}
               {feed.length === 0 ? (
                 <p className="text-[11px] text-slate-500 py-2">{projectsLoading || commandsLoading ? 'بانتظار اكتمال تحميل سجلات النشاط.' : projectsError || commandsError ? 'بعض مصادر النشاط غير متاحة حالياً؛ استخدم إعادة المحاولة أعلاه.' : 'لا نشاط مسجّل بعد.'}</p>
               ) : (
@@ -612,10 +612,10 @@ export default function Dashboard() {
                         if (f.kind === 'conv' && f.id) setActiveId(f.id)
                         navigate(f.to)
                       }}
-                      className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-white/[0.04] text-right transition-colors"
+                      className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-black/[0.05] text-right transition-colors"
                     >
                       <Icon name={f.icon} size={11} className="text-slate-500 shrink-0" />
-                      <span className="text-[11px] text-slate-200 truncate flex-1">{f.text}</span>
+                      <span className="text-[11px] text-slate-800 truncate flex-1">{f.text}</span>
                       <span className="text-[9px] text-slate-600 shrink-0">{f.sub}</span>
                       <span className="text-[9px] text-slate-600 shrink-0 w-[62px] text-left">{relTime(f.at)}</span>
                     </button>
@@ -629,14 +629,14 @@ export default function Dashboard() {
           <div className="space-y-3">
             <section className="card p-3.5">
               <div className="flex items-center gap-2 mb-2">
-                <Icon name="Activity" size={13} className="text-emerald-300" />
-                <h2 className="text-[12px] font-bold text-slate-100">حالة الخدمات</h2>
+                <Icon name="Activity" size={13} className="text-emerald-700" />
+                <h2 className="text-[12px] font-bold text-slate-900">حالة الخدمات</h2>
                 <button
                   onClick={handleServiceCheck}
                   disabled={checkingServices}
                   aria-label={checkingServices ? 'جارٍ فحص الخدمات' : 'إعادة فحص الخدمات'}
                   title={checkingServices ? 'جارٍ فحص الخدمات' : 'إعادة فحص الخدمات'}
-                  className="ms-auto text-slate-500 hover:text-slate-200 disabled:opacity-50 disabled:cursor-wait p-1"
+                  className="ms-auto text-slate-500 hover:text-slate-800 disabled:opacity-50 disabled:cursor-wait p-1"
                 >
                   <Icon name="RefreshCw" size={11} className={checkingServices ? 'animate-spin' : ''} />
                 </button>
@@ -650,38 +650,38 @@ export default function Dashboard() {
                   { label: 'ComfyUI — توليد الصور محلياً', on: services.comfy, offlineLabel: 'غير متصل', onlineLabel: 'متصل', to: '/models' },
                   { label: 'جسر التحكم بالكمبيوتر', on: services.pc, offlineLabel: 'غير متصل', onlineLabel: 'متصل', to: '/pc' },
                 ].map((s) => (
-                  <button key={s.label} onClick={() => navigate(s.to)} aria-label={`${s.label}: ${services.checked ? (s.on ? s.onlineLabel : s.offlineLabel) : 'بانتظار الفحص'}. فتح الصفحة المرتبطة`} className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-white/[0.04] text-right">
+                  <button key={s.label} onClick={() => navigate(s.to)} aria-label={`${s.label}: ${services.checked ? (s.on ? s.onlineLabel : s.offlineLabel) : 'بانتظار الفحص'}. فتح الصفحة المرتبطة`} className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-black/[0.05] text-right">
                     <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full shrink-0 ${services.checked && s.on ? 'bg-emerald-400 dot-live' : 'bg-slate-600'}`} />
-                    <span className="text-[10.5px] text-slate-300 flex-1">{s.label}</span>
-                    <span className={`text-[9px] shrink-0 ${!services.checked ? 'text-slate-500' : s.on ? 'text-emerald-300' : 'text-rose-300'}`}>{!services.checked ? 'بانتظار الفحص' : s.on ? s.onlineLabel : s.offlineLabel}</span>
+                    <span className="text-[10.5px] text-slate-700 flex-1">{s.label}</span>
+                    <span className={`text-[9px] shrink-0 ${!services.checked ? 'text-slate-500' : s.on ? 'text-emerald-700' : 'text-rose-600'}`}>{!services.checked ? 'بانتظار الفحص' : s.on ? s.onlineLabel : s.offlineLabel}</span>
                     <Icon name="ChevronLeft" size={11} className="text-slate-600" />
                   </button>
                 ))}
               </div>
-              {serviceCheckError && <p className="text-[10px] text-rose-300 mt-1" role="alert">{serviceCheckError}</p>}
-              <button onClick={() => navigate('/status')} className="w-full mt-2 text-[10.5px] font-semibold text-indigo-300 hover:text-indigo-200 py-1.5 rounded-lg border border-indigo-400/25 bg-indigo-500/10 hover:bg-indigo-500/20 transition-colors">
+              {serviceCheckError && <p className="text-[10px] text-rose-600 mt-1" role="alert">{serviceCheckError}</p>}
+              <button onClick={() => navigate('/status')} className="w-full mt-2 text-[10.5px] font-semibold text-indigo-700 hover:text-indigo-700 py-1.5 rounded-lg border border-indigo-400/25 bg-indigo-500/10 hover:bg-indigo-500/20 transition-colors">
                 مركز الاتصال والتشخيص
               </button>
             </section>
 
             <section className="card p-3.5">
-              <h2 className="text-[12px] font-bold text-slate-100 mb-2 flex items-center gap-1.5">
-                <Icon name="ArrowLeft" size={13} className="text-sky-300" /> تابع من حيث توقفت
+              <h2 className="text-[12px] font-bold text-slate-900 mb-2 flex items-center gap-1.5">
+                <Icon name="ArrowLeft" size={13} className="text-sky-700" /> تابع من حيث توقفت
               </h2>
               <div className="space-y-0.5">
                 {conversations.slice(0, 4).map((c) => (
                   <button
                     key={c.id}
                     onClick={() => { setActiveId(c.id); navigate('/chat') }}
-                    className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-white/[0.04] text-right"
+                    className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-black/[0.05] text-right"
                   >
                     <Icon name="MessageSquare" size={11} className="text-slate-500 shrink-0" />
-                    <span className="text-[10.5px] text-slate-300 truncate flex-1">{c.title || 'محادثة'}</span>
-                    {c.pinned && <Icon name="Pin" size={9} className="text-amber-300 shrink-0" />}
+                    <span className="text-[10.5px] text-slate-700 truncate flex-1">{c.title || 'محادثة'}</span>
+                    {c.pinned && <Icon name="Pin" size={9} className="text-amber-700 shrink-0" />}
                     <span className="text-[9px] text-slate-600 shrink-0">{relTime(c.touchedAt)}</span>
                   </button>
                 ))}
-                {loadingConversations && <p className="text-[10.5px] text-slate-400" role="status" aria-live="polite">جارٍ تحميل المحادثات…</p>}
+                {loadingConversations && <p className="text-[10.5px] text-slate-500" role="status" aria-live="polite">جارٍ تحميل المحادثات…</p>}
                 {!loadingConversations && conversations.length === 0 && <p className="text-[10.5px] text-slate-500">لا محادثات بعد.</p>}
               </div>
             </section>

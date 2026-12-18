@@ -229,9 +229,9 @@ export default function OwnerConsole() {
     return (
       <main className="flex h-full items-center justify-center p-5">
         <div className="w-full max-w-md rounded-2xl border border-rose-400/25 bg-rose-500/[0.06] p-6 text-center">
-          <Icon name="Lock" size={30} className="mx-auto text-rose-300" />
-          <h1 className="mt-3 text-[16px] font-black text-white">قسم خاص بالمالك</h1>
-          <p className="mt-2 text-[12px] leading-relaxed text-slate-300">هذا القسم مخفي ومسموح الدخول له فقط لمالك المنصة. سجّل الدخول بالحساب المالك ثم أعد فتح الرابط.</p>
+          <Icon name="Lock" size={30} className="mx-auto text-rose-600" />
+          <h1 className="mt-3 text-[16px] font-black text-slate-900">قسم خاص بالمالك</h1>
+          <p className="mt-2 text-[12px] leading-relaxed text-slate-700">هذا القسم مخفي ومسموح الدخول له فقط لمالك المنصة. سجّل الدخول بالحساب المالك ثم أعد فتح الرابط.</p>
           <p className="mt-3 font-mono text-[11px] text-slate-500" dir="ltr">#/owner</p>
         </div>
       </main>
@@ -249,14 +249,14 @@ export default function OwnerConsole() {
             <Icon name="Crown" size={22} strokeWidth={2.2} />
           </span>
           <div className="min-w-0">
-            <h1 className="text-[20px] font-black text-white">غرفة المالك</h1>
-            <p className="mt-0.5 text-[12px] leading-relaxed text-slate-400">قسم خفي لا يظهر في التنقل — الدخول لهذا الحساب المالك فقط. محرك بحث ويب مدمج يزود الذكاء الاصطناعي بالمصادر الحقيقية قبل الإجابة.</p>
+            <h1 className="text-[20px] font-black text-slate-900">غرفة المالك</h1>
+            <p className="mt-0.5 text-[12px] leading-relaxed text-slate-500">قسم خفي لا يظهر في التنقل — الدخول لهذا الحساب المالك فقط. محرك بحث ويب مدمج يزود الذكاء الاصطناعي بالمصادر الحقيقية قبل الإجابة.</p>
           </div>
         </header>
 
-        <section className="mt-5 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4" aria-label="محرك بحث الويب">
-          <h2 className="flex items-center gap-1.5 text-[14px] font-extrabold text-white"><Icon name="Search" size={15} className="text-emerald-300" /> محرك بحث الويب — يجلب ويحلل</h2>
-          <p className="mt-1 text-[11.5px] leading-relaxed text-slate-400">يبحث بالتوازي في: الوقت والعملات والطقس (حسب نوع السؤال) + أخبار حديثة + بحث ويب عام + ويكيبيديا عربية وإنجليزية + أبحاث أكاديمية، ثم يجيب النموذج النشط معتمدًا على النتائج مع ترقيم المصادر.</p>
+        <section className="mt-5 rounded-2xl border border-black/[0.08] bg-white/[0.025] p-4" aria-label="محرك بحث الويب">
+          <h2 className="flex items-center gap-1.5 text-[14px] font-extrabold text-slate-900"><Icon name="Search" size={15} className="text-emerald-700" /> محرك بحث الويب — يجلب ويحلل</h2>
+          <p className="mt-1 text-[11.5px] leading-relaxed text-slate-500">يبحث بالتوازي في: الوقت والعملات والطقس (حسب نوع السؤال) + أخبار حديثة + بحث ويب عام + ويكيبيديا عربية وإنجليزية + أبحاث أكاديمية، ثم يجيب النموذج النشط معتمدًا على النتائج مع ترقيم المصادر.</p>
           <div className="mt-3 flex flex-wrap gap-1.5">
             <input
               value={query}
@@ -264,7 +264,7 @@ export default function OwnerConsole() {
               onKeyDown={(e) => { if (e.key === 'Enter') runSearch() }}
               placeholder="اسأل أي سؤال يحتاج بحثًا حقيقيًا…"
               aria-label="سؤال البحث"
-              className="field min-w-[240px] flex-1 rounded-xl px-3 py-2.5 text-[13px] text-slate-100 outline-none"
+              className="field min-w-[240px] flex-1 rounded-xl px-3 py-2.5 text-[13px] text-slate-900 outline-none"
             />
             <button type="button" onClick={() => runSearch()} disabled={searching || !query.trim()} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-4 py-2.5 text-[12px] font-extrabold text-[#052e22] shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-300 disabled:opacity-40">
               <Icon name={searching ? 'Loader2' : 'Search'} size={13} className={searching ? 'animate-spin' : ''} /> {searching ? 'جارٍ البحث…' : 'ابحث بالذكاء'}
@@ -273,14 +273,14 @@ export default function OwnerConsole() {
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <span className="text-[10.5px] font-bold text-slate-500">أسئلة اختبار جاهزة:</span>
             {PRESET_QUESTIONS.map((p) => (
-              <button key={p} type="button" disabled={searching} onClick={() => runSearch(p)} className="rounded-full border border-white/[0.09] bg-white/[0.03] px-2.5 py-1 text-[10.5px] font-semibold text-slate-300 transition hover:border-emerald-300/30 hover:text-emerald-200 disabled:opacity-40">{p}</button>
+              <button key={p} type="button" disabled={searching} onClick={() => runSearch(p)} className="rounded-full border border-black/[0.08] bg-black/[0.05] px-2.5 py-1 text-[10.5px] font-semibold text-slate-700 transition hover:border-emerald-300/30 hover:text-emerald-700 disabled:opacity-40">{p}</button>
             ))}
           </div>
 
           {!!sourceRuns.length && (
             <div className="mt-3 flex flex-wrap gap-1.5" aria-live="polite">
               {sourceRuns.map((r) => (
-                <span key={r.label} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold ${r.ok ? 'bg-emerald-400/15 text-emerald-100' : 'bg-rose-500/10 text-rose-200'}`}>
+                <span key={r.label} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold ${r.ok ? 'bg-emerald-400/15 text-emerald-700' : 'bg-rose-500/10 text-rose-600'}`}>
                   <Icon name={r.ok ? 'Check' : 'X'} size={10} /> {r.label}{r.ok ? '' : `: ${String(r.error || 'لا نتائج').slice(0, 60)}`}
                 </span>
               ))}
@@ -289,19 +289,19 @@ export default function OwnerConsole() {
 
           {!!answer && (
             <div className="mt-3 rounded-2xl border border-emerald-300/20 bg-emerald-400/[0.04] p-4">
-              <div className="text-[13px] leading-7 text-slate-100"><Markdown text={answer} /></div>
+              <div className="text-[13px] leading-7 text-slate-900"><Markdown text={answer} /></div>
             </div>
           )}
 
           {!!sources.length && (
             <div className="mt-3">
-              <p className="text-[11px] font-extrabold text-slate-300">المصادر ({sources.length})</p>
+              <p className="text-[11px] font-extrabold text-slate-700">المصادر ({sources.length})</p>
               <div className="mt-1.5 grid gap-1.5 sm:grid-cols-2">
                 {sources.map((s, i) => (
-                  <a key={`${s.url}-${i}`} href={s.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-xl border border-white/[0.07] bg-white/[0.02] px-3 py-2 transition hover:border-emerald-300/30">
-                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-emerald-400/15 text-[10px] font-black text-emerald-200">{i + 1}</span>
+                  <a key={`${s.url}-${i}`} href={s.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-xl border border-black/[0.08] bg-black/[0.05] px-3 py-2 transition hover:border-emerald-300/30">
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-emerald-400/15 text-[10px] font-black text-emerald-700">{i + 1}</span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[11.5px] font-bold text-slate-100">{s.title}</span>
+                      <span className="block truncate text-[11.5px] font-bold text-slate-900">{s.title}</span>
                       <span className="block truncate font-mono text-[9.5px] text-slate-500" dir="ltr">{s.host || s.url}</span>
                     </span>
                     <Icon name="ExternalLink" size={11} className="shrink-0 text-slate-500" />
@@ -314,9 +314,9 @@ export default function OwnerConsole() {
           {sourceRuns.some((r) => r.notes) && (
             <div className="mt-3 space-y-1.5">
               {sourceRuns.filter((r) => r.notes).map((r) => (
-                <details key={r.label} className="rounded-xl border border-white/[0.07] bg-black/20 px-3 py-2">
-                  <summary className="cursor-pointer text-[11.5px] font-bold text-slate-200">النتيجة الخام — {r.label}</summary>
-                  <pre dir="auto" className="mt-2 max-h-52 overflow-y-auto scroll-thin whitespace-pre-wrap break-words text-[11px] leading-relaxed text-slate-400">{r.notes}</pre>
+                <details key={r.label} className="rounded-xl border border-black/[0.08] bg-slate-100 px-3 py-2">
+                  <summary className="cursor-pointer text-[11.5px] font-bold text-slate-800">النتيجة الخام — {r.label}</summary>
+                  <pre dir="auto" className="mt-2 max-h-52 overflow-y-auto scroll-thin whitespace-pre-wrap break-words text-[11px] leading-relaxed text-slate-500">{r.notes}</pre>
                 </details>
               ))}
             </div>
@@ -324,19 +324,19 @@ export default function OwnerConsole() {
         </section>
 
         <div className="mt-4 grid gap-4 lg:grid-cols-2">
-          <section className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4" aria-label="صحة النظام">
-            <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-white"><Icon name="Activity" size={14} className="text-emerald-300" /> صحة النظام والبيانات</h2>
+          <section className="rounded-2xl border border-black/[0.08] bg-white/[0.025] p-4" aria-label="صحة النظام">
+            <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-slate-900"><Icon name="Activity" size={14} className="text-emerald-700" /> صحة النظام والبيانات</h2>
             <div className="mt-3 flex flex-wrap gap-1.5 text-[11px] font-bold">
-              <span className="rounded-full bg-white/[0.04] px-2.5 py-1 text-slate-200">مشاريع الاستوديو: {stats ? stats.projects : '…'}</span>
-              <span className="rounded-full bg-white/[0.04] px-2.5 py-1 text-slate-200">محادثات: {stats ? stats.conversations : '…'}</span>
-              <span className="rounded-full bg-white/[0.04] px-2.5 py-1 text-slate-200">مجموعات تعليم محفوظة: {stats ? stats.eduSets : '…'}</span>
-              <span className="rounded-full bg-white/[0.04] px-2.5 py-1 text-slate-200">المزود الحالي: {settings.provider === 'local' ? `محلي (${settings.localModel || '—'})` : settings.provider === 'cloudkey' ? `${settings.cloudProvider} (${settings.cloudModel || '—'})` : `سحابي (${settings.cloudProvider || '—'})`}</span>
+              <span className="rounded-full bg-black/[0.05] px-2.5 py-1 text-slate-800">مشاريع الاستوديو: {stats ? stats.projects : '…'}</span>
+              <span className="rounded-full bg-black/[0.05] px-2.5 py-1 text-slate-800">محادثات: {stats ? stats.conversations : '…'}</span>
+              <span className="rounded-full bg-black/[0.05] px-2.5 py-1 text-slate-800">مجموعات تعليم محفوظة: {stats ? stats.eduSets : '…'}</span>
+              <span className="rounded-full bg-black/[0.05] px-2.5 py-1 text-slate-800">المزود الحالي: {settings.provider === 'local' ? `محلي (${settings.localModel || '—'})` : settings.provider === 'cloudkey' ? `${settings.cloudProvider} (${settings.cloudModel || '—'})` : `سحابي (${settings.cloudProvider || '—'})`}</span>
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] font-bold">
-              <span className={`rounded-full px-2.5 py-1 ${services?.ollama ? 'bg-emerald-400/15 text-emerald-100' : 'bg-rose-500/10 text-rose-200'}`}>Ollama {services?.ollama ? 'متصل' : 'غير متصل'}</span>
-              <span className={`rounded-full px-2.5 py-1 ${services?.comfy ? 'bg-emerald-400/15 text-emerald-100' : 'bg-rose-500/10 text-rose-200'}`}>ComfyUI {services?.comfy ? 'متصل' : 'غير متصل'}</span>
-              <span className={`rounded-full px-2.5 py-1 ${services?.pc ? 'bg-emerald-400/15 text-emerald-100' : 'bg-rose-500/10 text-rose-200'}`}>جسر الكمبيوتر {services?.pc ? 'متصل' : 'غير متصل'}</span>
-              <button type="button" onClick={() => { checkServices?.(); loadStats() }} className="rounded-full border border-white/10 px-2.5 py-1 text-slate-200 hover:bg-white/[0.06]">إعادة الفحص</button>
+              <span className={`rounded-full px-2.5 py-1 ${services?.ollama ? 'bg-emerald-400/15 text-emerald-700' : 'bg-rose-500/10 text-rose-600'}`}>Ollama {services?.ollama ? 'متصل' : 'غير متصل'}</span>
+              <span className={`rounded-full px-2.5 py-1 ${services?.comfy ? 'bg-emerald-400/15 text-emerald-700' : 'bg-rose-500/10 text-rose-600'}`}>ComfyUI {services?.comfy ? 'متصل' : 'غير متصل'}</span>
+              <span className={`rounded-full px-2.5 py-1 ${services?.pc ? 'bg-emerald-400/15 text-emerald-700' : 'bg-rose-500/10 text-rose-600'}`}>جسر الكمبيوتر {services?.pc ? 'متصل' : 'غير متصل'}</span>
+              <button type="button" onClick={() => { checkServices?.(); loadStats() }} className="rounded-full border border-black/10 px-2.5 py-1 text-slate-800 hover:bg-black/[0.05]">إعادة الفحص</button>
             </div>
             <div className="mt-3 flex flex-wrap gap-1.5">
               <button type="button" onClick={exportAllData} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-3 py-2 text-[11.5px] font-extrabold text-[#052e22]"><Icon name="Download" size={12} /> تصدير كل بياناتي (JSON)</button>
@@ -344,8 +344,8 @@ export default function OwnerConsole() {
             <p className="mt-2 text-[10.5px] leading-relaxed text-slate-500">التصدير يشمل الإعدادات (دون مفاتيح المزودين — لا تُحفظ أصلًا) والمشاريع والمحادثات ومكتبة التعليم. المفاتيح الشخصية تبقى في ذاكرة الصفحة فقط ولا تدخل أي ملف.</p>
           </section>
 
-          <section className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4" aria-label="الأمان والخصوصية">
-            <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-white"><Icon name="ShieldCheck" size={14} className="text-emerald-300" /> الأمان والخصوصية</h2>
+          <section className="rounded-2xl border border-black/[0.08] bg-white/[0.025] p-4" aria-label="الأمان والخصوصية">
+            <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-slate-900"><Icon name="ShieldCheck" size={14} className="text-emerald-700" /> الأمان والخصوصية</h2>
             <div className="mt-3 flex flex-wrap items-center gap-1.5">
               <input
                 value={pinInput}
@@ -354,20 +354,20 @@ export default function OwnerConsole() {
                 aria-label="رمز PIN جديد"
                 inputMode="numeric"
                 type="password"
-                className="field min-w-[200px] flex-1 rounded-xl px-3 py-2 text-[12px] text-slate-100 outline-none"
+                className="field min-w-[200px] flex-1 rounded-xl px-3 py-2 text-[12px] text-slate-900 outline-none"
               />
               <button type="button" onClick={savePin} className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3 py-2 text-[11.5px] font-extrabold text-[#3a2a00]"><Icon name="Lock" size={12} /> حفظ رمز القفل</button>
               <button
                 type="button"
                 onClick={() => { localStorage.removeItem('aios_pin_hash'); sessionStorage.removeItem('aios_pin_unlocked'); pushToast('أُزيل رمز قفل التطبيق من هذا الجهاز', 'ok') }}
-                className="rounded-xl border border-white/[0.09] bg-white/[0.03] px-3 py-2 text-[11.5px] font-semibold text-rose-200"
+                className="rounded-xl border border-black/[0.08] bg-black/[0.05] px-3 py-2 text-[11.5px] font-semibold text-rose-600"
               >
                 إزالة الرمز
               </button>
             </div>
             <p className="mt-2 text-[10.5px] leading-relaxed text-slate-500">عند حفظ رمز، سيُطلب عند كل فتح للتطبيق على هذا الجهاز (يُخزّن مهشوم SHA-256 محليًا فقط، ولا يغني عن كلمة مرور الحساب).</p>
-            <div className="mt-3 rounded-xl border border-white/[0.07] bg-black/20 p-3 text-[11px] leading-relaxed text-slate-300">
-              <p className="font-bold text-slate-100">ما الذي يخرج من جهازك وإلى أين؟</p>
+            <div className="mt-3 rounded-xl border border-black/[0.08] bg-slate-100 p-3 text-[11px] leading-relaxed text-slate-700">
+              <p className="font-bold text-slate-900">ما الذي يخرج من جهازك وإلى أين؟</p>
               <ul className="mt-1 list-disc space-y-1 ps-5">
                 <li><b>Ollama/ComfyUI/الجسر:</b> محلي على جهازك فقط — لا يغادر.</li>
                 <li><b>بحث الويب:</b> نص سؤالك فقط إلى DuckDuckGo وويكيبيديا وOpen-Meteo وFrankfurter وJina، والأخبار عبر وكيل خادم التطبيق (/api/news) إلى Google News RSS.</li>
@@ -378,19 +378,19 @@ export default function OwnerConsole() {
           </section>
         </div>
 
-        <section className="mt-4 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4" aria-label="خارطة طريق الميزات">
+        <section className="mt-4 rounded-2xl border border-black/[0.08] bg-white/[0.025] p-4" aria-label="خارطة طريق الميزات">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-white"><Icon name="Sparkles" size={14} className="text-amber-300" /> خارطة طريق المنصة — الاقتراحات المئة</h2>
-            <span className="rounded-full bg-emerald-400/15 px-2.5 py-1 text-[10.5px] font-black text-emerald-100">{doneCount} / {totalCount} منفّذة</span>
+            <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-slate-900"><Icon name="Sparkles" size={14} className="text-amber-700" /> خارطة طريق المنصة — الاقتراحات المئة</h2>
+            <span className="rounded-full bg-emerald-400/15 px-2.5 py-1 text-[10.5px] font-black text-emerald-700">{doneCount} / {totalCount} منفّذة</span>
           </div>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             {ROADMAP.map((g) => (
-              <div key={g.group} className="rounded-xl border border-white/[0.06] bg-black/20 p-3">
-                <p className="text-[11.5px] font-extrabold text-slate-100">{g.group}</p>
+              <div key={g.group} className="rounded-xl border border-black/[0.08] bg-slate-100 p-3">
+                <p className="text-[11.5px] font-extrabold text-slate-900">{g.group}</p>
                 <ul className="mt-1.5 space-y-1">
                   {g.items.map(([label, done]) => (
-                    <li key={label} className={`flex items-start gap-1.5 text-[11px] leading-relaxed ${done ? 'text-slate-200' : 'text-slate-500'}`}>
-                      <Icon name={done ? 'Check' : 'Clock'} size={11} className={`mt-0.5 shrink-0 ${done ? 'text-emerald-300' : 'text-slate-600'}`} />
+                    <li key={label} className={`flex items-start gap-1.5 text-[11px] leading-relaxed ${done ? 'text-slate-800' : 'text-slate-500'}`}>
+                      <Icon name={done ? 'Check' : 'Clock'} size={11} className={`mt-0.5 shrink-0 ${done ? 'text-emerald-700' : 'text-slate-600'}`} />
                       <span className={done ? '' : 'line-through decoration-slate-700'}>{label}</span>
                     </li>
                   ))}

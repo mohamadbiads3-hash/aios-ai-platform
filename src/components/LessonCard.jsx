@@ -29,7 +29,7 @@ export default function LessonCard({ raw }) {
   }, [raw])
 
   if (!lessons.length) {
-    return <pre className="codeblock my-2 p-3 rounded-xl bg-[#0A0F1C]/90 border border-white/10 overflow-x-auto text-slate-300">{String(raw).trim()}</pre>
+    return <pre className="codeblock my-2 p-3 rounded-xl bg-[#ffffff]/90 border border-black/10 overflow-x-auto text-slate-700">{String(raw).trim()}</pre>
   }
 
   const save = async () => {
@@ -50,14 +50,14 @@ export default function LessonCard({ raw }) {
   return (
     <div className="my-3 rounded-2xl border border-amber-400/25 bg-amber-400/[0.06] overflow-hidden">
       <div className="flex items-center gap-1.5 px-3 py-2 border-b border-amber-400/15">
-        <Icon name="Brain" size={13} className="text-amber-300" />
-        <span className="text-[11.5px] font-bold text-amber-100">درس مستفاد</span>
-        <span className="text-[9.5px] text-amber-300/70">{lessons.length}</span>
+        <Icon name="Brain" size={13} className="text-amber-700" />
+        <span className="text-[11.5px] font-bold text-amber-700">درس مستفاد</span>
+        <span className="text-[9.5px] text-amber-700/70">{lessons.length}</span>
         <button
           onClick={save}
           disabled={busy || saved}
           className={`ms-auto flex items-center gap-1 px-2 py-1 rounded-lg text-[10.5px] font-semibold transition-colors ${
-            saved ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-400/20 text-amber-100 hover:bg-amber-400/30'
+            saved ? 'bg-emerald-500/20 text-emerald-700' : 'bg-amber-400/20 text-amber-700 hover:bg-amber-400/30'
           }`}
         >
           <Icon name={saved ? 'Check' : busy ? 'Loader2' : 'Save'} size={11} className={busy ? 'animate-spin' : ''} />
@@ -68,12 +68,12 @@ export default function LessonCard({ raw }) {
         {lessons.map((l, i) => (
           <div key={i} className="text-[11.5px] leading-relaxed">
             {(l.mistake || l.error) && (
-              <p className="text-amber-200/70 mb-0.5">
-                <span className="text-amber-300/90 font-semibold">الخطأ: </span>{l.mistake || l.error}
+              <p className="text-amber-700/70 mb-0.5">
+                <span className="text-amber-700/90 font-semibold">الخطأ: </span>{l.mistake || l.error}
               </p>
             )}
-            <p className="text-slate-100">
-              <span className="text-emerald-300 font-semibold">القاعدة: </span>{l.lesson || l.rule || l.fix}
+            <p className="text-slate-900">
+              <span className="text-emerald-700 font-semibold">القاعدة: </span>{l.lesson || l.rule || l.fix}
             </p>
           </div>
         ))}

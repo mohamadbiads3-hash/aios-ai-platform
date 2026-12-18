@@ -15,7 +15,7 @@ import { PHONE_MODELS, detectPhoneRuntime, recommendedPhoneModel, getPhoneEngine
 
 function ErrorText({ err }) {
   if (!err) return null
-  return <p role="alert" className="mt-2 rounded-xl border border-rose-400/25 bg-rose-500/[0.09] px-3 py-2 text-[11px] font-bold text-rose-100">{err}</p>
+  return <p role="alert" className="mt-2 rounded-xl border border-rose-400/25 bg-rose-500/[0.09] px-3 py-2 text-[11px] font-bold text-rose-600">{err}</p>
 }
 
 /* ================= التحكم بالكمبيوتر: 15 ميزة ================= */
@@ -229,13 +229,13 @@ function PcToolPanel({ active, pushToast }) {
           {pwInfo ? (
             <div className="mt-2">
               <div className="flex items-center gap-2">
-                <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/[0.08]">
+                <div className="h-2 flex-1 overflow-hidden rounded-full bg-black/[0.05]">
                   <div className="h-full rounded-full bg-gradient-to-l from-emerald-400 to-amber-300 transition-all" style={{ width: `${(pwInfo.score / 5) * 100}%` }} />
                 </div>
-                <span className="text-[12px] font-extrabold text-white">{pwInfo.label}</span>
+                <span className="text-[12px] font-extrabold text-slate-900">{pwInfo.label}</span>
               </div>
-              <p className="mt-1 text-[11px] text-slate-400">إنتروبيا تقديرية: {pwInfo.entropyBits} بت</p>
-              {pwInfo.tips.length ? <ul className="mt-1 space-y-0.5 text-[11px] text-amber-200">{pwInfo.tips.map((t) => <li key={t}>• {t}</li>)}</ul> : <p className="mt-1 text-[11px] text-emerald-300">قوية بمعايير الفحص الأساسية.</p>}
+              <p className="mt-1 text-[11px] text-slate-500">إنتروبيا تقديرية: {pwInfo.entropyBits} بت</p>
+              {pwInfo.tips.length ? <ul className="mt-1 space-y-0.5 text-[11px] text-amber-700">{pwInfo.tips.map((t) => <li key={t}>• {t}</li>)}</ul> : <p className="mt-1 text-[11px] text-emerald-700">قوية بمعايير الفحص الأساسية.</p>}
             </div>
           ) : <p className="mt-2 text-[11px] text-slate-500">اكتب كلمة مرور لتقييمها فورًا محليًا.</p>}
         </div>
@@ -247,7 +247,7 @@ function PcToolPanel({ active, pushToast }) {
             <NumField label="طول كلمة المرور" value={pwOptions.length} onChange={(v) => setPwOptions((p) => ({ ...p, length: Math.max(4, Math.min(64, Number(v) || 16)) }))} />
             <div className="flex flex-wrap items-end gap-3 pb-1">
               {[['upper', 'كبيرة'], ['lower', 'صغيرة'], ['digits', 'أرقام'], ['symbols', 'رموز']].map(([key, label]) => (
-                <label key={key} className="flex items-center gap-1.5 text-[11px] text-slate-300">
+                <label key={key} className="flex items-center gap-1.5 text-[11px] text-slate-700">
                   <input type="checkbox" checked={pwOptions[key]} onChange={(e) => setPwOptions((p) => ({ ...p, [key]: e.target.checked }))} className="h-4 w-4 accent-emerald-400" /> {label}
                 </label>
               ))}
@@ -267,9 +267,9 @@ function PcToolPanel({ active, pushToast }) {
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="بحث في اختصارات ويندوز…" className={boostField} aria-label="بحث اختصارات ويندوز" />
           <ul className="mt-2 max-h-64 space-y-1 overflow-y-auto scroll-thin">
             {list.map((s) => (
-              <li key={s.keys} className="flex items-center gap-2 rounded-lg bg-white/[0.03] px-2.5 py-1.5 text-[11px]">
-                <kbd className="shrink-0 rounded-md border border-white/15 bg-black/30 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-200" dir="ltr">{s.keys}</kbd>
-                <span className="text-slate-300">{s.desc}</span>
+              <li key={s.keys} className="flex items-center gap-2 rounded-lg bg-black/[0.05] px-2.5 py-1.5 text-[11px]">
+                <kbd className="shrink-0 rounded-md border border-black/10 bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-700" dir="ltr">{s.keys}</kbd>
+                <span className="text-slate-700">{s.desc}</span>
               </li>
             ))}
           </ul>
@@ -284,10 +284,10 @@ function PcToolPanel({ active, pushToast }) {
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ابحث برقم المنفذ أو الخدمة…" className={boostField} aria-label="بحث المنافذ" dir="auto" />
           <ul className="mt-2 max-h-64 space-y-1 overflow-y-auto scroll-thin">
             {list.map((p) => (
-              <li key={p.port} className="flex items-center gap-2 rounded-lg bg-white/[0.03] px-2.5 py-1.5 text-[11px]">
-                <span className="w-16 shrink-0 font-mono font-extrabold text-emerald-200" dir="ltr">{p.port}</span>
-                <span className="shrink-0 font-bold text-slate-100" dir="ltr">{p.service}</span>
-                <span className="truncate text-slate-400">{p.use}</span>
+              <li key={p.port} className="flex items-center gap-2 rounded-lg bg-black/[0.05] px-2.5 py-1.5 text-[11px]">
+                <span className="w-16 shrink-0 font-mono font-extrabold text-emerald-700" dir="ltr">{p.port}</span>
+                <span className="shrink-0 font-bold text-slate-900" dir="ltr">{p.service}</span>
+                <span className="truncate text-slate-500">{p.use}</span>
               </li>
             ))}
           </ul>
@@ -316,7 +316,7 @@ function PcToolPanel({ active, pushToast }) {
             <NumField label="حجم البيانات (GB)" value={transferGB} onChange={setTransferGB} />
             <NumField label="سرعة الاتصال (Mbps)" value={transferMbps} onChange={setTransferMbps} hint="سرعة واقعية غالبًا أقل من الاسمية" />
           </div>
-          <p className="mt-2 rounded-xl border border-emerald-300/20 bg-emerald-400/[0.07] px-3 py-2.5 text-[13px] font-bold text-emerald-100" role="status">
+          <p className="mt-2 rounded-xl border border-emerald-300/20 bg-emerald-400/[0.07] px-3 py-2.5 text-[13px] font-bold text-emerald-700" role="status">
             الزمن التقديري: {transferSeconds ? `${mins > 0 ? `${mins} دقيقة و` : ''}${secs} ثانية (${transferSeconds} ثانية إجمالًا)` : 'أدخل قيمًا صحيحة'}
           </p>
         </div>
@@ -328,7 +328,7 @@ function PcToolPanel({ active, pushToast }) {
         <div>
           <label className={boostLabel} htmlFor="pc-filename">اسم ملف خام</label>
           <input id="pc-filename" value={fileName} onChange={(e) => setFileName(e.target.value)} placeholder={'مثال: تقرير: مشروعي/النهائي ؟.pdf'} className={boostField} dir="auto" />
-          <p className="mt-2 rounded-xl border border-white/[0.08] bg-black/25 px-3 py-2.5 text-[12px] font-bold text-emerald-200" dir="ltr" role="status">{safe}</p>
+          <p className="mt-2 rounded-xl border border-black/[0.08] bg-slate-100 px-3 py-2.5 text-[12px] font-bold text-emerald-700" dir="ltr" role="status">{safe}</p>
           <CopyRow text={safe} pushToast={pushToast} label="نسخ الاسم الآمن" />
         </div>
       )
@@ -344,7 +344,7 @@ function PcToolPanel({ active, pushToast }) {
             <StatMini label="امتداد مزدوج" value={info.doubleExtension ? 'نعم — تنبيه' : 'لا'} />
             <StatMini label="الخطورة" value={info.dangerous ? 'عالية' : 'منخفضة'} />
           </div>
-          <p className={`mt-2 text-[12px] font-bold ${info.dangerous ? 'text-rose-300' : 'text-emerald-200'}`} role="status">{info.verdict}</p>
+          <p className={`mt-2 text-[12px] font-bold ${info.dangerous ? 'text-rose-600' : 'text-emerald-700'}`} role="status">{info.verdict}</p>
         </div>
       )
     }
@@ -355,9 +355,9 @@ function PcToolPanel({ active, pushToast }) {
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ابحث برقم الخطأ أو وصفه…" className={boostField} aria-label="بحث أخطاء ويندوز" />
           <ul className="mt-2 max-h-64 space-y-1.5 overflow-y-auto scroll-thin">
             {list.map((e) => (
-              <li key={e.code} className="rounded-lg border border-white/[0.07] bg-white/[0.02] px-2.5 py-2 text-[11px]">
-                <p><span className="font-mono font-bold text-rose-200" dir="ltr">{e.code}</span> <span className="font-bold text-slate-100">— {e.title}</span></p>
-                <p className="mt-0.5 leading-relaxed text-slate-400">{e.fix}</p>
+              <li key={e.code} className="rounded-lg border border-black/[0.08] bg-black/[0.05] px-2.5 py-2 text-[11px]">
+                <p><span className="font-mono font-bold text-rose-600" dir="ltr">{e.code}</span> <span className="font-bold text-slate-900">— {e.title}</span></p>
+                <p className="mt-0.5 leading-relaxed text-slate-500">{e.fix}</p>
               </li>
             ))}
           </ul>
@@ -369,12 +369,12 @@ function PcToolPanel({ active, pushToast }) {
       const doneCount = maintItems.filter((i) => i.done).length
       return (
         <div>
-          <p className="text-[11px] text-slate-400" role="status">{doneCount} من {maintItems.length} مكتملة — تُحفظ على جهازك.</p>
+          <p className="text-[11px] text-slate-500" role="status">{doneCount} من {maintItems.length} مكتملة — تُحفظ على جهازك.</p>
           <ul className="mt-2 space-y-1.5">
             {maintItems.map((item) => (
-              <li key={item.id} className="flex items-center gap-2 rounded-lg bg-white/[0.03] px-2.5 py-2 text-[12px]">
+              <li key={item.id} className="flex items-center gap-2 rounded-lg bg-black/[0.05] px-2.5 py-2 text-[12px]">
                 <input type="checkbox" checked={item.done} onChange={(e) => setMaintenance(maintItems.map((x) => x.id === item.id ? { ...x, done: e.target.checked } : x))} className="h-4 w-4 shrink-0 accent-emerald-400" aria-label={item.text} />
-                <span className={item.done ? 'text-slate-500 line-through' : 'text-slate-200'}>{item.text}</span>
+                <span className={item.done ? 'text-slate-500 line-through' : 'text-slate-800'}>{item.text}</span>
               </li>
             ))}
           </ul>
@@ -536,11 +536,11 @@ function PhoneModelsPanel({ pushToast }) {
         <StatMini label="مساحة متصفح حرة تقديريًا" value={runtime?.storageEstimateMB ? `${runtime.storageEstimateMB} MB` : '—'} />
       </div>
       {runtime ? (
-        <p className="mt-2 rounded-lg bg-white/[0.03] px-2.5 py-1.5 text-[10px] leading-relaxed text-slate-500" dir="ltr">
+        <p className="mt-2 rounded-lg bg-black/[0.05] px-2.5 py-1.5 text-[10px] leading-relaxed text-slate-500" dir="ltr">
           {runtime.isSecureContext ? 'HTTPS ✓' : 'HTTPS ✗'} · {runtime.crossOriginIsolated ? 'COOP/COEP ✓' : 'COOP/COEP ✗ (WASM بخيط واحد)'} · {runtime.userAgentShort}
         </p>
       ) : null}
-      <p className="mt-2 text-[11px] leading-relaxed text-slate-400">هذه النماذج تعمل **داخل متصفح جهازك** (هاتف أو حاسوب) عبر WebGPU/WASM دون أي مفتاح أو خادم: تُنزّل مرة واحدة إلى مخزن المتصفح ثم تعمل محليًا حتى دون إنترنت.</p>
+      <p className="mt-2 text-[11px] leading-relaxed text-slate-500">هذه النماذج تعمل **داخل متصفح جهازك** (هاتف أو حاسوب) عبر WebGPU/WASM دون أي مفتاح أو خادم: تُنزّل مرة واحدة إلى مخزن المتصفح ثم تعمل محليًا حتى دون إنترنت.</p>
       <div className="mt-2 grid gap-2 md:grid-cols-3">
         {PHONE_MODELS.map((m) => (
           <button
@@ -548,11 +548,11 @@ function PhoneModelsPanel({ pushToast }) {
             type="button"
             onClick={() => { setModelId(m.id); setStatus('idle'); setAnswer(''); setProgress(null) }}
             aria-pressed={modelId === m.id}
-            className={`rounded-xl border p-3 text-right transition ${modelId === m.id ? 'border-emerald-400/50 bg-emerald-500/[0.12]' : 'border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.05]'}`}
+            className={`rounded-xl border p-3 text-right transition ${modelId === m.id ? 'border-emerald-400/50 bg-emerald-500/[0.12]' : 'border-black/[0.08] bg-black/[0.05] hover:bg-black/[0.05]'}`}
           >
-            <span className="block text-[12px] font-extrabold text-white">{m.label}</span>
-            <span className="mt-0.5 block text-[10.5px] leading-relaxed text-slate-400">{m.desc}</span>
-            <span className="mt-1.5 block text-[10px] font-bold text-emerald-200" dir="ltr">{runtime?.webGpuAdapter ? m.sizeWebGpuMB : m.sizeWasmMB} MB · RAM ~{m.minRamGB}GB · {m.license}</span>
+            <span className="block text-[12px] font-extrabold text-slate-900">{m.label}</span>
+            <span className="mt-0.5 block text-[10.5px] leading-relaxed text-slate-500">{m.desc}</span>
+            <span className="mt-1.5 block text-[10px] font-bold text-emerald-700" dir="ltr">{runtime?.webGpuAdapter ? m.sizeWebGpuMB : m.sizeWasmMB} MB · RAM ~{m.minRamGB}GB · {m.license}</span>
           </button>
         ))}
       </div>
@@ -561,11 +561,11 @@ function PhoneModelsPanel({ pushToast }) {
           <Icon name="Download" size={13} /> {status === 'loading' ? 'يُنزّل النموذج إلى الجهاز…' : status === 'ready' || status === 'generating' ? 'النموذج جاهز على الجهاز' : `تنزيل وتشغيل ${model.label.split('—')[0].trim()}`}
         </button>
         <button type="button" className={boostBtn} onClick={clearAll}><Icon name="Trash2" size={12} /> حذف النموذج من الجهاز</button>
-        {deviceUsed ? <span className="inline-flex items-center rounded-lg border border-emerald-300/25 bg-emerald-400/10 px-2.5 py-1.5 text-[10.5px] font-bold text-emerald-200" dir="ltr">{deviceUsed}</span> : null}
+        {deviceUsed ? <span className="inline-flex items-center rounded-lg border border-emerald-300/25 bg-emerald-400/10 px-2.5 py-1.5 text-[10.5px] font-bold text-emerald-700" dir="ltr">{deviceUsed}</span> : null}
       </div>
       {progress ? (
         <div className="mt-2">
-          <div className="h-2 overflow-hidden rounded-full bg-white/[0.07]">
+          <div className="h-2 overflow-hidden rounded-full bg-black/[0.05]">
             <div className="h-full rounded-full bg-emerald-400 transition-all" style={{ width: `${progress.pct}%` }} />
           </div>
           <p className="mt-1 truncate text-[10px] text-slate-500" dir="ltr">{progress.pct}% · {progress.file}</p>
@@ -629,17 +629,17 @@ function ModelsToolPanel({ active, pushToast }) {
       return (
         <div>
           <div className="flex items-center gap-2">
-            <p className="flex-1 text-[11px] text-slate-400" role="status">{ollama?.status === 'online' ? `متصل — ${models.length} نموذج على Ollama` : 'Ollama غير متصل حاليًا — شغّله ثم أعد الفحص.'}</p>
+            <p className="flex-1 text-[11px] text-slate-500" role="status">{ollama?.status === 'online' ? `متصل — ${models.length} نموذج على Ollama` : 'Ollama غير متصل حاليًا — شغّله ثم أعد الفحص.'}</p>
             <button type="button" className={boostBtn} onClick={() => refreshOllama?.(true)}><Icon name="RefreshCw" size={12} /> إعادة فحص</button>
           </div>
           {models.length ? (
             <ul className="mt-2 max-h-56 space-y-1 overflow-y-auto scroll-thin">
               {models.map((m) => (
-                <li key={m.name} className="flex items-center gap-2 rounded-lg bg-white/[0.03] px-2.5 py-1.5 text-[11px]">
-                  <span className="min-w-0 flex-1 truncate font-bold text-slate-100" dir="ltr">{m.name}</span>
-                  {typeof m.size === 'number' ? <span className="shrink-0 text-slate-400" dir="ltr">{(m.size / 1073741824).toFixed(2)} GB</span> : null}
+                <li key={m.name} className="flex items-center gap-2 rounded-lg bg-black/[0.05] px-2.5 py-1.5 text-[11px]">
+                  <span className="min-w-0 flex-1 truncate font-bold text-slate-900" dir="ltr">{m.name}</span>
+                  {typeof m.size === 'number' ? <span className="shrink-0 text-slate-500" dir="ltr">{(m.size / 1073741824).toFixed(2)} GB</span> : null}
                   {m.details?.parameterSize ? <span className="shrink-0 text-slate-500" dir="ltr">{m.details.parameterSize}</span> : null}
-                  <button type="button" aria-label={`نسخ أمر تشغيل ${m.name}`} className="shrink-0 text-slate-400 hover:text-white" onClick={() => copyText(`ollama run ${m.name}`, pushToast)}><Icon name="Copy" size={12} /></button>
+                  <button type="button" aria-label={`نسخ أمر تشغيل ${m.name}`} className="shrink-0 text-slate-500 hover:text-slate-900" onClick={() => copyText(`ollama run ${m.name}`, pushToast)}><Icon name="Copy" size={12} /></button>
                 </li>
               ))}
             </ul>
@@ -689,7 +689,7 @@ function ModelsToolPanel({ active, pushToast }) {
             <NumField label="ذاكرة KV تقديرية GB" value={kvGB} onChange={() => {}} hint="من حاسبة KV" />
             <NumField label="هامش CUDA/إطار GB" value={0.8} onChange={() => {}} />
           </div>
-          <p className="mt-2 rounded-xl border border-emerald-300/20 bg-emerald-400/[0.07] px-3 py-2.5 text-[13px] font-bold text-emerald-100" role="status">
+          <p className="mt-2 rounded-xl border border-emerald-300/20 bg-emerald-400/[0.07] px-3 py-2.5 text-[13px] font-bold text-emerald-700" role="status">
             إجمالي VRAM تقديري: {Math.round(((Number(fit.modelGB) || 0) + kvGB + 0.8) * 100) / 100} GB
           </p>
           <p className="mt-1 text-[10px] text-slate-500">غيّر حجم النموذج في الأعلى (أو من حاسبة الحجم) وعدّل مدخلات KV من تبويبها.</p>
@@ -711,17 +711,17 @@ function ModelsToolPanel({ active, pushToast }) {
       )
     case 'compare': {
       const row = (label, a, b) => (
-        <li className="flex items-center gap-2 rounded-lg bg-white/[0.03] px-2.5 py-1.5 text-[11px]">
+        <li className="flex items-center gap-2 rounded-lg bg-black/[0.05] px-2.5 py-1.5 text-[11px]">
           <span className="w-20 shrink-0 text-slate-500">{label}</span>
-          <span className="flex-1 truncate font-bold text-slate-100" dir="ltr">{a}</span>
-          <span className="flex-1 truncate font-bold text-slate-100" dir="ltr">{b}</span>
+          <span className="flex-1 truncate font-bold text-slate-900" dir="ltr">{a}</span>
+          <span className="flex-1 truncate font-bold text-slate-900" dir="ltr">{b}</span>
         </li>
       )
       return (
         <div>
           <div className="grid gap-2 sm:grid-cols-2">
             {[['A', cmpA, setCmpA], ['B', cmpB, setCmpB]].map(([tag, val, setter]) => (
-              <div key={tag} className="space-y-2 rounded-xl border border-white/[0.07] p-2.5">
+              <div key={tag} className="space-y-2 rounded-xl border border-black/[0.08] p-2.5">
                 <input value={val.name} onChange={(e) => setter((p) => ({ ...p, name: e.target.value }))} className={boostField} aria-label={`اسم النموذج ${tag}`} />
                 <NumField label="المعاملات (B)" value={val.params} onChange={(v) => setter((p) => ({ ...p, params: Number(v) || 0 }))} />
                 <NumField label="سياق (tokens)" value={val.ctx} onChange={(v) => setter((p) => ({ ...p, ctx: Number(v) || 0 }))} />
@@ -788,10 +788,10 @@ function ModelsToolPanel({ active, pushToast }) {
           <div className="mb-2 max-w-xs"><NumField label="عدد المعاملات (B) للمقارنة" value={params} onChange={setParams} /></div>
           <ul className="space-y-1">
             {[['F16', 16, 'جودة مرجعية كاملة', 'الأكبر والأبطأ ذاكرةً'], ['Q8_0', 8, 'شبه كاملة', 'أفضل جودة عملية'], ['Q6_K', 6.5, 'عالية جدًا', 'توازن ممتاز'], ['Q5_K_M', 5.5, 'عالية', 'أصغر بجودة قريبة'], ['Q4_K_M', 4.8, 'جيدة', 'الأشهر على الأجهزة المنزلية'], ['Q3_K_M', 3.9, 'مقبولة', 'لأضيق الذاكرات']].map(([name, bitsValue, quality, note]) => (
-              <li key={name} className="flex items-center gap-2 rounded-lg bg-white/[0.03] px-2.5 py-1.5 text-[11px]">
-                <span className="w-16 shrink-0 font-mono font-extrabold text-emerald-200" dir="ltr">{name}</span>
-                <span className="shrink-0 text-slate-100" dir="ltr">{modelSizeGB(params, bitsValue)} GB</span>
-                <span className="shrink-0 text-slate-400">{quality}</span>
+              <li key={name} className="flex items-center gap-2 rounded-lg bg-black/[0.05] px-2.5 py-1.5 text-[11px]">
+                <span className="w-16 shrink-0 font-mono font-extrabold text-emerald-700" dir="ltr">{name}</span>
+                <span className="shrink-0 text-slate-900" dir="ltr">{modelSizeGB(params, bitsValue)} GB</span>
+                <span className="shrink-0 text-slate-500">{quality}</span>
                 <span className="truncate text-slate-500">{note}</span>
               </li>
             ))}
@@ -837,10 +837,10 @@ function ModelsToolPanel({ active, pushToast }) {
               const need = Math.round((modelSizeGB(params, bits) + kvCacheGB({ layers, hiddenDim: hidden, contextTokens: c, dtypeBytes: dtype }) + 1) * 10) / 10
               const ok = need <= (Number(ramInput) || 0)
               return (
-                <li key={c} className="flex items-center gap-2 rounded-lg bg-white/[0.03] px-2.5 py-1.5 text-[11px]">
-                  <span className="font-mono font-bold text-slate-100" dir="ltr">{c.toLocaleString('en')} token</span>
-                  <span className="text-slate-400" dir="ltr">~{need} GB</span>
-                  <span className={`ms-auto font-bold ${ok ? 'text-emerald-300' : 'text-rose-300'}`}>{ok ? 'ضمن RAM' : 'يتجاوز RAM'}</span>
+                <li key={c} className="flex items-center gap-2 rounded-lg bg-black/[0.05] px-2.5 py-1.5 text-[11px]">
+                  <span className="font-mono font-bold text-slate-900" dir="ltr">{c.toLocaleString('en')} token</span>
+                  <span className="text-slate-500" dir="ltr">~{need} GB</span>
+                  <span className={`ms-auto font-bold ${ok ? 'text-emerald-700' : 'text-rose-600'}`}>{ok ? 'ضمن RAM' : 'يتجاوز RAM'}</span>
                 </li>
               )
             })}
@@ -859,11 +859,11 @@ function ModelsToolPanel({ active, pushToast }) {
           <input value={trial.note} onChange={(e) => setTrial((t) => ({ ...t, note: e.target.value }))} placeholder="ملاحظة التجربة (سرعة/جودة/استخدام)" className={`${boostField} mt-2`} aria-label="ملاحظة التجربة" />
           <ul className="mt-2 space-y-1.5">
             {trials.map((t) => (
-              <li key={t.id} className="flex items-center gap-2 rounded-lg bg-white/[0.03] px-2.5 py-1.5 text-[11px]">
-                <span className="min-w-0 flex-1 truncate font-bold text-slate-100" dir="ltr">{t.model}</span>
-                <span className="shrink-0 text-amber-200" dir="ltr">{'★'.repeat(t.rating)}{'☆'.repeat(5 - t.rating)}</span>
-                {t.note ? <span className="max-w-[40%] truncate text-slate-400">{t.note}</span> : null}
-                <button type="button" aria-label="حذف التجربة" className="shrink-0 text-slate-500 hover:text-rose-300" onClick={() => setTrials((p) => p.filter((x) => x.id !== t.id))}><Icon name="Trash2" size={13} /></button>
+              <li key={t.id} className="flex items-center gap-2 rounded-lg bg-black/[0.05] px-2.5 py-1.5 text-[11px]">
+                <span className="min-w-0 flex-1 truncate font-bold text-slate-900" dir="ltr">{t.model}</span>
+                <span className="shrink-0 text-amber-700" dir="ltr">{'★'.repeat(t.rating)}{'☆'.repeat(5 - t.rating)}</span>
+                {t.note ? <span className="max-w-[40%] truncate text-slate-500">{t.note}</span> : null}
+                <button type="button" aria-label="حذف التجربة" className="shrink-0 text-slate-500 hover:text-rose-600" onClick={() => setTrials((p) => p.filter((x) => x.id !== t.id))}><Icon name="Trash2" size={13} /></button>
               </li>
             ))}
           </ul>
@@ -878,7 +878,7 @@ function ModelsToolPanel({ active, pushToast }) {
             <NumField label="RAM الجهاز (GB)" value={fit.ramGB} onChange={(v) => setFit((f) => ({ ...f, ramGB: Number(v) || 0 }))} />
             <NumField label="VRAM كرت الشاشة (GB)" value={fit.vramGB} onChange={(v) => setFit((f) => ({ ...f, vramGB: Number(v) || 0 }))} />
           </div>
-          <p className={`mt-2 rounded-xl border px-3 py-2.5 text-[13px] font-bold ${fitResult.level === 'ideal' ? 'border-emerald-300/25 bg-emerald-400/[0.08] text-emerald-100' : fitResult.level === 'risk' ? 'border-rose-300/25 bg-rose-500/[0.08] text-rose-100' : 'border-amber-300/25 bg-amber-400/[0.08] text-amber-100'}`} role="status">
+          <p className={`mt-2 rounded-xl border px-3 py-2.5 text-[13px] font-bold ${fitResult.level === 'ideal' ? 'border-emerald-300/25 bg-emerald-400/[0.08] text-emerald-700' : fitResult.level === 'risk' ? 'border-rose-300/25 bg-rose-500/[0.08] text-rose-600' : 'border-amber-300/25 bg-amber-400/[0.08] text-amber-700'}`} role="status">
             {fitResult.verdict}
           </p>
         </div>

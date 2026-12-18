@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import Icon from '../Icon'
 
-export const boostBtn = 'inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:bg-white/[0.08] disabled:opacity-40'
+export const boostBtn = 'inline-flex items-center gap-1.5 rounded-lg border border-black/10 bg-black/[0.05] px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 transition hover:bg-black/[0.05] disabled:opacity-40'
 export const boostPrimary = 'inline-flex items-center gap-1.5 rounded-lg bg-emerald-400 px-3 py-1.5 text-[11px] font-extrabold text-[#052e22] transition hover:bg-emerald-300 disabled:opacity-40'
-export const boostField = 'field w-full rounded-xl px-3 py-2 text-[12px] text-slate-100 outline-none'
-export const boostLabel = 'block text-[10.5px] font-bold text-slate-400 mb-1'
-export const boostOut = 'w-full max-h-72 overflow-auto scroll-thin whitespace-pre-wrap break-words rounded-xl border border-white/[0.08] bg-black/25 p-3 text-[11.5px] leading-relaxed text-slate-200'
+export const boostField = 'field w-full rounded-xl px-3 py-2 text-[12px] text-slate-900 outline-none'
+export const boostLabel = 'block text-[10.5px] font-bold text-slate-500 mb-1'
+export const boostOut = 'w-full max-h-72 overflow-auto scroll-thin whitespace-pre-wrap break-words rounded-xl border border-black/[0.08] bg-slate-100 p-3 text-[11.5px] leading-relaxed text-slate-800'
 
 export function useStoredState(key, initial) {
   const [value, setValue] = useState(() => {
@@ -80,13 +80,13 @@ export function BoosterShell({ id, title, icon = 'Sparkles', count = 15, childre
           <Icon name={icon} size={16} strokeWidth={2.2} />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[12.5px] font-extrabold text-white">{title}</span>
-          <span className="block text-[10px] text-slate-400">{count} ميزة تعمل محليًا على جهازك</span>
+          <span className="block truncate text-[12.5px] font-extrabold text-slate-900">{title}</span>
+          <span className="block text-[10px] text-slate-500">{count} ميزة تعمل محليًا على جهازك</span>
         </span>
-        <span className="shrink-0 rounded-full border border-emerald-300/30 bg-emerald-400/10 px-2 py-0.5 text-[9.5px] font-bold text-emerald-200">{count} ميزة</span>
-        <Icon name="ChevronDown" size={15} className={`shrink-0 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`} />
+        <span className="shrink-0 rounded-full border border-emerald-300/30 bg-emerald-400/10 px-2 py-0.5 text-[9.5px] font-bold text-emerald-700">{count} ميزة</span>
+        <Icon name="ChevronDown" size={15} className={`shrink-0 text-slate-500 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
-      {open ? <div className="border-t border-white/[0.07] p-3.5">{children}</div> : null}
+      {open ? <div className="border-t border-black/[0.08] p-3.5">{children}</div> : null}
     </section>
   )
 }
@@ -101,7 +101,7 @@ export function ToolTabs({ tools, active, onChange }) {
           role="tab"
           aria-selected={active === tool.id}
           onClick={() => onChange(tool.id)}
-          className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition ${active === tool.id ? 'border-emerald-400/50 bg-emerald-500/[0.16] text-emerald-100' : 'border-white/[0.08] bg-white/[0.03] text-slate-400 hover:bg-white/[0.06]'}`}
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition ${active === tool.id ? 'border-emerald-400/50 bg-emerald-500/[0.16] text-emerald-700' : 'border-black/[0.08] bg-black/[0.05] text-slate-500 hover:bg-black/[0.05]'}`}
         >
           <Icon name={tool.icon || 'Sparkles'} size={12} /> {tool.label}
         </button>
@@ -112,9 +112,9 @@ export function ToolTabs({ tools, active, onChange }) {
 
 export function StatMini({ label, value, hint }) {
   return (
-    <div className="rounded-xl border border-white/[0.07] bg-black/20 px-3 py-2.5">
+    <div className="rounded-xl border border-black/[0.08] bg-slate-100 px-3 py-2.5">
       <p className="text-[9.5px] font-bold text-slate-500">{label}</p>
-      <p className="mt-1 text-[14px] font-extrabold leading-none text-slate-100" dir="auto">{value}</p>
+      <p className="mt-1 text-[14px] font-extrabold leading-none text-slate-900" dir="auto">{value}</p>
       {hint ? <p className="mt-1 text-[9.5px] text-slate-500">{hint}</p> : null}
     </div>
   )

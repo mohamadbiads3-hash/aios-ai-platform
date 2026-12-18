@@ -21,15 +21,15 @@ function collectBackupData() {
 
 function Coach({ title, steps }) {
   return (
-    <div className="rounded-xl border border-white/[0.07] bg-[#060A13]/70 p-3">
-      <p className="text-[11px] font-semibold text-slate-300 mb-2 flex items-center gap-1.5">
-        <Icon name="Terminal" size={12} className="text-indigo-300" /> {title}
+    <div className="rounded-xl border border-black/[0.08] bg-[#f8fafc]/70 p-3">
+      <p className="text-[11px] font-semibold text-slate-700 mb-2 flex items-center gap-1.5">
+        <Icon name="Terminal" size={12} className="text-indigo-700" /> {title}
       </p>
       <ol className="space-y-1.5">
         {steps.map((s, i) => (
-          <li key={i} className="text-[10.5px] text-slate-400 leading-relaxed flex gap-1.5">
-            <span className="text-indigo-400 font-bold shrink-0">{i + 1}.</span>
-            <span className="flex-1">{s.before}<code className="inline font-mono text-[10px] text-indigo-200 bg-indigo-500/10 px-1 py-0.5 rounded ltr">{s.code}</code>{s.after}</span>
+          <li key={i} className="text-[10.5px] text-slate-500 leading-relaxed flex gap-1.5">
+            <span className="text-indigo-600 font-bold shrink-0">{i + 1}.</span>
+            <span className="flex-1">{s.before}<code className="inline font-mono text-[10px] text-indigo-700 bg-indigo-500/10 px-1 py-0.5 rounded ltr">{s.code}</code>{s.after}</span>
           </li>
         ))}
       </ol>
@@ -115,31 +115,31 @@ export default function SettingsModal({ open, onClose }) {
         style={{ maxHeight: 'calc(var(--visual-height, 100dvh) - 1rem)' }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="shrink-0 flex items-center justify-between px-4 py-3 border-b border-white/[0.07]">
+        <div className="shrink-0 flex items-center justify-between px-4 py-3 border-b border-black/[0.08]">
           <div className="flex items-center gap-2">
-            <Icon name="Sliders" size={16} className="text-indigo-300" />
-            <h2 className="text-[13.5px] font-bold text-white">الإعدادات المتقدمة</h2>
+            <Icon name="Sliders" size={16} className="text-indigo-700" />
+            <h2 className="text-[13.5px] font-bold text-slate-900">الإعدادات المتقدمة</h2>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.07]">
+          <button onClick={onClose} className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-black/[0.05]">
             <Icon name="X" size={16} />
           </button>
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto scroll-thin p-4 space-y-3.5 pb-[calc(env(safe-area-inset-bottom,0px)+18px)]">
           {/* الهوية والمظهر */}
-          <section className="rounded-2xl border border-white/[0.07] bg-white/[0.025] p-3.5">
-            <h3 className="text-[12px] font-bold text-slate-200 mb-2.5 flex items-center gap-1.5">
-              <Icon name="Palette" size={13} className="text-indigo-300" /> الهوية والمظهر
+          <section className="rounded-2xl border border-black/[0.08] bg-white/[0.025] p-3.5">
+            <h3 className="text-[12px] font-bold text-slate-800 mb-2.5 flex items-center gap-1.5">
+              <Icon name="Palette" size={13} className="text-indigo-700" /> الهوية والمظهر
             </h3>
-            <label className="block text-[10.5px] text-slate-400 mb-1">اسمك — يخاطبك به المساعد</label>
+            <label className="block text-[10.5px] text-slate-500 mb-1">اسمك — يخاطبك به المساعد</label>
             <input
               value={settings.userName || ''}
               onChange={(e) => setSettings({ userName: e.target.value.slice(0, 40) })}
               placeholder="مثال: أحمد"
-              className="field rounded-lg px-2.5 py-2 w-full text-[11.5px] text-slate-100 outline-none mb-2.5"
+              className="field rounded-lg px-2.5 py-2 w-full text-[11.5px] text-slate-900 outline-none mb-2.5"
             />
 
-            <label className="block text-[10.5px] text-slate-400 mb-1">لون التمييز</label>
+            <label className="block text-[10.5px] text-slate-500 mb-1">لون التمييز</label>
             <div className="flex flex-wrap gap-1.5 mb-2.5">
               {[
                 { id: 'blue', label: 'أزرق', cls: 'bg-blue-500' },
@@ -153,7 +153,7 @@ export default function SettingsModal({ open, onClose }) {
                   <button
                     key={a.id}
                     onClick={() => setSettings({ accent: a.id })}
-                    className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg border text-[10.5px] transition-all ${on ? 'border-white/25 bg-white/[0.09] text-white' : 'border-white/[0.07] text-slate-400 hover:bg-white/[0.05]'}`}
+                    className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg border text-[10.5px] transition-all ${on ? 'border-black/15 bg-black/[0.05] text-slate-900' : 'border-black/[0.08] text-slate-500 hover:bg-black/[0.05]'}`}
                   >
                     <span className={`w-3 h-3 rounded-full ${a.cls}`} />
                     {a.label}
@@ -166,10 +166,10 @@ export default function SettingsModal({ open, onClose }) {
             <div className="space-y-1.5">
               <button
                 onClick={() => setSettings({ density: settings.density === 'compact' ? 'comfortable' : 'compact' })}
-                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-white/[0.07] hover:bg-white/[0.04] transition-colors"
+                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-black/[0.08] hover:bg-black/[0.05] transition-colors"
               >
-                <span className="flex items-center gap-1.5 text-[11px] text-slate-200">
-                  <Icon name="Type" size={12} className="text-sky-300" /> عرض مضغوط للنصوص الطويلة
+                <span className="flex items-center gap-1.5 text-[11px] text-slate-800">
+                  <Icon name="Type" size={12} className="text-sky-700" /> عرض مضغوط للنصوص الطويلة
                 </span>
                 <span className={`rounded-full p-0.5 transition-colors ${settings.density === 'compact' ? 'bg-sky-500/70' : 'bg-slate-700'}`} style={{ width: 34, height: 18 }}>
                   <span className={`block w-3.5 h-3.5 rounded-full bg-white transition-transform ${settings.density === 'compact' ? '-translate-x-3.5' : 'translate-x-0'}`} />
@@ -177,10 +177,10 @@ export default function SettingsModal({ open, onClose }) {
               </button>
               <button
                 onClick={() => setSettings({ reduceMotion: !settings.reduceMotion })}
-                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-white/[0.07] hover:bg-white/[0.04] transition-colors"
+                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-black/[0.08] hover:bg-black/[0.05] transition-colors"
               >
-                <span className="flex items-center gap-1.5 text-[11px] text-slate-200">
-                  <Icon name="Minimize" size={12} className="text-violet-300" /> تقليل الحركة والانتقالات
+                <span className="flex items-center gap-1.5 text-[11px] text-slate-800">
+                  <Icon name="Minimize" size={12} className="text-violet-700" /> تقليل الحركة والانتقالات
                 </span>
                 <span className={`rounded-full p-0.5 transition-colors ${settings.reduceMotion ? 'bg-violet-500/70' : 'bg-slate-700'}`} style={{ width: 34, height: 18 }}>
                   <span className={`block w-3.5 h-3.5 rounded-full bg-white transition-transform ${settings.reduceMotion ? '-translate-x-3.5' : 'translate-x-0'}`} />
@@ -188,10 +188,10 @@ export default function SettingsModal({ open, onClose }) {
               </button>
               <button
                 onClick={() => setSettings({ highContrast: !settings.highContrast })}
-                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-white/[0.07] hover:bg-white/[0.04] transition-colors"
+                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-black/[0.08] hover:bg-black/[0.05] transition-colors"
               >
-                <span className="flex items-center gap-1.5 text-[11px] text-slate-200">
-                  <Icon name="Eye" size={12} className="text-emerald-300" /> تباين عالٍ للنصوص الباهتة
+                <span className="flex items-center gap-1.5 text-[11px] text-slate-800">
+                  <Icon name="Eye" size={12} className="text-emerald-700" /> تباين عالٍ للنصوص الباهتة
                 </span>
                 <span className={`rounded-full p-0.5 transition-colors ${settings.highContrast ? 'bg-emerald-500/70' : 'bg-slate-700'}`} style={{ width: 34, height: 18 }}>
                   <span className={`block w-3.5 h-3.5 rounded-full bg-white transition-transform ${settings.highContrast ? '-translate-x-3.5' : 'translate-x-0'}`} />
@@ -204,65 +204,65 @@ export default function SettingsModal({ open, onClose }) {
           </section>
 
           {/* محرّك التشغيل */}
-          <section className="rounded-2xl border border-white/[0.07] bg-white/[0.025] p-3.5">
-            <h3 className="text-[12px] font-bold text-slate-200 mb-2.5 flex items-center gap-1.5">
-              <Icon name="Power" size={13} className="text-indigo-300" /> محرّك التشغيل
+          <section className="rounded-2xl border border-black/[0.08] bg-white/[0.025] p-3.5">
+            <h3 className="text-[12px] font-bold text-slate-800 mb-2.5 flex items-center gap-1.5">
+              <Icon name="Power" size={13} className="text-indigo-700" /> محرّك التشغيل
             </h3>
             <div className="grid grid-cols-2 gap-2">
               <button
                 onClick={() => setSettings({ provider: 'local' })}
-                className={`p-2.5 rounded-xl border text-right transition-all ${isLocal ? 'border-indigo-400/45 bg-indigo-500/[0.14]' : 'border-white/[0.08] hover:bg-white/[0.05]'}`}
+                className={`p-2.5 rounded-xl border text-right transition-all ${isLocal ? 'border-indigo-400/45 bg-indigo-500/[0.14]' : 'border-black/[0.08] hover:bg-black/[0.05]'}`}
               >
                 <div className="flex items-center gap-1.5 mb-1">
-                  <Icon name="Cpu" size={13} className={isLocal ? 'text-indigo-300' : 'text-slate-400'} />
-                  <span className="text-[11.5px] font-semibold text-slate-100">محلي · Ollama</span>
+                  <Icon name="Cpu" size={13} className={isLocal ? 'text-indigo-700' : 'text-slate-500'} />
+                  <span className="text-[11.5px] font-semibold text-slate-900">محلي · Ollama</span>
                 </div>
-                <p className="text-[10px] text-slate-400 leading-relaxed">محلي ولا يتطلب رسوماً لمزوّد — يتطلب Ollama؛ الترخيص يختلف حسب النموذج</p>
+                <p className="text-[10px] text-slate-500 leading-relaxed">محلي ولا يتطلب رسوماً لمزوّد — يتطلب Ollama؛ الترخيص يختلف حسب النموذج</p>
               </button>
               <button
                 onClick={() => setSettings({ provider: 'cloudkey', cloudProvider: settings.cloudProvider || 'cerebras', cloudModel: settings.cloudModel || '' })}
-                className={`p-2.5 rounded-xl border text-right transition-all ${settings.provider === 'cloudkey' ? 'border-sky-400/45 bg-sky-500/[0.14]' : 'border-white/[0.08] hover:bg-white/[0.05]'}`}
+                className={`p-2.5 rounded-xl border text-right transition-all ${settings.provider === 'cloudkey' ? 'border-sky-400/45 bg-sky-500/[0.14]' : 'border-black/[0.08] hover:bg-black/[0.05]'}`}
               >
                 <div className="flex items-center gap-1.5 mb-1">
-                  <Icon name="Cloud" size={13} className={settings.provider === 'cloudkey' ? 'text-sky-300' : 'text-slate-400'} />
-                  <span className="text-[11.5px] font-semibold text-slate-100">سحابي · بمفتاحي أو مجاني</span>
+                  <Icon name="Cloud" size={13} className={settings.provider === 'cloudkey' ? 'text-sky-700' : 'text-slate-500'} />
+                  <span className="text-[11.5px] font-semibold text-slate-900">سحابي · بمفتاحي أو مجاني</span>
                 </div>
-                <p className="text-[10px] text-slate-400 leading-relaxed">مزوّدك السحابي بمفتاحك — اختره من الأسفل والصق مفتاحه once واحدة ويبقى محفوظًا</p>
+                <p className="text-[10px] text-slate-500 leading-relaxed">مزوّدك السحابي بمفتاحك — اختره من الأسفل والصق مفتاحه once واحدة ويبقى محفوظًا</p>
               </button>
             </div>
 
             {isLocal && (
               <div className="mt-2.5">
-                <label className="block text-[10.5px] text-slate-400 mb-1">النموذج المحلي النشط</label>
+                <label className="block text-[10.5px] text-slate-500 mb-1">النموذج المحلي النشط</label>
                 <div className="field rounded-lg px-2.5 py-2 flex items-center gap-2">
-                  <Icon name="Cpu" size={13} className="text-indigo-300 shrink-0" />
+                  <Icon name="Cpu" size={13} className="text-indigo-700 shrink-0" />
                   <select
                     value={settings.localModel || ''}
                     onChange={(e) => setSettings({ localModel: e.target.value })}
-                    className="bg-transparent outline-none w-full text-[11.5px] text-slate-100 ltr"
+                    className="bg-transparent outline-none w-full text-[11.5px] text-slate-900 ltr"
                     dir="ltr"
                   >
-                    <option value="" className="bg-slate-900">— اختر نموذجاً —</option>
+                    <option value="" className="bg-white">— اختر نموذجاً —</option>
                     {ollama.models.map((m) => (
-                      <option key={m.name} value={m.name} className="bg-slate-900">{m.name}</option>
+                      <option key={m.name} value={m.name} className="bg-white">{m.name}</option>
                     ))}
                   </select>
                 </div>
                 {ollama.models.length === 0 && (
-                  <p className="text-[10px] text-amber-300/90 mt-1.5">لا نماذج مكتشفة — شغّل Ollama ونزّل نموذجاً من مركز النماذج.</p>
+                  <p className="text-[10px] text-amber-700/90 mt-1.5">لا نماذج مكتشفة — شغّل Ollama ونزّل نموذجاً من مركز النماذج.</p>
                 )}
               </div>
             )}
           </section>
 
           {/* ضبط التوليد */}
-          <section className="rounded-2xl border border-white/[0.07] bg-white/[0.025] p-3.5">
-            <h3 className="text-[12px] font-bold text-slate-200 mb-2.5 flex items-center gap-1.5">
-              <Icon name="Gauge" size={13} className="text-indigo-300" /> ضبط التوليد
+          <section className="rounded-2xl border border-black/[0.08] bg-white/[0.025] p-3.5">
+            <h3 className="text-[12px] font-bold text-slate-800 mb-2.5 flex items-center gap-1.5">
+              <Icon name="Gauge" size={13} className="text-indigo-700" /> ضبط التوليد
             </h3>
             <div className="flex items-center justify-between mb-1">
-              <label className="text-[10.5px] text-slate-400">درجة الإبداع (Temperature)</label>
-              <span className="text-[10.5px] font-mono text-indigo-200 bg-indigo-500/10 px-1.5 py-0.5 rounded">{Number(settings.temperature || 0).toFixed(2)}</span>
+              <label className="text-[10.5px] text-slate-500">درجة الإبداع (Temperature)</label>
+              <span className="text-[10.5px] font-mono text-indigo-700 bg-indigo-500/10 px-1.5 py-0.5 rounded">{Number(settings.temperature || 0).toFixed(2)}</span>
             </div>
             <input
               type="range" min="0" max="1.5" step="0.05"
@@ -274,26 +274,26 @@ export default function SettingsModal({ open, onClose }) {
               <span>دقيق</span><span>متوازن</span><span>إبداعي</span>
             </div>
 
-            <label className="block text-[10.5px] text-slate-400 mb-1">طول السياق (num_ctx)</label>
+            <label className="block text-[10.5px] text-slate-500 mb-1">طول السياق (num_ctx)</label>
             <select
               value={settings.numCtx}
               onChange={(e) => setSettings({ numCtx: Number(e.target.value) })}
-              className="field rounded-lg px-2.5 py-2 w-full text-[11.5px] text-slate-100 bg-[#060A13] outline-none"
+              className="field rounded-lg px-2.5 py-2 w-full text-[11.5px] text-slate-900 bg-[#f8fafc] outline-none"
             >
               {[4096, 8192, 16384, 32768, 65536].map((n) => (
-                <option key={n} value={n} className="bg-slate-900">{n.toLocaleString('en-US')} رمز</option>
+                <option key={n} value={n} className="bg-white">{n.toLocaleString('en-US')} رمز</option>
               ))}
             </select>
             {localFit && (
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                <span className={`chip ${localFit.tier === 'ideal' ? 'chip-on' : localFit.tier === 'risk' ? 'border border-rose-400/30 bg-rose-500/10 text-rose-200' : (localFit.tier === 'tight' || localFit.tier === 'reduced') ? 'border border-amber-400/30 bg-amber-500/10 text-amber-200' : 'chip-accent'}`} title={localFit.reason}>
+                <span className={`chip ${localFit.tier === 'ideal' ? 'chip-on' : localFit.tier === 'risk' ? 'border border-rose-400/30 bg-rose-500/10 text-rose-600' : (localFit.tier === 'tight' || localFit.tier === 'reduced') ? 'border border-amber-400/30 bg-amber-500/10 text-amber-700' : 'chip-accent'}`} title={localFit.reason}>
                   {FIT_TIERS[localFit.tier].short} على جهازك{localFit.footprint ? ` · ~${localFit.footprint.totalGB} ج.ب` : ''}
                 </span>
                 {localFit.recommendedCtx && localFit.recommendedCtx !== settings.numCtx && (
                   <button
                     type="button"
                     onClick={() => setSettings({ numCtx: localFit.recommendedCtx })}
-                    className="text-[9.5px] px-2 py-1 rounded-lg border border-emerald-400/30 bg-emerald-500/10 text-emerald-100 hover:bg-emerald-500/20"
+                    className="text-[9.5px] px-2 py-1 rounded-lg border border-emerald-400/30 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20"
                   >
                     طبّق سياق الجهاز الموصى به: {localFit.recommendedCtx.toLocaleString('en-US')}
                   </button>
@@ -308,10 +308,10 @@ export default function SettingsModal({ open, onClose }) {
             <div className="mt-3 space-y-2">
               <button
                 onClick={() => setSettings({ webSearch: !settings.webSearch })}
-                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-white/[0.07] hover:bg-white/[0.04] transition-colors"
+                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-black/[0.08] hover:bg-black/[0.05] transition-colors"
               >
-                <span className="flex items-center gap-1.5 text-[11px] text-slate-200">
-                  <Icon name="Search" size={12} className="text-emerald-300" /> بحث الويب الحقيقي
+                <span className="flex items-center gap-1.5 text-[11px] text-slate-800">
+                  <Icon name="Search" size={12} className="text-emerald-700" /> بحث الويب الحقيقي
                 </span>
                 <span className={`w-8 h-4.5 rounded-full p-0.5 transition-colors ${settings.webSearch ? 'bg-emerald-500/70' : 'bg-slate-700'}`} style={{ width: 34, height: 18 }}>
                   <span className={`block w-3.5 h-3.5 rounded-full bg-white transition-transform ${settings.webSearch ? '-translate-x-3.5' : 'translate-x-0'}`} />
@@ -319,10 +319,10 @@ export default function SettingsModal({ open, onClose }) {
               </button>
               <button
                 onClick={() => setSettings({ googleGrounding: !settings.googleGrounding })}
-                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-white/[0.07] hover:bg-white/[0.04] transition-colors"
+                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-black/[0.08] hover:bg-black/[0.05] transition-colors"
               >
-                <span className="flex items-center gap-1.5 text-[11px] text-slate-200">
-                  <Icon name="Globe" size={12} className="text-sky-300" /> بحث جوجل الأصلي (Grounding) — يعمل مع Gemini فقط
+                <span className="flex items-center gap-1.5 text-[11px] text-slate-800">
+                  <Icon name="Globe" size={12} className="text-sky-700" /> بحث جوجل الأصلي (Grounding) — يعمل مع Gemini فقط
                 </span>
                 <span className={`w-8 h-4.5 rounded-full p-0.5 transition-colors ${settings.googleGrounding ? 'bg-sky-500/70' : 'bg-slate-700'}`} style={{ width: 34, height: 18 }}>
                   <span className={`block w-3.5 h-3.5 rounded-full bg-white transition-transform ${settings.googleGrounding ? '-translate-x-3.5' : 'translate-x-0'}`} />
@@ -330,18 +330,18 @@ export default function SettingsModal({ open, onClose }) {
               </button>
               <button
                 onClick={() => setSettings({ aiBrowse: !settings.aiBrowse })}
-                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-white/[0.07] hover:bg-white/[0.04] transition-colors"
+                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-black/[0.08] hover:bg-black/[0.05] transition-colors"
               >
-                <span className="flex items-center gap-1.5 text-[11px] text-slate-200">
-                  <Icon name="Brain" size={12} className="text-violet-300" /> الذكاء يتصفّح بنفسه عبر Google — يبحث ويفتح الصفحات ويقرؤها
+                <span className="flex items-center gap-1.5 text-[11px] text-slate-800">
+                  <Icon name="Brain" size={12} className="text-violet-700" /> الذكاء يتصفّح بنفسه عبر Google — يبحث ويفتح الصفحات ويقرؤها
                 </span>
                 <span className={`w-8 h-4.5 rounded-full p-0.5 transition-colors ${settings.aiBrowse ? 'bg-violet-500/70' : 'bg-slate-700'}`} style={{ width: 34, height: 18 }}>
                   <span className={`block w-3.5 h-3.5 rounded-full bg-white transition-transform ${settings.aiBrowse ? '-translate-x-3.5' : 'translate-x-0'}`} />
                 </span>
               </button>
-              <div className="px-2.5 py-2 rounded-lg border border-white/[0.07]">
-                <label htmlFor="aios-google-cse-cx" className="flex items-center gap-1.5 text-[11px] text-slate-200">
-                  <Icon name="Globe" size={12} className="text-sky-300" /> معرّف Google Programmable Search ‏(CX) — لنتائج Google الرسمية داخل الموقع
+              <div className="px-2.5 py-2 rounded-lg border border-black/[0.08]">
+                <label htmlFor="aios-google-cse-cx" className="flex items-center gap-1.5 text-[11px] text-slate-800">
+                  <Icon name="Globe" size={12} className="text-sky-700" /> معرّف Google Programmable Search ‏(CX) — لنتائج Google الرسمية داخل الموقع
                 </label>
                 <input
                   id="aios-google-cse-cx"
@@ -349,11 +349,11 @@ export default function SettingsModal({ open, onClose }) {
                   onChange={(e) => setSettings({ googleCseCx: e.target.value.trim() })}
                   placeholder="مثال: 0176d7829d3a1a2b3:xyz123"
                   dir="ltr"
-                  className="field mt-1.5 w-full rounded-lg px-2.5 py-2 text-[11px] text-slate-100 outline-none text-left"
+                  className="field mt-1.5 w-full rounded-lg px-2.5 py-2 text-[11px] text-slate-900 outline-none text-left"
                 />
                 <p className="text-[9px] text-slate-500 mt-1 leading-relaxed">من programmablesearchengine.google.com مع تفعيل «البحث في الويب كله» ومفتاح API في الخادم ‏(GOOGLE_CSE_API_KEY). اتركه فارغًا لاستخدام بقيّة المحركات.</p>
-                <label htmlFor="aios-google-cse-key" className="flex items-center gap-1.5 text-[11px] text-slate-200 mt-2.5">
-                  <Icon name="Key" size={12} className="text-amber-300" /> مفتاح Google Custom Search API ‏(اختياري — يُحفظ في متصفحك فقط)
+                <label htmlFor="aios-google-cse-key" className="flex items-center gap-1.5 text-[11px] text-slate-800 mt-2.5">
+                  <Icon name="Key" size={12} className="text-amber-700" /> مفتاح Google Custom Search API ‏(اختياري — يُحفظ في متصفحك فقط)
                 </label>
                 <input
                   id="aios-google-cse-key"
@@ -369,16 +369,16 @@ export default function SettingsModal({ open, onClose }) {
                   }}
                   placeholder="AIza… (من Google Cloud Console — Custom Search API)"
                   dir="ltr"
-                  className="field mt-1.5 w-full rounded-lg px-2.5 py-2 text-[11px] text-slate-100 outline-none text-left"
+                  className="field mt-1.5 w-full rounded-lg px-2.5 py-2 text-[11px] text-slate-900 outline-none text-left"
                 />
                 <p className="text-[9px] text-slate-500 mt-1 leading-relaxed">مع CX أعلاه يبحث الوكيل بـ Google JSON API الرسمي مباشرة من متصفحك (100 استعلام مجاني يوميًا). لا يُرسل لأي خادم آخر ولا يُزامَن سحابيًا.</p>
               </div>
               <button
                 onClick={() => setSettings({ autoSpeak: !settings.autoSpeak })}
-                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-white/[0.07] hover:bg-white/[0.04] transition-colors"
+                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-black/[0.08] hover:bg-black/[0.05] transition-colors"
               >
-                <span className="flex items-center gap-1.5 text-[11px] text-slate-200">
-                  <Icon name="Volume2" size={12} className="text-sky-300" /> قراءة الردود صوتياً تلقائياً
+                <span className="flex items-center gap-1.5 text-[11px] text-slate-800">
+                  <Icon name="Volume2" size={12} className="text-sky-700" /> قراءة الردود صوتياً تلقائياً
                 </span>
                 <span className={`rounded-full p-0.5 transition-colors ${settings.autoSpeak ? 'bg-sky-500/70' : 'bg-slate-700'}`} style={{ width: 34, height: 18 }}>
                   <span className={`block w-3.5 h-3.5 rounded-full bg-white transition-transform ${settings.autoSpeak ? '-translate-x-3.5' : 'translate-x-0'}`} />
@@ -386,10 +386,10 @@ export default function SettingsModal({ open, onClose }) {
               </button>
               <button
                 onClick={() => setSettings({ dataSaver: !settings.dataSaver })}
-                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-white/[0.07] hover:bg-white/[0.04] transition-colors"
+                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-black/[0.08] hover:bg-black/[0.05] transition-colors"
               >
-                <span className="flex items-center gap-1.5 text-[11px] text-slate-200">
-                  <Icon name="Zap" size={12} className="text-amber-300" /> الوضع الاقتصادي (ردود بلا بث مباشر)
+                <span className="flex items-center gap-1.5 text-[11px] text-slate-800">
+                  <Icon name="Zap" size={12} className="text-amber-700" /> الوضع الاقتصادي (ردود بلا بث مباشر)
                 </span>
                 <span className={`rounded-full p-0.5 transition-colors ${settings.dataSaver ? 'bg-amber-500/70' : 'bg-slate-700'}`} style={{ width: 34, height: 18 }}>
                   <span className={`block w-3.5 h-3.5 rounded-full bg-white transition-transform ${settings.dataSaver ? '-translate-x-3.5' : 'translate-x-0'}`} />
@@ -402,20 +402,20 @@ export default function SettingsModal({ open, onClose }) {
           </section>
 
           {/* فئات النماذج */}
-          <section className="rounded-2xl border border-white/[0.07] bg-white/[0.025] p-3.5">
-            <h3 className="text-[12px] font-bold text-slate-200 mb-2.5 flex items-center gap-1.5">
-              <Icon name="BrainCircuit" size={13} className="text-sky-300" /> اختيار النماذج
+          <section className="rounded-2xl border border-black/[0.08] bg-white/[0.025] p-3.5">
+            <h3 className="text-[12px] font-bold text-slate-800 mb-2.5 flex items-center gap-1.5">
+              <Icon name="BrainCircuit" size={13} className="text-sky-700" /> اختيار النماذج
             </h3>
             <div className="grid grid-cols-2 gap-1.5 mb-2.5">
               <button
                 onClick={() => setSettings({ provider: 'local' })}
-                className={`px-2 py-2 rounded-lg border text-[10px] font-semibold ${settings.provider === 'local' ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200' : 'border-white/[0.08] text-slate-400'}`}
+                className={`px-2 py-2 rounded-lg border text-[10px] font-semibold ${settings.provider === 'local' ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-700' : 'border-black/[0.08] text-slate-500'}`}
               >
                 <span className="block">محلي · Ollama</span><span className="block mt-0.5 text-[8.5px] opacity-75">بلا رسوم مزوّد</span>
               </button>
               <button
                 onClick={() => setSettings({ provider: 'cloudkey', cloudProvider: settings.cloudProvider || 'openrouter' })}
-                className={`px-2 py-2 rounded-lg border text-[10px] font-semibold ${settings.provider === 'cloudkey' ? 'border-indigo-400/40 bg-indigo-500/15 text-indigo-200' : 'border-white/[0.08] text-slate-400'}`}
+                className={`px-2 py-2 rounded-lg border text-[10px] font-semibold ${settings.provider === 'cloudkey' ? 'border-indigo-400/40 bg-indigo-500/15 text-indigo-700' : 'border-black/[0.08] text-slate-500'}`}
               >
                 <span className="block">مفتاحي</span><span className="block mt-0.5 text-[8.5px] opacity-75">حسب مزوّدك</span>
               </button>
@@ -423,7 +423,7 @@ export default function SettingsModal({ open, onClose }) {
 
             {settings.provider === 'cloudkey' && CLOUD_PROFILES.length > 0 && (
               <div className="space-y-1.5 pt-1">
-                <label className="block text-[10px] text-slate-400">أسلوب الرد</label>
+                <label className="block text-[10px] text-slate-500">أسلوب الرد</label>
                 <div className="flex flex-wrap gap-1">
                   {CLOUD_PROFILES.map((profile) => (
                     <button key={profile.id} onClick={() => setSettings({ cloudProfile: profile.id })} className={`chip ${(settings.cloudProfile || 'balanced') === profile.id ? 'chip-accent' : ''}`} title={profile.desc}>{profile.name}</button>
@@ -441,7 +441,7 @@ export default function SettingsModal({ open, onClose }) {
             {settings.provider === 'cloudkey' && (
               <div className="space-y-2">
                 <div>
-                  <label className="block text-[10px] text-slate-400 mb-1">المزوّد</label>
+                  <label className="block text-[10px] text-slate-500 mb-1">المزوّد</label>
                   <select
                     value={settings.cloudProvider || 'openrouter'}
                     onChange={(e) => {
@@ -449,16 +449,16 @@ export default function SettingsModal({ open, onClose }) {
                       setKeyCheck(null)
                       setSettings({ cloudProvider: p.id, cloudModel: '' })
                     }}
-                    className="field rounded-lg px-2.5 py-2 w-full text-[11.5px] text-slate-100 bg-[#060A13] outline-none"
+                    className="field rounded-lg px-2.5 py-2 w-full text-[11.5px] text-slate-900 bg-[#f8fafc] outline-none"
                   >
                     {CLOUD_PROVIDERS.map((p) => (
-                      <option key={p.id} value={p.id} className="bg-slate-900">{p.name}</option>
+                      <option key={p.id} value={p.id} className="bg-white">{p.name}</option>
                     ))}
                   </select>
                 </div>
                 {(
                 <div>
-                  <label className="block text-[10px] text-slate-400 mb-1">مفتاح API الشخصي</label>
+                  <label className="block text-[10px] text-slate-500 mb-1">مفتاح API الشخصي</label>
                   <input
                     type="password"
                     value={keyDraft}
@@ -466,7 +466,7 @@ export default function SettingsModal({ open, onClose }) {
                     placeholder={providerKeyPresent ? 'مفتاح محفوظ على جهازك — أدخل قيمة جديدة للاستبدال' : `أدخل مفتاح ${cloudProvider.name}`}
                     autoComplete="new-password"
                     spellCheck={false}
-                    className="field rounded-lg px-2.5 py-2 w-full text-[11px] text-slate-100 outline-none ltr"
+                    className="field rounded-lg px-2.5 py-2 w-full text-[11px] text-slate-900 outline-none ltr"
                     dir="ltr"
                   />
                   <p className="text-[9px] text-slate-500 mt-1">{providerKeyPresent ? 'المفتاح محفوظ على جهازك ويبقى بعد تحديث الصفحة (يمكنك حذفه من هنا في أي وقت).' : 'يُحفظ المفتاح على جهازك فقط ولا يصل لأي خادم إلا عند طلب المزوّد نفسه.'}</p>
@@ -483,7 +483,7 @@ export default function SettingsModal({ open, onClose }) {
                         } catch (error) { pushToast(error?.message || 'تعذّر حفظ المفتاح', 'warn') }
                       }}
                       disabled={!keyDraft.trim()}
-                      className="px-2.5 py-2 rounded-lg border border-indigo-400/25 bg-indigo-500/10 text-indigo-200 text-[10px] font-semibold disabled:opacity-40"
+                      className="px-2.5 py-2 rounded-lg border border-indigo-400/25 bg-indigo-500/10 text-indigo-700 text-[10px] font-semibold disabled:opacity-40"
                     >حفظ دائمًا</button>
                     <button
                       onClick={() => {
@@ -495,22 +495,22 @@ export default function SettingsModal({ open, onClose }) {
                         pushToast('حُذف المفتاح المحفوظ', 'ok')
                       }}
                       disabled={!providerKeyPresent}
-                      className="px-2.5 py-2 rounded-lg border border-rose-400/20 text-rose-200 text-[10px] font-semibold disabled:opacity-40"
+                      className="px-2.5 py-2 rounded-lg border border-rose-400/20 text-rose-600 text-[10px] font-semibold disabled:opacity-40"
                     >حذف المفتاح</button>
                   </div>
                 </div>
                 )}
                 <div>
-                  <label className="block text-[10px] text-slate-400 mb-1">النموذج (يُجلب بعد حفظ المفتاح)</label>
+                  <label className="block text-[10px] text-slate-500 mb-1">النموذج (يُجلب بعد حفظ المفتاح)</label>
                   <select
                     value={cloudModelIds.includes(settings.cloudModel) ? settings.cloudModel : ''}
                     onChange={(e) => setSettings({ cloudModel: e.target.value })}
-                    className="field rounded-lg px-2.5 py-2 w-full text-[11.5px] text-slate-100 bg-[#060A13] outline-none ltr"
+                    className="field rounded-lg px-2.5 py-2 w-full text-[11.5px] text-slate-900 bg-[#f8fafc] outline-none ltr"
                     dir="ltr"
                   >
-                    <option value="" className="bg-slate-900">— افحص المفتاح لجلب النماذج —</option>
+                    <option value="" className="bg-white">— افحص المفتاح لجلب النماذج —</option>
                     {cloudModelIds.map((id) => (
-                      <option key={id} value={id} className="bg-slate-900">{id}</option>
+                      <option key={id} value={id} className="bg-white">{id}</option>
                     ))}
                   </select>
                 </div>
@@ -526,13 +526,13 @@ export default function SettingsModal({ open, onClose }) {
                     } finally { setKeyBusy(false) }
                   }}
                   disabled={keyBusy || !providerKeyPresent}
-                  className="w-full flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border border-indigo-400/25 bg-indigo-500/10 text-indigo-200 text-[10.5px] font-semibold disabled:opacity-50"
+                  className="w-full flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border border-indigo-400/25 bg-indigo-500/10 text-indigo-700 text-[10.5px] font-semibold disabled:opacity-50"
                 >
                   {keyBusy ? <Icon name="Loader2" size={11} className="animate-spin" /> : <Icon name="Key" size={11} />}
                   فحص المفتاح وجلب النماذج الحية
                 </button>
                 {keyCheck && (
-                  <p className={`text-[10px] leading-relaxed rounded-lg px-2 py-1.5 border ${keyCheck.ok ? 'text-emerald-300 border-emerald-400/25 bg-emerald-400/[0.06]' : 'text-amber-300 border-amber-400/25 bg-amber-400/[0.06]'}`}>
+                  <p className={`text-[10px] leading-relaxed rounded-lg px-2 py-1.5 border ${keyCheck.ok ? 'text-emerald-700 border-emerald-400/25 bg-emerald-400/[0.06]' : 'text-amber-700 border-amber-400/25 bg-amber-400/[0.06]'}`}>
                     {keyCheck.ok
                       ? `المفتاح يعمل — ${keyCheck.models.length} نموذجاً متاحاً`
                       : keyCheck.error}
@@ -541,7 +541,7 @@ export default function SettingsModal({ open, onClose }) {
                 <p className="text-[9.5px] text-slate-500 leading-relaxed">
                   {cloudProvider.desc}{' '}
                   <>أنشئ المفتاح من{' '}
-                  <a href={`https://${cloudProvider.keyHint}`} target="_blank" rel="noreferrer" className="text-indigo-300 underline" dir="ltr">{cloudProvider.keyHint}</a>.
+                  <a href={`https://${cloudProvider.keyHint}`} target="_blank" rel="noreferrer" className="text-indigo-700 underline" dir="ltr">{cloudProvider.keyHint}</a>.
                   {' '}يُحفظ المفتاح على جهازك فقط (localStorage)، ويُرسل عبر خادم هذا التطبيق إلى المزوّد عند الطلب. لا يحفظه الخادم ولا يسجله.</>
                 </p>
               </div>
@@ -550,17 +550,17 @@ export default function SettingsModal({ open, onClose }) {
           </section>
 
           {/* التفكير والتوجيه الذكي */}
-          <section className="rounded-2xl border border-white/[0.07] bg-white/[0.025] p-3.5">
-            <h3 className="text-[12px] font-bold text-slate-200 mb-2.5 flex items-center gap-1.5">
-              <Icon name="BrainCircuit" size={13} className="text-violet-300" /> التفكير والتوجيه الذكي
+          <section className="rounded-2xl border border-black/[0.08] bg-white/[0.025] p-3.5">
+            <h3 className="text-[12px] font-bold text-slate-800 mb-2.5 flex items-center gap-1.5">
+              <Icon name="BrainCircuit" size={13} className="text-violet-700" /> التفكير والتوجيه الذكي
             </h3>
             <div className="space-y-2">
               <button
                 onClick={() => setSettings({ showThinking: settings.showThinking === false })}
-                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-white/[0.07] hover:bg-white/[0.04] transition-colors"
+                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-black/[0.08] hover:bg-black/[0.05] transition-colors"
               >
-                <span className="flex items-center gap-1.5 text-[11px] text-slate-200">
-                  <Icon name="Brain" size={12} className="text-violet-300" /> عرض تفكير النموذج حياً
+                <span className="flex items-center gap-1.5 text-[11px] text-slate-800">
+                  <Icon name="Brain" size={12} className="text-violet-700" /> عرض تفكير النموذج حياً
                 </span>
                 <span className={`rounded-full p-0.5 transition-colors ${settings.showThinking !== false ? 'bg-violet-500/70' : 'bg-slate-700'}`} style={{ width: 34, height: 18 }}>
                   <span className={`block w-3.5 h-3.5 rounded-full bg-white transition-transform ${settings.showThinking !== false ? '-translate-x-3.5' : 'translate-x-0'}`} />
@@ -568,10 +568,10 @@ export default function SettingsModal({ open, onClose }) {
               </button>
               <button
                 onClick={() => setSettings({ autoRoute: settings.autoRoute === false })}
-                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-white/[0.07] hover:bg-white/[0.04] transition-colors"
+                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-black/[0.08] hover:bg-black/[0.05] transition-colors"
               >
-                <span className="flex items-center gap-1.5 text-[11px] text-slate-200">
-                  <Icon name="Wand2" size={12} className="text-indigo-300" /> اختيار الأداة تلقائياً حسب السؤال
+                <span className="flex items-center gap-1.5 text-[11px] text-slate-800">
+                  <Icon name="Wand2" size={12} className="text-indigo-700" /> اختيار الأداة تلقائياً حسب السؤال
                 </span>
                 <span className={`rounded-full p-0.5 transition-colors ${settings.autoRoute !== false ? 'bg-indigo-500/70' : 'bg-slate-700'}`} style={{ width: 34, height: 18 }}>
                   <span className={`block w-3.5 h-3.5 rounded-full bg-white transition-transform ${settings.autoRoute !== false ? '-translate-x-3.5' : 'translate-x-0'}`} />
@@ -584,14 +584,14 @@ export default function SettingsModal({ open, onClose }) {
           </section>
 
           {/* الدروس المستفادة */}
-          <section className="rounded-2xl border border-white/[0.07] bg-white/[0.025] p-3.5">
+          <section className="rounded-2xl border border-black/[0.08] bg-white/[0.025] p-3.5">
             <div className="flex items-center justify-between mb-2">
-              <h3 className="text-[12px] font-bold text-slate-200 flex items-center gap-1.5">
-                <Icon name="GraduationCap" size={13} className="text-amber-300" /> الدروس المستفادة
-                <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-amber-400/15 text-amber-200 font-normal">{lessons.length}</span>
+              <h3 className="text-[12px] font-bold text-slate-800 flex items-center gap-1.5">
+                <Icon name="GraduationCap" size={13} className="text-amber-700" /> الدروس المستفادة
+                <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-amber-400/15 text-amber-700 font-normal">{lessons.length}</span>
               </h3>
             </div>
-            <p className="text-[10px] text-slate-400 leading-relaxed mb-2">
+            <p className="text-[10px] text-slate-500 leading-relaxed mb-2">
               كل درس هنا يُحقن في بداية كل محادثة على هذا الجهاز، فلا يتكرر الخطأ. أضفها يدوياً أو من زر «لم يعجبني» تحت أي رد.
             </p>
             <div className="flex gap-1.5 mb-2">
@@ -599,7 +599,7 @@ export default function SettingsModal({ open, onClose }) {
                 value={lessonDraft}
                 onChange={(e) => setLessonDraft(e.target.value)}
                 placeholder="درس جديد — مثال: استخدم دائماً التاريخ الهجري أيضاً"
-                className="flex-1 bg-[#060A13] border border-white/[0.08] rounded-lg px-2 py-1.5 text-[10.5px] text-slate-100 outline-none"
+                className="flex-1 bg-[#f8fafc] border border-black/[0.08] rounded-lg px-2 py-1.5 text-[10.5px] text-slate-900 outline-none"
                 onKeyDown={async (e) => {
                   if (e.key !== 'Enter' || !lessonDraft.trim()) return
                   const ok = await addLesson({ lesson: lessonDraft, source: 'manual' })
@@ -612,7 +612,7 @@ export default function SettingsModal({ open, onClose }) {
                   const ok = await addLesson({ lesson: lessonDraft, source: 'manual' })
                   if (ok) { setLessonDraft(''); pushToast('أُضيف الدرس', 'ok') }
                 }}
-                className="px-2.5 py-1.5 rounded-lg btn-primary text-white text-[10.5px] font-semibold"
+                className="px-2.5 py-1.5 rounded-lg btn-primary text-slate-900 text-[10.5px] font-semibold"
               >
                 إضافة
               </button>
@@ -620,13 +620,13 @@ export default function SettingsModal({ open, onClose }) {
             <div className="space-y-1 max-h-[160px] overflow-y-auto scroll-thin">
               {lessons.length === 0 && <p className="text-[10px] text-slate-500 py-1">لا دروس بعد — سأبدأ التعلّم من أول تصحيح تعطيه لي.</p>}
               {lessons.map((l) => (
-                <div key={l.id} className="flex items-start gap-1.5 px-2 py-1.5 rounded-lg bg-[#060A13]/70 border border-white/[0.06]">
-                  <Icon name="Sparkles" size={10} className="text-amber-300/80 mt-0.5 shrink-0" />
+                <div key={l.id} className="flex items-start gap-1.5 px-2 py-1.5 rounded-lg bg-[#f8fafc]/70 border border-black/[0.08]">
+                  <Icon name="Sparkles" size={10} className="text-amber-700/80 mt-0.5 shrink-0" />
                   <div className="min-w-0 flex-1">
-                    <p className="text-[10.5px] text-slate-200 leading-relaxed">{l.lesson}</p>
+                    <p className="text-[10.5px] text-slate-800 leading-relaxed">{l.lesson}</p>
                     {l.mistake && <p className="text-[9px] text-slate-500 truncate mt-0.5">سياق: {l.mistake}</p>}
                   </div>
-                  <button onClick={() => removeLesson(l.id)} className="p-1 text-slate-600 hover:text-rose-300 shrink-0" title="حذف">
+                  <button onClick={() => removeLesson(l.id)} className="p-1 text-slate-600 hover:text-rose-600 shrink-0" title="حذف">
                     <Icon name="Trash2" size={11} />
                   </button>
                 </div>
@@ -635,20 +635,20 @@ export default function SettingsModal({ open, onClose }) {
           </section>
 
           {/* حالة الاتصال المحلي */}
-          <section className="rounded-2xl border border-white/[0.07] bg-white/[0.025] p-3.5">
+          <section className="rounded-2xl border border-black/[0.08] bg-white/[0.025] p-3.5">
             <div className="flex items-center justify-between mb-2.5">
-              <h3 className="text-[12px] font-bold text-slate-200 flex items-center gap-1.5">
-                <Icon name="Activity" size={13} className="text-indigo-300" /> الاتصال المحلي
+              <h3 className="text-[12px] font-bold text-slate-800 flex items-center gap-1.5">
+                <Icon name="Activity" size={13} className="text-indigo-700" /> الاتصال المحلي
               </h3>
-              <button onClick={check} className="flex items-center gap-1 text-[10.5px] text-indigo-300 hover:text-indigo-200">
+              <button onClick={check} className="flex items-center gap-1 text-[10.5px] text-indigo-700 hover:text-indigo-700">
                 <Icon name="RefreshCw" size={11} className={checking ? 'animate-spin' : ''} /> فحص الآن
               </button>
             </div>
 
-            <div className="flex items-center gap-2 px-2.5 py-2 rounded-lg bg-[#060A13]/70 border border-white/[0.06] mb-2.5">
+            <div className="flex items-center gap-2 px-2.5 py-2 rounded-lg bg-[#f8fafc]/70 border border-black/[0.08] mb-2.5">
               <span className={`w-2 h-2 rounded-full ${localReady ? 'bg-emerald-400 dot-live' : 'bg-rose-400'}`} />
               <div className="flex-1 min-w-0">
-                <p className="text-[11px] text-slate-200 font-semibold">{localReady ? 'Ollama متصل' : 'Ollama غير متصل'}</p>
+                <p className="text-[11px] text-slate-800 font-semibold">{localReady ? 'Ollama متصل' : 'Ollama غير متصل'}</p>
                 <p className="text-[9.5px] text-slate-500 truncate ltr text-right" dir="ltr">
                   {localReady ? `${ollama.models.length} نموذج · localhost:11434` : (ollama.error || 'localhost:11434')}
                 </p>
@@ -670,9 +670,9 @@ export default function SettingsModal({ open, onClose }) {
           </section>
 
           {/* النسخ الاحتياطي الكامل */}
-          <section className="rounded-2xl border border-white/[0.07] bg-white/[0.025] p-3.5" aria-label="النسخ الاحتياطي الكامل">
-            <h3 className="text-[12px] font-bold text-slate-200 mb-2 flex items-center gap-1.5">
-              <Icon name="Save" size={13} className="text-emerald-300" /> النسخ الاحتياطي الكامل (على جهازك)
+          <section className="rounded-2xl border border-black/[0.08] bg-white/[0.025] p-3.5" aria-label="النسخ الاحتياطي الكامل">
+            <h3 className="text-[12px] font-bold text-slate-800 mb-2 flex items-center gap-1.5">
+              <Icon name="Save" size={13} className="text-emerald-700" /> النسخ الاحتياطي الكامل (على جهازك)
             </h3>
             <p className="text-[10px] text-slate-500 leading-relaxed mb-2">
               ملف JSON واحد بكل إعداداتك المحلية وتفضيلاتك وبيانات التعليم وسجل النشاط — دون رموز دخول أو مفاتيح مزودين (تُستبعد دائمًا). الاستيراد يستبدل الإعدادات المحلية الحالية بعد تأكيدك.
@@ -681,7 +681,7 @@ export default function SettingsModal({ open, onClose }) {
               <button type="button" onClick={exportBackup} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-400 px-3 py-1.5 text-[11px] font-extrabold text-[#052e22]">
                 <Icon name="Download" size={11} /> تنزيل النسخ الاحتياطي
               </button>
-              <button type="button" onClick={() => backupInputRef.current?.click()} className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 px-3 py-1.5 text-[11px] font-bold text-slate-200 hover:bg-white/[0.05]">
+              <button type="button" onClick={() => backupInputRef.current?.click()} className="inline-flex items-center gap-1.5 rounded-lg border border-black/10 px-3 py-1.5 text-[11px] font-bold text-slate-800 hover:bg-black/[0.05]">
                 <Icon name="Upload" size={11} /> استيراد نسخ احتياطي
               </button>
               <input
@@ -696,26 +696,26 @@ export default function SettingsModal({ open, onClose }) {
           </section>
 
           {/* روابط الإعدادات المركزية */}
-          <section className="rounded-2xl border border-white/[0.07] bg-white/[0.025] p-3.5">
+          <section className="rounded-2xl border border-black/[0.08] bg-white/[0.025] p-3.5">
             <button
               onClick={() => { onClose(); navigate('/models') }}
-              className="w-full mt-2 flex items-center justify-between px-2.5 py-2 rounded-lg border border-white/[0.08] hover:bg-white/[0.05] transition-colors"
+              className="w-full mt-2 flex items-center justify-between px-2.5 py-2 rounded-lg border border-black/[0.08] hover:bg-black/[0.05] transition-colors"
             >
-              <span className="text-[11px] text-slate-200">إدارة وتنزيل النماذج المحلية</span>
+              <span className="text-[11px] text-slate-800">إدارة وتنزيل النماذج المحلية</span>
               <Icon name="ChevronLeft" size={13} className="text-slate-500" />
             </button>
             <button
               onClick={() => { onClose(); navigate('/admin') }}
               className="w-full mt-2 flex items-center justify-between px-2.5 py-2 rounded-lg border border-indigo-400/25 bg-indigo-500/10 hover:bg-indigo-500/20 transition-colors"
             >
-              <span className="text-[11px] text-indigo-100">لوحة التحكم الإدارية — الملفات والنماذج والقدرات</span>
-              <Icon name="Crown" size={13} className="text-indigo-300" />
+              <span className="text-[11px] text-indigo-700">لوحة التحكم الإدارية — الملفات والنماذج والقدرات</span>
+              <Icon name="Crown" size={13} className="text-indigo-700" />
             </button>
             <button
               onClick={() => { onClose(); navigate('/status') }}
-              className="w-full mt-2 flex items-center justify-between px-2.5 py-2 rounded-lg border border-white/[0.08] hover:bg-white/[0.05] transition-colors"
+              className="w-full mt-2 flex items-center justify-between px-2.5 py-2 rounded-lg border border-black/[0.08] hover:bg-black/[0.05] transition-colors"
             >
-              <span className="text-[11px] text-slate-200">مركز الاتصال والتشخيص</span>
+              <span className="text-[11px] text-slate-800">مركز الاتصال والتشخيص</span>
               <Icon name="Plug" size={13} className="text-slate-500" />
             </button>
           </section>

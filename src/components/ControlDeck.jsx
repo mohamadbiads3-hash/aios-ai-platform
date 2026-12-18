@@ -423,11 +423,11 @@ function describeOperationDetails(op, cwd) {
 }
 
 function LogRow({ item }) {
-  const tone = item.ok ? 'text-emerald-300' : 'text-rose-300'
+  const tone = item.ok ? 'text-emerald-700' : 'text-rose-600'
   return (
-    <div className="flex items-start gap-1.5 px-2 py-1 rounded-lg bg-white/[0.02] border border-white/[0.05]">
+    <div className="flex items-start gap-1.5 px-2 py-1 rounded-lg bg-black/[0.05] border border-black/[0.08]">
       <Icon name={item.ok ? 'Check' : 'X'} size={10} className={`${tone} mt-0.5 shrink-0`} />
-      <span dir="ltr" className="ltr flex-1 min-w-0 text-[10px] text-slate-300 break-all text-left">{item.label}</span>
+      <span dir="ltr" className="ltr flex-1 min-w-0 text-[10px] text-slate-700 break-all text-left">{item.label}</span>
       <span className="text-[9px] text-slate-600 shrink-0">{item.detail}</span>
     </div>
   )
@@ -2482,35 +2482,35 @@ ${context}${desktopObservation}`
   useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [messages, plan, planBusy, running])
 
   return (
-    <section className="relative mb-5 flex min-h-[min(78svh,900px)] flex-col overflow-hidden rounded-[26px] border border-white/[0.08] bg-[#0b111b] text-slate-100 shadow-[0_24px_70px_rgba(0,0,0,0.3)] sm:rounded-[30px]">
+    <section className="relative mb-5 flex min-h-[min(78svh,900px)] flex-col overflow-hidden rounded-[26px] border border-black/[0.08] bg-[#ffffff] text-slate-900 shadow-[0_24px_70px_rgba(0,0,0,0.3)] sm:rounded-[30px]">
       <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
         <div className="absolute -right-24 -top-36 h-80 w-80 rounded-full bg-indigo-500/[0.10] blur-3xl" />
         <div className="absolute -bottom-40 left-1/3 h-72 w-72 rounded-full bg-cyan-500/[0.06] blur-3xl" />
       </div>
-      <div className="relative z-10 flex items-center gap-3 border-b border-white/[0.07] bg-[#0b111b]/80 px-4 py-4 backdrop-blur-xl sm:px-6">
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-indigo-300/15 bg-indigo-400/10 text-indigo-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+      <div className="relative z-10 flex items-center gap-3 border-b border-black/[0.08] bg-[#ffffff]/80 px-4 py-4 backdrop-blur-xl sm:px-6">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-indigo-300/15 bg-indigo-400/10 text-indigo-700 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
           <Icon name="Monitor" size={19} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-[14px] font-semibold tracking-tight text-white">مساعد الكمبيوتر</p>
-          <p className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-400">
+          <p className="text-[14px] font-semibold tracking-tight text-slate-900">مساعد الكمبيوتر</p>
+          <p className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
             <span className={`h-1.5 w-1.5 rounded-full ${online ? 'bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.7)]' : 'bg-slate-500'}`} />
             {online ? 'جاهز للاتصال بجهازك' : 'اربط الكمبيوتر لبدء التحكم'}
           </p>
         </div>
-        <button type="button" onClick={() => onConnect?.()} className={`inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-xl border px-3.5 text-[11.5px] font-semibold transition ${online ? 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/[0.08]' : 'border-indigo-300/25 bg-indigo-500/15 text-indigo-100 hover:bg-indigo-500/25'}`}>
+        <button type="button" onClick={() => onConnect?.()} className={`inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-xl border px-3.5 text-[11.5px] font-semibold transition ${online ? 'border-black/10 bg-black/[0.05] text-slate-800 hover:bg-black/[0.05]' : 'border-indigo-300/25 bg-indigo-500/15 text-indigo-700 hover:bg-indigo-500/25'}`}>
           <Icon name="Link2" size={15} /> {online ? 'إعداد الاتصال' : 'ربط الكمبيوتر'}
         </button>
       </div>
 
       {conversationOnly && info?.caps?.accessibility && (
-        <label className="relative z-10 flex cursor-pointer items-start gap-2 border-b border-white/[0.06] bg-white/[0.015] px-4 py-2 text-[10px] leading-5 text-slate-500 sm:px-6">
+        <label className="relative z-10 flex cursor-pointer items-start gap-2 border-b border-black/[0.08] bg-white/[0.015] px-4 py-2 text-[10px] leading-5 text-slate-500 sm:px-6">
           <input type="checkbox" checked={allowAccessibilityRead} onChange={(event) => setAllowAccessibilityRead(event.target.checked)} disabled={planBusy || running || !!plan} className="mt-1 shrink-0 accent-indigo-400" />
           <span>اسمح لهذه الخطة بقراءة أسماء النوافذ وعناصر التحكم فقط قبل التخطيط. لا تُقرأ قيم الحقول أو كلمات المرور؛ وقد تُرسل الأسماء إلى مزوّد النموذج السحابي. لقطات التحقق بعد موافقتك على كل خطوة تبقى محلية ولا تُرسل.</span>
         </label>
       )}
 
-      {!conversationOnly && <div role="tablist" aria-label="أدوات التحكم بالكمبيوتر" className="relative z-10 flex shrink-0 gap-1 overflow-x-auto border-b border-white/[0.06] px-2 py-2 scroll-thin sm:px-4">
+      {!conversationOnly && <div role="tablist" aria-label="أدوات التحكم بالكمبيوتر" className="relative z-10 flex shrink-0 gap-1 overflow-x-auto border-b border-black/[0.08] px-2 py-2 scroll-thin sm:px-4">
         {visibleTabs.map((item) => (
           <button
             key={item.id}
@@ -2537,7 +2537,7 @@ ${context}${desktopObservation}`
               }
             }}
             onClick={() => setTab(item.id)}
-            className={`inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-xl border px-3 text-[10.5px] font-semibold transition ${tab === item.id ? 'border-indigo-300/25 bg-indigo-400/10 text-indigo-100' : 'border-transparent text-slate-400 hover:border-white/[0.07] hover:bg-white/[0.035] hover:text-slate-200'}`}
+            className={`inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-xl border px-3 text-[10.5px] font-semibold transition ${tab === item.id ? 'border-indigo-300/25 bg-indigo-400/10 text-indigo-700' : 'border-transparent text-slate-500 hover:border-black/[0.08] hover:bg-white/[0.035] hover:text-slate-800'}`}
           >
             <Icon name={item.icon} size={12} /> {item.label}
           </button>
@@ -2555,7 +2555,7 @@ ${context}${desktopObservation}`
               </div>
               <div className="grid grid-cols-2 gap-1.5">
                 <button onClick={doMove} disabled={!!busy} className="btn-ghost text-[10.5px] py-1.5 rounded-lg">تحريك المؤشر</button>
-                <button onClick={() => doClick('left')} disabled={!!busy} className="btn-primary text-white text-[10.5px] py-1.5 rounded-lg font-semibold">نقر يسار</button>
+                <button onClick={() => doClick('left')} disabled={!!busy} className="btn-primary text-slate-900 text-[10.5px] py-1.5 rounded-lg font-semibold">نقر يسار</button>
                 <button onClick={() => doClick('right')} disabled={!!busy} className="btn-ghost text-[10.5px] py-1.5 rounded-lg">نقر يمين</button>
                 <button onClick={() => doClick('left', 2)} disabled={!!busy} className="btn-ghost text-[10.5px] py-1.5 rounded-lg">نقر مزدوج</button>
               </div>
@@ -2578,7 +2578,7 @@ ${context}${desktopObservation}`
                 <Icon name="Radar" size={11} /> أبعاد الشاشة وموضع المؤشر
               </button>
               {screen && (
-                <p className="text-[10px] text-slate-400 text-center" dir="ltr">
+                <p className="text-[10px] text-slate-500 text-center" dir="ltr">
                   {screen.width}×{screen.height} · cursor {screen.cursor?.x},{screen.cursor?.y}
                 </p>
               )}
@@ -2594,10 +2594,10 @@ ${context}${desktopObservation}`
               onChange={(e) => setText(e.target.value)}
               rows={3}
               placeholder="النص المراد كتابته — يدعم العربية بكل دقة"
-              className="field rounded-xl w-full px-2.5 py-2 text-[11.5px] text-slate-100 outline-none resize-y scroll-thin"
+              className="field rounded-xl w-full px-2.5 py-2 text-[11.5px] text-slate-900 outline-none resize-y scroll-thin"
             />
             <div className="flex gap-1.5">
-              <button onClick={doType} disabled={!!busy} className="flex-1 btn-primary text-white text-[11px] py-2 rounded-lg font-semibold flex items-center justify-center gap-1.5">
+              <button onClick={doType} disabled={!!busy} className="flex-1 btn-primary text-slate-900 text-[11px] py-2 rounded-lg font-semibold flex items-center justify-center gap-1.5">
                 {busy === 'type' ? <Icon name="Loader2" size={12} className="animate-spin" /> : <Icon name="Type" size={12} />} اكتب الآن
               </button>
               <button onClick={() => { setText(''); }} className="px-3 btn-ghost text-[10.5px] rounded-lg">تفريغ</button>
@@ -2621,19 +2621,19 @@ ${context}${desktopObservation}`
               </button>
               <button
                 onClick={() => { const name = window.prompt('اسم البرنامج للتشغيل (مثال: notepad أو chrome)', 'notepad'); if (name) run(`launch ${name}`, { op: 'app.launch', name }) }}
-                className="btn-primary text-white text-[10.5px] px-2.5 py-1.5 rounded-lg font-semibold flex items-center gap-1"
+                className="btn-primary text-slate-900 text-[10.5px] px-2.5 py-1.5 rounded-lg font-semibold flex items-center gap-1"
               >
                 <Icon name="Rocket" size={11} /> تشغيل تطبيق
               </button>
             </div>
             {windows.length === 0 && <p className="text-[10.5px] text-slate-500 text-center py-4">لا نوافذ — اضغط تحديث القائمة</p>}
-            <div className="rounded-xl border border-white/[0.06] divide-y divide-white/[0.04] max-h-[230px] overflow-y-auto scroll-thin">
+            <div className="rounded-xl border border-black/[0.08] divide-y divide-black/[0.08] max-h-[230px] overflow-y-auto scroll-thin">
               {windows.map((w) => (
                 <div key={`${w.pid}_${w.title}`} className="flex items-center gap-2 px-2.5 py-1.5">
-                  <Icon name="Layout" size={11} className="text-indigo-300 shrink-0" />
-                  <span className="flex-1 min-w-0 truncate text-[10.5px] text-slate-200">{w.title}</span>
-                  <button onClick={() => run(`focus ${w.title}`, { op: 'window.focus', title: w.title })} className="text-[9.5px] px-1.5 py-0.5 rounded bg-white/[0.06] text-slate-300 hover:bg-white/[0.12]">تركيز</button>
-                  <button onClick={() => run(`close ${w.title}`, { op: 'window.close', title: w.title })} className="text-[9.5px] px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 hover:bg-rose-500/25">إغلاق</button>
+                  <Icon name="Layout" size={11} className="text-indigo-700 shrink-0" />
+                  <span className="flex-1 min-w-0 truncate text-[10.5px] text-slate-800">{w.title}</span>
+                  <button onClick={() => run(`focus ${w.title}`, { op: 'window.focus', title: w.title })} className="text-[9.5px] px-1.5 py-0.5 rounded bg-black/[0.05] text-slate-700 hover:bg-black/[0.08]">تركيز</button>
+                  <button onClick={() => run(`close ${w.title}`, { op: 'window.close', title: w.title })} className="text-[9.5px] px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600 hover:bg-rose-500/25">إغلاق</button>
                 </div>
               ))}
             </div>
@@ -2645,9 +2645,9 @@ ${context}${desktopObservation}`
             <div className="space-y-2">
               <p className="section-label">الصوت</p>
               <div className="flex items-center gap-2">
-                <Icon name="Volume2" size={12} className="text-slate-400" />
+                <Icon name="Volume2" size={12} className="text-slate-500" />
                 <input type="range" min="0" max="100" value={volume} onChange={(e) => setVolume(e.target.value)} className="flex-1 accent-indigo-400" />
-                <span className="text-[10px] text-slate-400 w-8 text-center">{volume}</span>
+                <span className="text-[10px] text-slate-500 w-8 text-center">{volume}</span>
               </div>
               <button onClick={() => run(`volume ${volume}`, { op: 'sys.volume', level: Number(volume) })} disabled={!!busy} className="w-full btn-ghost text-[10.5px] py-1.5 rounded-lg">تطبيق مستوى الصوت</button>
 
@@ -2664,20 +2664,20 @@ ${context}${desktopObservation}`
               <div className="grid grid-cols-2 gap-1.5">
                 <button onClick={() => doPower('lock', 'قفل الشاشة')} disabled={!!busy} className="btn-ghost text-[10.5px] py-1.5 rounded-lg flex items-center justify-center gap-1"><Icon name="Lock" size={10} /> قفل</button>
                 <button onClick={() => doPower('sleep', 'سكون')} disabled={!!busy} className="btn-ghost text-[10.5px] py-1.5 rounded-lg flex items-center justify-center gap-1"><Icon name="Moon" size={10} /> سكون</button>
-                <button onClick={() => doPower('restart', 'إعادة تشغيل')} disabled={!!busy} className="btn-ghost text-[10.5px] py-1.5 rounded-lg text-amber-300 flex items-center justify-center gap-1"><Icon name="RefreshCw" size={10} /> إعادة</button>
-                <button onClick={() => doPower('shutdown', 'إيقاف')} disabled={!!busy} className="btn-ghost text-[10.5px] py-1.5 rounded-lg text-rose-300 flex items-center justify-center gap-1"><Icon name="Power" size={10} /> إيقاف</button>
+                <button onClick={() => doPower('restart', 'إعادة تشغيل')} disabled={!!busy} className="btn-ghost text-[10.5px] py-1.5 rounded-lg text-amber-700 flex items-center justify-center gap-1"><Icon name="RefreshCw" size={10} /> إعادة</button>
+                <button onClick={() => doPower('shutdown', 'إيقاف')} disabled={!!busy} className="btn-ghost text-[10.5px] py-1.5 rounded-lg text-rose-600 flex items-center justify-center gap-1"><Icon name="Power" size={10} /> إيقاف</button>
               </div>
               <p className="section-label pt-1">العمليات</p>
               <button onClick={loadProcs} disabled={!!busy} className="w-full btn-ghost text-[10.5px] py-1.5 rounded-lg flex items-center justify-center gap-1">
                 <Icon name="RefreshCw" size={10} className={busy === 'proc.list' ? 'animate-spin' : ''} /> عرض أكثر العمليات استهلاكاً
               </button>
               {procs.length > 0 && (
-                <div className="rounded-lg border border-white/[0.06] divide-y divide-white/[0.04] max-h-[150px] overflow-y-auto scroll-thin">
+                <div className="rounded-lg border border-black/[0.08] divide-y divide-black/[0.08] max-h-[150px] overflow-y-auto scroll-thin">
                   {procs.slice(0, 14).map((p) => (
                     <div key={p.pid} className="flex items-center gap-1.5 px-2 py-1">
-                      <span dir="ltr" className="ltr flex-1 truncate text-[10px] text-slate-300 text-left">{p.name}</span>
+                      <span dir="ltr" className="ltr flex-1 truncate text-[10px] text-slate-700 text-left">{p.name}</span>
                       <span className="text-[9px] text-slate-600">{formatBytes(p.memory)}</span>
-                      <button onClick={() => run(`kill ${p.pid}`, { op: 'proc.kill', pid: p.pid })} className="text-[9px] px-1 rounded bg-rose-500/15 text-rose-300">إنهاء</button>
+                      <button onClick={() => run(`kill ${p.pid}`, { op: 'proc.kill', pid: p.pid })} className="text-[9px] px-1 rounded bg-rose-500/15 text-rose-600">إنهاء</button>
                     </div>
                   ))}
                 </div>
@@ -2689,13 +2689,13 @@ ${context}${desktopObservation}`
         {tab === 'screen' && (
           <div id="deck-panel-screen" role="tabpanel" tabIndex={0} aria-labelledby="deck-tab-screen" aria-label="الشاشة" className="space-y-2">
             <div className="flex gap-1.5">
-              <button onClick={doShot} disabled={!!busy} className="flex-1 btn-primary text-white text-[11px] py-2 rounded-lg font-semibold flex items-center justify-center gap-1.5">
+              <button onClick={doShot} disabled={!!busy} className="flex-1 btn-primary text-slate-900 text-[11px] py-2 rounded-lg font-semibold flex items-center justify-center gap-1.5">
                 {busy === 'shot.capture' ? <Icon name="Loader2" size={12} className="animate-spin" /> : <Icon name="Camera" size={12} />} التقط الشاشة
               </button>
               {shot && <button onClick={() => setShot('')} className="px-3 btn-ghost text-[10.5px] rounded-lg">مسح</button>}
             </div>
             {shot ? (
-              <div className="rounded-xl border border-white/[0.08] overflow-hidden bg-black/40">
+              <div className="rounded-xl border border-black/[0.08] overflow-hidden bg-black/40">
                 <img src={shot} alt="لقطة الشاشة" className="w-full h-auto block" />
               </div>
             ) : (
@@ -2713,30 +2713,30 @@ ${context}${desktopObservation}`
               <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6">
                 {messages.length === 1 && messages[0].id === 'welcome' ? (
                   <div className="flex flex-1 flex-col items-center justify-center px-3 py-12 text-center sm:py-16">
-                    <span className="mb-6 flex h-[68px] w-[68px] items-center justify-center rounded-[24px] border border-indigo-300/15 bg-gradient-to-br from-indigo-400/15 to-cyan-300/[0.06] text-indigo-200 shadow-[0_12px_50px_rgba(99,102,241,0.12)]">
+                    <span className="mb-6 flex h-[68px] w-[68px] items-center justify-center rounded-[24px] border border-indigo-300/15 bg-gradient-to-br from-indigo-400/15 to-cyan-300/[0.06] text-indigo-700 shadow-[0_12px_50px_rgba(99,102,241,0.12)]">
                       <Icon name="Sparkles" size={27} />
                     </span>
-                    <p className="mb-3 text-[10px] font-semibold uppercase tracking-[0.22em] text-indigo-200/70">مساعدك الشخصي للكمبيوتر</p>
-                    <h2 className="text-balance text-[25px] font-semibold tracking-tight text-white sm:text-[32px]">ماذا تريد أن تنجز؟</h2>
-                    <p className="mt-4 max-w-xl text-[13px] leading-7 text-slate-400 sm:text-[14px]">
+                    <p className="mb-3 text-[10px] font-semibold uppercase tracking-[0.22em] text-indigo-700/70">مساعدك الشخصي للكمبيوتر</p>
+                    <h2 className="text-balance text-[25px] font-semibold tracking-tight text-slate-900 sm:text-[32px]">ماذا تريد أن تنجز؟</h2>
+                    <p className="mt-4 max-w-xl text-[13px] leading-7 text-slate-500 sm:text-[14px]">
                       اكتب طلبك بطريقتك. سأفهم هدفك وأحدد الخطوات المناسبة، ثم أعرضها عليك للمراجعة قبل أن أبدأ.
                     </p>
-                    <div className="mt-7 inline-flex items-center gap-2 rounded-full border border-white/[0.07] bg-white/[0.025] px-3.5 py-2 text-[10.5px] text-slate-400">
-                      <Icon name="ShieldCheck" size={14} className="text-emerald-300" /> أنت تتحكم دائماً في الموافقة على التنفيذ
+                    <div className="mt-7 inline-flex items-center gap-2 rounded-full border border-black/[0.08] bg-white/[0.025] px-3.5 py-2 text-[10.5px] text-slate-500">
+                      <Icon name="ShieldCheck" size={14} className="text-emerald-700" /> أنت تتحكم دائماً في الموافقة على التنفيذ
                     </div>
                   </div>
                 ) : (
                   messages.filter((message) => message.id !== 'welcome').map((message) => (
                     <div key={message.id} className={`flex items-start gap-3 ${message.role === 'user' ? 'justify-start' : 'justify-end'}`}>
                       {message.role !== 'user' && (
-                        <span className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-indigo-300/10 bg-indigo-400/10 text-indigo-200">
+                        <span className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-indigo-300/10 bg-indigo-400/10 text-indigo-700">
                           <Icon name="Sparkles" size={15} />
                         </span>
                       )}
-                      <div className={`max-w-[88%] rounded-2xl px-4 py-3 sm:max-w-[78%] ${message.role === 'user' ? 'rounded-tr-md bg-indigo-500 text-white shadow-[0_8px_24px_rgba(79,70,229,0.18)]' : 'rounded-tl-md border border-white/[0.07] bg-white/[0.035] text-slate-200'}`}>
+                      <div className={`max-w-[88%] rounded-2xl px-4 py-3 sm:max-w-[78%] ${message.role === 'user' ? 'rounded-tr-md bg-indigo-500 text-slate-900 shadow-[0_8px_24px_rgba(79,70,229,0.18)]' : 'rounded-tl-md border border-black/[0.08] bg-white/[0.035] text-slate-800'}`}>
                         <p dir="auto" className="whitespace-pre-wrap break-words text-[13.5px] leading-7 sm:text-[14px]">{message.text}</p>
                         {message.retryText && (
-                          <button type="button" disabled={planBusy || running || !!plan} onClick={() => makePlan(message.retryText, true)} className="mt-3 inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.04] px-2.5 text-[10.5px] font-semibold text-slate-300 transition hover:bg-white/[0.08] disabled:opacity-50">
+                          <button type="button" disabled={planBusy || running || !!plan} onClick={() => makePlan(message.retryText, true)} className="mt-3 inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-black/[0.08] bg-black/[0.05] px-2.5 text-[10.5px] font-semibold text-slate-700 transition hover:bg-black/[0.05] disabled:opacity-50">
                             <Icon name="RefreshCw" size={12} /> إعادة المحاولة
                           </button>
                         )}
@@ -2746,16 +2746,16 @@ ${context}${desktopObservation}`
                 )}
                 {shot && (
                   <div className="mx-auto w-full max-w-3xl overflow-hidden rounded-2xl border border-emerald-300/15 bg-emerald-300/[0.025]">
-                    <p className="border-b border-white/[0.06] px-3 py-2 text-[10px] text-emerald-100/80">آخر لقطة تحقق محلية — لم تُرسل إلى النموذج</p>
+                    <p className="border-b border-black/[0.08] px-3 py-2 text-[10px] text-emerald-700/80">آخر لقطة تحقق محلية — لم تُرسل إلى النموذج</p>
                     <img src={shot} alt="لقطة تحقق محلية بعد آخر خطوة" className="block max-h-[300px] w-full bg-black/40 object-contain" />
                   </div>
                 )}
                 {planBusy && (
                   <div className="flex items-start justify-end gap-3">
-                    <span className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-indigo-300/10 bg-indigo-400/10 text-indigo-200"><Icon name="Sparkles" size={15} /></span>
-                    <div className="flex flex-wrap items-center gap-2 rounded-2xl rounded-tl-md border border-white/[0.07] bg-white/[0.035] px-4 py-3 text-[12px] text-slate-400">
-                      <Icon name="Loader2" size={15} className="animate-spin text-indigo-300" /> أفهم طلبك وأجهز خطة مناسبة…
-                      <button type="button" onClick={() => { abortRef.current = true; try { answerStepApproval(false) } catch { /* ignore */ } pcDo({ op: 'cursor.overlay', action: 'stop' }).catch(() => {}); pushToast('أُوقف كل شيء فورًا', 'warn') }} className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-rose-400/40 bg-rose-500/20 px-3 text-[11px] font-bold text-rose-100 transition hover:bg-rose-500/35"><Icon name="OctagonX" size={13} /> إيقاف فوري</button>
+                    <span className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-indigo-300/10 bg-indigo-400/10 text-indigo-700"><Icon name="Sparkles" size={15} /></span>
+                    <div className="flex flex-wrap items-center gap-2 rounded-2xl rounded-tl-md border border-black/[0.08] bg-white/[0.035] px-4 py-3 text-[12px] text-slate-500">
+                      <Icon name="Loader2" size={15} className="animate-spin text-indigo-700" /> أفهم طلبك وأجهز خطة مناسبة…
+                      <button type="button" onClick={() => { abortRef.current = true; try { answerStepApproval(false) } catch { /* ignore */ } pcDo({ op: 'cursor.overlay', action: 'stop' }).catch(() => {}); pushToast('أُوقف كل شيء فورًا', 'warn') }} className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-rose-400/40 bg-rose-500/20 px-3 text-[11px] font-bold text-rose-600 transition hover:bg-rose-500/35"><Icon name="OctagonX" size={13} /> إيقاف فوري</button>
                     </div>
                   </div>
                 )}
@@ -2764,71 +2764,71 @@ ${context}${desktopObservation}`
             </div>
 
             {plan && (
-              <div className="mx-4 mb-3 overflow-hidden rounded-2xl border border-indigo-300/15 bg-[#111a28] shadow-[0_14px_40px_rgba(0,0,0,0.18)] sm:mx-auto sm:w-full sm:max-w-3xl">
-                <div className="flex items-start gap-3 border-b border-white/[0.07] bg-white/[0.025] px-4 py-4 sm:px-5">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-indigo-300/10 bg-indigo-400/10 text-indigo-200"><Icon name="ClipboardList" size={19} /></span>
+              <div className="mx-4 mb-3 overflow-hidden rounded-2xl border border-indigo-300/15 bg-[#f1f5f9] shadow-[0_14px_40px_rgba(0,0,0,0.18)] sm:mx-auto sm:w-full sm:max-w-3xl">
+                <div className="flex items-start gap-3 border-b border-black/[0.08] bg-white/[0.025] px-4 py-4 sm:px-5">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-indigo-300/10 bg-indigo-400/10 text-indigo-700"><Icon name="ClipboardList" size={19} /></span>
                   <div className="min-w-0 flex-1">
-                    <p className="text-[13px] font-semibold text-white">خطة التنفيذ</p>
-                  <p className="mt-1 text-[11px] leading-relaxed text-slate-400">{plan.title} · {plan.ops.length} خطوات للمراجعة. ستُطلب موافقتك منفصلة قبل كل خطوة.</p>
+                    <p className="text-[13px] font-semibold text-slate-900">خطة التنفيذ</p>
+                  <p className="mt-1 text-[11px] leading-relaxed text-slate-500">{plan.title} · {plan.ops.length} خطوات للمراجعة. ستُطلب موافقتك منفصلة قبل كل خطوة.</p>
                   </div>
-                  <span className="hidden rounded-full border border-amber-300/15 bg-amber-300/[0.06] px-2.5 py-1 text-[10px] font-semibold text-amber-200 sm:inline-flex">بانتظارك</span>
+                  <span className="hidden rounded-full border border-amber-300/15 bg-amber-300/[0.06] px-2.5 py-1 text-[10px] font-semibold text-amber-700 sm:inline-flex">بانتظارك</span>
                 </div>
                 <ol className="max-h-[300px] space-y-2 overflow-y-auto p-3 scroll-thin sm:p-4">
                   {plan.ops.map((op, i) => (
-                    <li key={i} className="flex items-start gap-3 rounded-xl border border-white/[0.06] bg-white/[0.025] p-3 sm:p-3.5">
-                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-indigo-300/10 bg-indigo-400/[0.08] text-[11px] font-bold text-indigo-200">{i + 1}</span>
+                    <li key={i} className="flex items-start gap-3 rounded-xl border border-black/[0.08] bg-white/[0.025] p-3 sm:p-3.5">
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-indigo-300/10 bg-indigo-400/[0.08] text-[11px] font-bold text-indigo-700">{i + 1}</span>
                       <div className="min-w-0 flex-1 pt-0.5">
-                        <p className="text-[12px] font-medium leading-relaxed text-slate-200">{describeOperation(op)}</p>
-                        {describeOperationDetails(op, info?.cwd) && <pre dir="auto" className="mt-2 whitespace-pre-wrap break-words rounded-lg border border-white/[0.06] bg-black/20 p-3 text-[10.5px] leading-6 text-slate-400">{describeOperationDetails(op, info?.cwd)}</pre>}
+                        <p className="text-[12px] font-medium leading-relaxed text-slate-800">{describeOperation(op)}</p>
+                        {describeOperationDetails(op, info?.cwd) && <pre dir="auto" className="mt-2 whitespace-pre-wrap break-words rounded-lg border border-black/[0.08] bg-slate-100 p-3 text-[10.5px] leading-6 text-slate-500">{describeOperationDetails(op, info?.cwd)}</pre>}
                         {op.wait > 0 && <p className="mt-2 text-[10px] text-slate-500">انتظار بعد الخطوة: {op.wait} مللي ثانية</p>}
                       </div>
                     </li>
                   ))}
                 </ol>
                 {!conversationOnly && info?.caps?.screenshot && (
-                  <label className="mx-3 mb-3 flex cursor-pointer items-start gap-2 rounded-xl border border-white/[0.06] bg-white/[0.025] p-3 text-[10.5px] leading-relaxed text-slate-300 sm:mx-4">
+                  <label className="mx-3 mb-3 flex cursor-pointer items-start gap-2 rounded-xl border border-black/[0.08] bg-white/[0.025] p-3 text-[10.5px] leading-relaxed text-slate-700 sm:mx-4">
                     <input type="checkbox" checked={planCapture} onChange={(event) => setPlanCapture(event.target.checked)} disabled={running} className="mt-0.5 accent-indigo-400" />
                     <span>التقط معاينة شاشة محلية بعد كل خطوة مكتملة للتحقق البصري. تُعرض آخر لقطة في تبويب «الشاشة» ولا تُرسل إلى السحابة.</span>
                   </label>
                 )}
                 {!conversationOnly && !info?.caps?.screenshot && (
-                  <p className="mx-3 mb-3 rounded-xl border border-white/[0.06] bg-white/[0.025] p-3 text-[10px] leading-relaxed text-slate-500 sm:mx-4">
+                  <p className="mx-3 mb-3 rounded-xl border border-black/[0.08] bg-white/[0.025] p-3 text-[10px] leading-relaxed text-slate-500 sm:mx-4">
                     المعاينة بعد الخطوات غير متاحة: الجسر المتصل لا يعلن دعم التقاط الشاشة.
                   </p>
                 )}
-                <div className="border-t border-white/[0.07] p-3 sm:p-4">
+                <div className="border-t border-black/[0.08] p-3 sm:p-4">
                   {approvalRequest ? (
                     <div role="group" aria-labelledby="pc-step-approval-title" aria-live="assertive" className="rounded-xl border border-amber-300/20 bg-amber-300/[0.05] p-4">
                       <div className="flex items-start gap-3">
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-300/15 bg-amber-300/[0.08] text-amber-200"><Icon name="ShieldAlert" size={17} /></span>
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-300/15 bg-amber-300/[0.08] text-amber-700"><Icon name="ShieldAlert" size={17} /></span>
                         <div className="min-w-0 flex-1">
-                          <p id="pc-step-approval-title" className="text-[12px] font-semibold text-amber-100">موافقتك مطلوبة قبل هذه الخطوة</p>
-                          <p className="mt-1 text-[10px] text-amber-100/65">الخطوة {approvalRequest.index + 1} من {approvalRequest.total}. لن يُنفّذ الإجراء حتى تضغط موافقة. بعد التنفيذ ستُلتقط لقطة تحقق محلية لا تُرسل إلى النموذج.</p>
-                          <p className="mt-3 text-[12px] leading-relaxed text-slate-100">{describeOperation(approvalRequest.op)}</p>
-                          {describeOperationDetails(approvalRequest.op, info?.cwd) && <pre dir="auto" className="mt-2 max-h-36 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-white/[0.07] bg-black/20 p-3 text-[10px] leading-5 text-slate-400">{describeOperationDetails(approvalRequest.op, info?.cwd)}</pre>}
+                          <p id="pc-step-approval-title" className="text-[12px] font-semibold text-amber-700">موافقتك مطلوبة قبل هذه الخطوة</p>
+                          <p className="mt-1 text-[10px] text-amber-700/65">الخطوة {approvalRequest.index + 1} من {approvalRequest.total}. لن يُنفّذ الإجراء حتى تضغط موافقة. بعد التنفيذ ستُلتقط لقطة تحقق محلية لا تُرسل إلى النموذج.</p>
+                          <p className="mt-3 text-[12px] leading-relaxed text-slate-900">{describeOperation(approvalRequest.op)}</p>
+                          {describeOperationDetails(approvalRequest.op, info?.cwd) && <pre dir="auto" className="mt-2 max-h-36 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-black/[0.08] bg-slate-100 p-3 text-[10px] leading-5 text-slate-500">{describeOperationDetails(approvalRequest.op, info?.cwd)}</pre>}
                         </div>
                       </div>
                       <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-                        <button type="button" onClick={() => answerStepApproval(false)} className="min-h-[42px] rounded-xl border border-white/[0.1] px-4 text-[11px] font-semibold text-slate-300 hover:bg-white/[0.05]">رفض وإيقاف بقية الخطة</button>
-                        <button type="button" onClick={() => answerStepApproval(true)} className="flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 text-[11px] font-semibold text-white hover:bg-emerald-400"><Icon name="Check" size={14} /> موافقة على هذه الخطوة</button>
+                        <button type="button" onClick={() => answerStepApproval(false)} className="min-h-[42px] rounded-xl border border-black/[0.08] px-4 text-[11px] font-semibold text-slate-700 hover:bg-black/[0.05]">رفض وإيقاف بقية الخطة</button>
+                        <button type="button" onClick={() => answerStepApproval(true)} className="flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 text-[11px] font-semibold text-slate-900 hover:bg-emerald-400"><Icon name="Check" size={14} /> موافقة على هذه الخطوة</button>
                       </div>
                     </div>
                   ) : running ? (
                     <>
-                      <button type="button" onClick={() => { abortRef.current = true }} className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-rose-400/20 bg-rose-400/[0.08] text-[12px] font-semibold text-rose-200">
+                      <button type="button" onClick={() => { abortRef.current = true }} className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-rose-400/20 bg-rose-400/[0.08] text-[12px] font-semibold text-rose-600">
                         <Icon name="Square" size={14} /> إيقاف قبل الخطوة التالية
                       </button>
-                      <p className="mt-2 text-center text-[9.5px] leading-relaxed text-amber-200/75">قد تكتمل العملية الجارية أولاً. الإيقاف لا يعكس آثار الأوامر السابقة ولا يضمن التراجع عن shell أو تغييرات الملفات.</p>
+                      <p className="mt-2 text-center text-[9.5px] leading-relaxed text-amber-700/75">قد تكتمل العملية الجارية أولاً. الإيقاف لا يعكس آثار الأوامر السابقة ولا يضمن التراجع عن shell أو تغييرات الملفات.</p>
                     </>
                   ) : (
                     <div className="flex flex-col-reverse gap-2 sm:flex-row">
-                      <button type="button" onClick={() => setPlan(null)} className="min-h-[44px] rounded-xl border border-white/[0.09] px-5 text-[11px] font-semibold text-slate-300 transition hover:bg-white/[0.05]">إلغاء الخطة</button>
+                      <button type="button" onClick={() => setPlan(null)} className="min-h-[44px] rounded-xl border border-black/[0.08] px-5 text-[11px] font-semibold text-slate-700 transition hover:bg-black/[0.05]">إلغاء الخطة</button>
                       {online ? (
-                          <button type="button" onClick={executePlan} className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-indigo-500 px-5 text-[12px] font-semibold text-white transition hover:bg-indigo-400">
+                          <button type="button" onClick={executePlan} className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-indigo-500 px-5 text-[12px] font-semibold text-slate-900 transition hover:bg-indigo-400">
                           <Icon name="Play" size={14} /> عرض أول خطوة للموافقة
                         </button>
                       ) : (
-                        <button type="button" onClick={() => onConnect?.()} className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-indigo-500 px-5 text-[12px] font-semibold text-white transition hover:bg-indigo-400">
+                        <button type="button" onClick={() => onConnect?.()} className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-indigo-500 px-5 text-[12px] font-semibold text-slate-900 transition hover:bg-indigo-400">
                           <Icon name="Link2" size={14} /> ربط الكمبيوتر للمتابعة
                         </button>
                       )}
@@ -2838,9 +2838,9 @@ ${context}${desktopObservation}`
               </div>
             )}
 
-            <div className="border-t border-white/[0.07] bg-[#0b111b]/90 px-4 pb-4 pt-3 backdrop-blur-xl sm:px-8 sm:pb-5">
+            <div className="border-t border-black/[0.08] bg-[#ffffff]/90 px-4 pb-4 pt-3 backdrop-blur-xl sm:px-8 sm:pb-5">
               <div className="mx-auto max-w-3xl">
-                <div className="rounded-2xl border border-white/[0.11] bg-[#121b29]/90 p-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.18)] transition focus-within:border-indigo-300/35 focus-within:shadow-[0_0_0_3px_rgba(129,140,248,0.08)]">
+                <div className="rounded-2xl border border-black/[0.08] bg-[#f1f5f9]/90 p-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.18)] transition focus-within:border-indigo-300/35 focus-within:shadow-[0_0_0_3px_rgba(129,140,248,0.08)]">
                   <label htmlFor="pc-assistant-prompt" className="sr-only">اكتب رسالة لمساعد الكمبيوتر</label>
                   <textarea
                     id="pc-assistant-prompt"
@@ -2851,13 +2851,13 @@ ${context}${desktopObservation}`
                     disabled={planBusy || running || !!plan}
                     placeholder={plan ? 'راجع الخطة أعلاه ثم وافق أو ألغِها…' : 'اكتب ما تريد فعله على الكمبيوتر…'}
                     aria-label="اكتب طلبك للتحكم بالكمبيوتر"
-                    className="min-h-[66px] w-full resize-none border-0 bg-transparent px-2.5 py-2 text-[14px] leading-7 text-slate-100 outline-none placeholder:text-slate-500 focus:ring-0 disabled:opacity-60"
+                    className="min-h-[66px] w-full resize-none border-0 bg-transparent px-2.5 py-2 text-[14px] leading-7 text-slate-900 outline-none placeholder:text-slate-500 focus:ring-0 disabled:opacity-60"
                   />
-                  <div className="flex items-center justify-between gap-3 border-t border-white/[0.06] px-1 pt-2">
+                  <div className="flex items-center justify-between gap-3 border-t border-black/[0.08] px-1 pt-2">
                     <div className="flex min-w-0 flex-col gap-1.5">
-                      <p className="flex items-center gap-1.5 text-[10px] leading-relaxed text-slate-500"><Icon name="ShieldCheck" size={13} className="shrink-0 text-emerald-300/80" /> موافقتك مطلوبة منفصلة قبل كل خطوة ولا يمكن تعطيلها</p>
+                      <p className="flex items-center gap-1.5 text-[10px] leading-relaxed text-slate-500"><Icon name="ShieldCheck" size={13} className="shrink-0 text-emerald-700/80" /> موافقتك مطلوبة منفصلة قبل كل خطوة ولا يمكن تعطيلها</p>
                     </div>
-                    <button type="button" onClick={() => makePlan()} disabled={planBusy || running || !!plan || !taskText.trim()} aria-label="إرسال الرسالة" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-500 text-white shadow-[0_5px_16px_rgba(99,102,241,0.25)] transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:bg-white/[0.07] disabled:text-slate-600 disabled:shadow-none">
+                    <button type="button" onClick={() => makePlan()} disabled={planBusy || running || !!plan || !taskText.trim()} aria-label="إرسال الرسالة" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-500 text-slate-900 shadow-[0_5px_16px_rgba(99,102,241,0.25)] transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:bg-black/[0.05] disabled:text-slate-600 disabled:shadow-none">
                       {planBusy ? <Icon name="Loader2" size={16} className="animate-spin" /> : <Icon name="ArrowUpRight" size={17} />}
                     </button>
                   </div>

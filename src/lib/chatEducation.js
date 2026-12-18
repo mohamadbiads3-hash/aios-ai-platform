@@ -191,7 +191,7 @@ async function animateImagesFromChat(attachments, caption, deps) {
       const dirx = idx % 2 ? 1 : -1
       const dx = (W - dw) / 2 + dirx * p * 60
       const dy = (H - dh) / 2 - p * 30
-      g.fillStyle = '#0B101E'; g.fillRect(0, 0, W, H)
+      g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H)
       g.drawImage(img, dx, dy, dw, dh)
       if (caption) {
         g.font = '700 34px Tahoma, Arial'; g.textAlign = 'center'

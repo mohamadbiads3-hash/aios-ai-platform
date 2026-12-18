@@ -51,7 +51,7 @@ export default class AppErrorBoundary extends React.Component {
     const details = (
       <details className="mt-3 w-full max-w-md">
         <summary className="cursor-pointer text-[11px] text-slate-500">التفاصيل التقنية</summary>
-        <pre dir="ltr" className="mt-2 whitespace-pre-wrap break-words text-left text-[11px] leading-relaxed rounded-xl border border-white/10 bg-black/30 p-3 text-slate-400">{message}</pre>
+        <pre dir="ltr" className="mt-2 whitespace-pre-wrap break-words text-left text-[11px] leading-relaxed rounded-xl border border-black/10 bg-slate-100 p-3 text-slate-500">{message}</pre>
       </details>
     )
     const actions = (
@@ -59,14 +59,14 @@ export default class AppErrorBoundary extends React.Component {
         <button
           type="button"
           onClick={this.goHome}
-          className="grad-primary rounded-xl px-4 py-2 text-[12px] font-bold text-white shadow-lg hover:opacity-90"
+          className="grad-primary rounded-xl px-4 py-2 text-[12px] font-bold text-slate-900 shadow-lg hover:opacity-90"
         >
           العودة إلى لوحة القيادة
         </button>
         <button
           type="button"
           onClick={this.reload}
-          className="rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2 text-[12px] font-semibold text-slate-200 hover:bg-white/[0.08]"
+          className="rounded-xl border border-black/10 bg-black/[0.05] px-4 py-2 text-[12px] font-semibold text-slate-800 hover:bg-black/[0.05]"
         >
           إعادة التحميل
         </button>
@@ -75,9 +75,9 @@ export default class AppErrorBoundary extends React.Component {
 
     if (this.props.variant === 'root') {
       return (
-        <div dir="rtl" className="min-h-[100dvh] flex flex-col items-center justify-center gap-1 bg-[#070A12] p-6 text-center text-slate-200">
+        <div dir="rtl" className="min-h-[100dvh] flex flex-col items-center justify-center gap-1 bg-[#f8f9fa] p-6 text-center text-slate-800">
           <h2 className="text-lg font-extrabold">حدث خطأ ما</h2>
-          <p className="text-[12px] leading-relaxed text-slate-400">تعطّل التطبيق أثناء التحميل. جرّب العودة إلى لوحة القيادة.</p>
+          <p className="text-[12px] leading-relaxed text-slate-500">تعطّل التطبيق أثناء التحميل. جرّب العودة إلى لوحة القيادة.</p>
           {actions}
           {details}
         </div>
@@ -87,8 +87,8 @@ export default class AppErrorBoundary extends React.Component {
     return (
       <div dir="rtl" className="h-full overflow-y-auto scroll-thin p-4">
         <div className="mx-auto mt-10 flex max-w-lg flex-col items-center rounded-2xl border border-rose-400/25 bg-rose-500/[0.06] p-6 text-center">
-          <h2 className="text-base font-extrabold text-rose-100">حدث خطأ ما في هذه الصفحة</h2>
-          <p className="mt-1 text-[12px] leading-relaxed text-slate-400">
+          <h2 className="text-base font-extrabold text-rose-600">حدث خطأ ما في هذه الصفحة</h2>
+          <p className="mt-1 text-[12px] leading-relaxed text-slate-500">
             توقفت هذه الصفحة عن العمل دون أن تتأثر بقية الأقسام أو بياناتك المحفوظة.
           </p>
           {actions}

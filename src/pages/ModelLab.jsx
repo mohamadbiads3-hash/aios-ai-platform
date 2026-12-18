@@ -251,11 +251,11 @@ export default function ModelLab() {
   }, [benches])
 
   const toneCls = {
-    emerald: 'text-emerald-300 border-emerald-400/25 bg-emerald-400/10',
-    sky: 'text-sky-300 border-sky-400/25 bg-sky-400/10',
-    amber: 'text-amber-300 border-amber-400/25 bg-amber-400/10',
-    rose: 'text-rose-300 border-rose-400/25 bg-rose-400/10',
-    slate: 'text-slate-400 border-white/10 bg-white/[0.03]',
+    emerald: 'text-emerald-700 border-emerald-400/25 bg-emerald-400/10',
+    sky: 'text-sky-700 border-sky-400/25 bg-sky-400/10',
+    amber: 'text-amber-700 border-amber-400/25 bg-amber-400/10',
+    rose: 'text-rose-600 border-rose-400/25 bg-rose-400/10',
+    slate: 'text-slate-500 border-black/10 bg-black/[0.05]',
   }
 
   return (
@@ -264,29 +264,29 @@ export default function ModelLab() {
 
         <div className="flex items-start justify-between gap-3 mb-3">
           <div className="min-w-0">
-            <h1 className="text-lg md:text-xl font-extrabold text-white flex items-center gap-2">
+            <h1 className="text-lg md:text-xl font-extrabold text-slate-900 flex items-center gap-2">
               <span className="w-8 h-8 rounded-xl grad-primary flex items-center justify-center shrink-0">
-                <Icon name="FlaskConical" size={15} className="text-white" />
+                <Icon name="FlaskConical" size={15} className="text-slate-900" />
               </span>
               مختبر النماذج
             </h1>
-            <p className="text-[11px] text-slate-400 mt-1.5">
+            <p className="text-[11px] text-slate-500 mt-1.5">
               قِس سرعة نماذجك وقارنها محلياً عبر Ollama، واضبطها لمهمتك وأدر ذاكرتها.
             </p>
           </div>
-          <button onClick={() => navigate('/models')} className="shrink-0 flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-[10.5px] font-semibold text-slate-300">
+          <button onClick={() => navigate('/models')} className="shrink-0 flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-black/10 bg-black/[0.05] hover:bg-black/[0.05] text-[10.5px] font-semibold text-slate-700">
             <Icon name="HardDrive" size={12} /> مركز النماذج
           </button>
         </div>
 
         {!localReady && (
           <div className="rounded-2xl border border-amber-400/25 bg-amber-400/[0.07] p-3 mb-3 flex items-start gap-2">
-            <Icon name="AlertTriangle" size={14} className="text-amber-300 shrink-0 mt-0.5" />
+            <Icon name="AlertTriangle" size={14} className="text-amber-700 shrink-0 mt-0.5" />
             <div className="flex-1 min-w-0">
-              <p className="text-[11.5px] font-bold text-amber-100">القياس والمقارنة يحتاجان Ollama متصلاً</p>
-              <p className="text-[10px] text-amber-200/80 mt-0.5 leading-relaxed">شغّل Ollama أو استخدم جسر التحكم ثم أعد الفحص. الإعدادات الجاهزة تعمل الآن فوراً.</p>
+              <p className="text-[11.5px] font-bold text-amber-700">القياس والمقارنة يحتاجان Ollama متصلاً</p>
+              <p className="text-[10px] text-amber-700/80 mt-0.5 leading-relaxed">شغّل Ollama أو استخدم جسر التحكم ثم أعد الفحص. الإعدادات الجاهزة تعمل الآن فوراً.</p>
             </div>
-            <button onClick={() => navigate('/status')} className="shrink-0 text-[10px] font-semibold px-2 py-1 rounded-lg bg-amber-400/20 text-amber-100">التشخيص</button>
+            <button onClick={() => navigate('/status')} className="shrink-0 text-[10px] font-semibold px-2 py-1 rounded-lg bg-amber-400/20 text-amber-700">التشخيص</button>
           </div>
         )}
 
@@ -294,12 +294,12 @@ export default function ModelLab() {
           <div className="lg:col-span-2 space-y-3">
             <Card>
               <div className="flex flex-wrap items-center gap-2 mb-2">
-                <h2 className="text-[12px] font-bold text-slate-100 flex items-center gap-1.5">
-                  <Icon name="Gauge" size={13} className="text-emerald-300" /> قياس سرعة النموذج
+                <h2 className="text-[12px] font-bold text-slate-900 flex items-center gap-1.5">
+                  <Icon name="Gauge" size={13} className="text-emerald-700" /> قياس سرعة النموذج
                 </h2>
                 <span className="chip">سؤال قياسي موحّد</span>
                 <div className="flex-1" />
-                <button onClick={refreshLoaded} disabled={memBusy} aria-label="تحديث قائمة النماذج المحمّلة في الذاكرة" className="text-[10px] text-slate-400 hover:text-slate-200 flex items-center gap-1 disabled:opacity-50">
+                <button onClick={refreshLoaded} disabled={memBusy} aria-label="تحديث قائمة النماذج المحمّلة في الذاكرة" className="text-[10px] text-slate-500 hover:text-slate-800 flex items-center gap-1 disabled:opacity-50">
                   <Icon name="RefreshCw" size={10} className={memBusy ? 'animate-spin' : ''} /> تحديث
                 </button>
               </div>
@@ -308,19 +308,19 @@ export default function ModelLab() {
                   value={benchModel}
                   onChange={(e) => setBenchModel(e.target.value)}
                   aria-label="اختر النموذج المحلي لقياس السرعة"
-                  className="field rounded-lg px-2.5 py-2 text-[11.5px] text-slate-100 bg-[#060A13] outline-none ltr flex-1"
+                  className="field rounded-lg px-2.5 py-2 text-[11.5px] text-slate-900 bg-[#f8fafc] outline-none ltr flex-1"
                   dir="ltr"
                 >
-                  <option value="" className="bg-slate-900">— اختر نموذجاً —</option>
+                  <option value="" className="bg-white">— اختر نموذجاً —</option>
                   {ollama.models.map((m) => (
-                    <option key={m.name} value={m.name} className="bg-slate-900">{m.name} · {formatBytes(m.size)}</option>
+                    <option key={m.name} value={m.name} className="bg-white">{m.name} · {formatBytes(m.size)}</option>
                   ))}
                 </select>
                 <button
                   onClick={runBench}
                   disabled={benchBusy || !benchModel || !ollama.models.length}
                   aria-busy={benchBusy}
-                  className="btn-primary text-white text-[11.5px] font-semibold px-3 py-2 rounded-lg flex items-center justify-center gap-1.5 disabled:opacity-40"
+                  className="btn-primary text-slate-900 text-[11.5px] font-semibold px-3 py-2 rounded-lg flex items-center justify-center gap-1.5 disabled:opacity-40"
                 >
                   {benchBusy ? <Icon name="Loader2" size={12} className="animate-spin" /> : <Icon name="Play" size={12} />}
                   {benchBusy ? 'جارٍ القياس…' : 'ابدأ القياس'}
@@ -330,23 +330,23 @@ export default function ModelLab() {
                 يُرسل نص اختبار ثابتاً إلى Ollama المحلي ويقيس الزمن الكلي. عدد الرموز والرموز/ث تقديريان (نحو ٣ أحرف لكل رمز) وليسا عدّاداً دقيقاً أو متوسطاً. هذا القياس لا يستخدم fallback سحابياً ولا يرسل نص الاختبار لمزوّد خارجي.
               </p>
 
-              {benchBusy && <p className="mt-2 text-[10px] text-sky-300" role="status" aria-live="polite">جارٍ تشغيل الاختبار على {benchModel} محلياً…</p>}
-              {!!benchError && <p className="mt-2 text-[10px] text-rose-300" role="alert">فشل القياس: {benchError}</p>}
+              {benchBusy && <p className="mt-2 text-[10px] text-sky-700" role="status" aria-live="polite">جارٍ تشغيل الاختبار على {benchModel} محلياً…</p>}
+              {!!benchError && <p className="mt-2 text-[10px] text-rose-600" role="alert">فشل القياس: {benchError}</p>}
               {benchResult && (
                 <div className="mt-2 rounded-lg border border-emerald-400/20 bg-emerald-400/[0.05] p-2" role="status" aria-live="polite">
-                  <p className="text-[10px] text-emerald-200 font-semibold">اكتمل القياس — {benchResult.model}</p>
-                  <p className="text-[9.5px] text-slate-300 mt-0.5">الزمن الكلي: {(benchResult.ms / 1000).toFixed(2)}ث · {benchResult.chars} حرفاً · نحو {benchResult.tps} رمز/ث (تقديري)</p>
-                  <p className={`text-[9px] mt-1 ${benchSaveState === 'failed' ? 'text-amber-300' : 'text-slate-500'}`}>
+                  <p className="text-[10px] text-emerald-700 font-semibold">اكتمل القياس — {benchResult.model}</p>
+                  <p className="text-[9.5px] text-slate-700 mt-0.5">الزمن الكلي: {(benchResult.ms / 1000).toFixed(2)}ث · {benchResult.chars} حرفاً · نحو {benchResult.tps} رمز/ث (تقديري)</p>
+                  <p className={`text-[9px] mt-1 ${benchSaveState === 'failed' ? 'text-amber-700' : 'text-slate-500'}`}>
                     {benchSaveState === 'saved' ? 'حُفظ سجل القياس منفصلاً عن النتيجة المعروضة.' : benchSaveState === 'failed' ? 'النتيجة ظاهرة، لكن لم تُحفظ في السجل.' : 'جارٍ حفظ سجل القياس…'}
                   </p>
-                  <button onClick={() => { setBenchResult(null); setBenchOut(''); setBenchError(''); setBenchSaveState('') }} className="mt-1 text-[9px] text-slate-400 hover:text-slate-200" aria-label="مسح نتيجة القياس الظاهرة فقط دون حذف سجل القياسات">مسح النتيجة الظاهرة فقط</button>
+                  <button onClick={() => { setBenchResult(null); setBenchOut(''); setBenchError(''); setBenchSaveState('') }} className="mt-1 text-[9px] text-slate-500 hover:text-slate-800" aria-label="مسح نتيجة القياس الظاهرة فقط دون حذف سجل القياسات">مسح النتيجة الظاهرة فقط</button>
                 </div>
               )}
 
               {!!benchOut && (
-                <div className="mt-2 rounded-xl border border-white/[0.07] bg-[#04060C] p-2">
+                <div className="mt-2 rounded-xl border border-black/[0.08] bg-[#f1f5f9] p-2">
                   <p className="text-[9.5px] text-slate-500 mb-1">عيّنة من رد النموذج:</p>
-                  <pre className="codeblock text-[10.5px] text-slate-300 whitespace-pre-wrap max-h-[140px] overflow-y-auto scroll-thin" dir="auto">{benchOut}</pre>
+                  <pre className="codeblock text-[10.5px] text-slate-700 whitespace-pre-wrap max-h-[140px] overflow-y-auto scroll-thin" dir="auto">{benchOut}</pre>
                 </div>
               )}
 
@@ -354,15 +354,15 @@ export default function ModelLab() {
                 <div className="mt-2.5">
                   <p className="section-label mb-1.5">آخر القياسات المعروضة (بحد أقصى ٦ من آخر ٤٠ سجلاً)</p>
                   <p className="text-[9px] text-slate-500 mb-1.5">القائمة محصورة في أحدث ٤٠ سجلاً المحمّلة من التطبيق؛ مسح السجل أدناه يحذف هذه السجلات المحمّلة فقط، ولا يعني حذف سجل أقدم غير معروض.</p>
-                  <button onClick={exportBenchmarks} className="mb-1.5 inline-flex items-center gap-1 rounded-lg border border-indigo-400/25 bg-indigo-500/10 px-2 py-1 text-[9.5px] text-indigo-200 hover:bg-indigo-500/20" aria-label={`تنزيل السجلات المحمّلة وعددها ${benches.length} بصيغة JSON`}>
+                  <button onClick={exportBenchmarks} className="mb-1.5 inline-flex items-center gap-1 rounded-lg border border-indigo-400/25 bg-indigo-500/10 px-2 py-1 text-[9.5px] text-indigo-700 hover:bg-indigo-500/20" aria-label={`تنزيل السجلات المحمّلة وعددها ${benches.length} بصيغة JSON`}>
                     <Icon name="Download" size={10} /> تنزيل السجل المعروض ({benches.length})
                   </button>
                   <div className="space-y-1">
                     {(benches || []).slice(0, 6).map((b) => (
-                      <div key={b.id} className="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-white/[0.025] border border-white/[0.05]">
-                        <Icon name="Cpu" size={10} className="text-indigo-300 shrink-0" />
-                        <span className="text-[10.5px] text-slate-200 truncate ltr flex-1 text-right" dir="ltr">{b.model}</span>
-                        <span className="text-[9.5px] text-emerald-300 shrink-0">≈ {b.tps} رمز/ث</span>
+                      <div key={b.id} className="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-white/[0.025] border border-black/[0.08]">
+                        <Icon name="Cpu" size={10} className="text-indigo-700 shrink-0" />
+                        <span className="text-[10.5px] text-slate-800 truncate ltr flex-1 text-right" dir="ltr">{b.model}</span>
+                        <span className="text-[9.5px] text-emerald-700 shrink-0">≈ {b.tps} رمز/ث</span>
                         <span className="text-[9.5px] text-slate-500 shrink-0">{(Number(b.ms) / 1000).toFixed(1)}ث</span>
                         <span className="text-[9px] text-slate-600 shrink-0 w-[74px] text-left">{fmtDate(b.at)}</span>
                       </div>
@@ -370,12 +370,12 @@ export default function ModelLab() {
                   </div>
                   {bestTps > 0 && (
                     <p className="text-[9.5px] text-slate-500 mt-1.5">
-                      أعلى سرعة تقديرية محفوظة ضمن السجلات المحمّلة: <span className="text-emerald-300 font-semibold">≈ {bestTps} رمز/ثانية</span>؛ ليست متوسطاً ولا حكماً عاماً على الأداء.
+                      أعلى سرعة تقديرية محفوظة ضمن السجلات المحمّلة: <span className="text-emerald-700 font-semibold">≈ {bestTps} رمز/ثانية</span>؛ ليست متوسطاً ولا حكماً عاماً على الأداء.
                     </p>
                   )}
                   {clearBenchConfirm ? (
                     <div className="mt-2 rounded-lg border border-rose-400/20 bg-rose-500/[0.06] p-2" role="group" aria-label="تأكيد مسح السجلات المحمّلة">
-                      <p className="text-[9.5px] text-rose-200">تأكيد حذف {benches.length} سجلاً محمّلاً (حتى ٤٠)؟ لا يمكن التراجع عن الحذف.</p>
+                      <p className="text-[9.5px] text-rose-600">تأكيد حذف {benches.length} سجلاً محمّلاً (حتى ٤٠)؟ لا يمكن التراجع عن الحذف.</p>
                       <div className="flex gap-2 mt-1.5">
                         <button disabled={clearBenchBusy} onClick={async () => {
                           setClearBenchBusy(true)
@@ -388,14 +388,14 @@ export default function ModelLab() {
                             pushToast(err?.message || 'تعذّر حذف كل السجلات المحمّلة', 'error')
                             refetchBenches()
                           } finally { setClearBenchBusy(false) }
-                        }} className="text-[9.5px] text-rose-200 disabled:opacity-50" aria-busy={clearBenchBusy}>{clearBenchBusy ? 'جارٍ الحذف…' : 'تأكيد المسح'}</button>
-                        <button disabled={clearBenchBusy} onClick={() => setClearBenchConfirm(false)} className="text-[9.5px] text-slate-400">إلغاء</button>
+                        }} className="text-[9.5px] text-rose-600 disabled:opacity-50" aria-busy={clearBenchBusy}>{clearBenchBusy ? 'جارٍ الحذف…' : 'تأكيد المسح'}</button>
+                        <button disabled={clearBenchBusy} onClick={() => setClearBenchConfirm(false)} className="text-[9.5px] text-slate-500">إلغاء</button>
                       </div>
                     </div>
                   ) : (
                     <button
                       onClick={() => setClearBenchConfirm(true)}
-                      className="mt-1.5 text-[9.5px] text-slate-500 hover:text-rose-300"
+                      className="mt-1.5 text-[9.5px] text-slate-500 hover:text-rose-600"
                       aria-label={`مسح السجلات المحمّلة وعددها ${benches.length}، بحد أقصى ٤٠`}
                     >
                       مسح السجلات المحمّلة ({benches.length})
@@ -403,24 +403,24 @@ export default function ModelLab() {
                   )}
                 </div>
               )}
-              {benchesLoading && <p className="mt-2 text-[9.5px] text-slate-400" role="status" aria-live="polite">جارٍ تحميل سجل القياسات…</p>}
-              {!!benchesError && <div className="mt-2" role="alert"><p className="text-[9.5px] text-rose-300">تعذّر تحميل سجل القياسات: {benchesError.message || 'خطأ غير معروف'}</p><button onClick={refetchBenches} className="text-[9px] text-sky-300 mt-1">إعادة المحاولة</button></div>}
+              {benchesLoading && <p className="mt-2 text-[9.5px] text-slate-500" role="status" aria-live="polite">جارٍ تحميل سجل القياسات…</p>}
+              {!!benchesError && <div className="mt-2" role="alert"><p className="text-[9.5px] text-rose-600">تعذّر تحميل سجل القياسات: {benchesError.message || 'خطأ غير معروف'}</p><button onClick={refetchBenches} className="text-[9px] text-sky-700 mt-1">إعادة المحاولة</button></div>}
               {!benchesLoading && !benchesError && !(benches || []).length && <p className="mt-2 text-[9.5px] text-slate-500">لا توجد سجلات قياس محفوظة بعد. نتيجة القياس الحالية تُعرض مستقلة عن السجل.</p>}
             </Card>
 
             <Card>
-              <h2 className="text-[12px] font-bold text-slate-100 mb-2 flex items-center gap-1.5">
-                <Icon name="GitCompare" size={13} className="text-sky-300" /> مقارنة نموذجين على نفس السؤال
+              <h2 className="text-[12px] font-bold text-slate-900 mb-2 flex items-center gap-1.5">
+                <Icon name="GitCompare" size={13} className="text-sky-700" /> مقارنة نموذجين على نفس السؤال
               </h2>
               <p className="text-[9.5px] text-slate-500 mb-1.5">يُشغّل أ أولاً ثم ب بالتتابع، وليس بالتوازي. النتيجة تقيس زمن الرد الكامل وتقديراً بسيطاً للسرعة؛ لا تقيس جودة الإجابة ولا تقارن تكلفة السحابة أو حصصها. لا تُحفظ المقارنة في سجل القياسات.</p>
               <div className="grid grid-cols-2 gap-1.5 mb-1.5">
-                <select value={abA} onChange={(e) => setAbA(e.target.value)} aria-label="النموذج أ، يُشغّل أولاً" className="field rounded-lg px-2 py-1.5 text-[10.5px] text-slate-100 bg-[#060A13] outline-none ltr" dir="ltr">
-                  <option value="" className="bg-slate-900">النموذج أ</option>
-                  {ollama.models.map((m) => <option key={m.name} value={m.name} className="bg-slate-900">{m.name}</option>)}
+                <select value={abA} onChange={(e) => setAbA(e.target.value)} aria-label="النموذج أ، يُشغّل أولاً" className="field rounded-lg px-2 py-1.5 text-[10.5px] text-slate-900 bg-[#f8fafc] outline-none ltr" dir="ltr">
+                  <option value="" className="bg-white">النموذج أ</option>
+                  {ollama.models.map((m) => <option key={m.name} value={m.name} className="bg-white">{m.name}</option>)}
                 </select>
-                <select value={abB} onChange={(e) => setAbB(e.target.value)} aria-label="النموذج ب، يُشغّل ثانياً" className="field rounded-lg px-2 py-1.5 text-[10.5px] text-slate-100 bg-[#060A13] outline-none ltr" dir="ltr">
-                  <option value="" className="bg-slate-900">النموذج ب</option>
-                  {ollama.models.map((m) => <option key={m.name} value={m.name} className="bg-slate-900">{m.name}</option>)}
+                <select value={abB} onChange={(e) => setAbB(e.target.value)} aria-label="النموذج ب، يُشغّل ثانياً" className="field rounded-lg px-2 py-1.5 text-[10.5px] text-slate-900 bg-[#f8fafc] outline-none ltr" dir="ltr">
+                  <option value="" className="bg-white">النموذج ب</option>
+                  {ollama.models.map((m) => <option key={m.name} value={m.name} className="bg-white">{m.name}</option>)}
                 </select>
               </div>
               <textarea
@@ -428,7 +428,7 @@ export default function ModelLab() {
                 onChange={(e) => setAbPrompt(e.target.value)}
                 aria-label="نص سؤال المقارنة، يُرسل للنموذجين المحليين بالترتيب"
                 rows={2}
-                className="field rounded-lg px-2.5 py-2 w-full text-[11.5px] text-slate-100 outline-none resize-none scroll-thin"
+                className="field rounded-lg px-2.5 py-2 w-full text-[11.5px] text-slate-900 outline-none resize-none scroll-thin"
                 placeholder="سؤال المقارنة…"
                 dir="auto"
               />
@@ -436,50 +436,50 @@ export default function ModelLab() {
                 onClick={runCompare}
                 disabled={abBusy || ollama.models.length < 2}
                 aria-busy={abBusy}
-                className="mt-1.5 w-full btn-primary text-white text-[11.5px] font-semibold py-2 rounded-lg disabled:opacity-40 flex items-center justify-center gap-1.5"
+                className="mt-1.5 w-full btn-primary text-slate-900 text-[11.5px] font-semibold py-2 rounded-lg disabled:opacity-40 flex items-center justify-center gap-1.5"
               >
                 {abBusy ? <Icon name="Loader2" size={12} className="animate-spin" /> : <Icon name="GitCompare" size={12} />}
                 {abBusy ? 'جارٍ التشغيل بالتتابع…' : ollama.models.length < 2 ? 'تحتاج نموذجين مثبّتين' : 'شغّل المقارنة'}
               </button>
 
-              {abBusy && <p className="mt-1.5 text-[9.5px] text-sky-300" role="status" aria-live="polite">جارٍ التشغيل محلياً بالتتابع: {abRunInfo?.models?.[abResult?.length || 0] || abA}…</p>}
+              {abBusy && <p className="mt-1.5 text-[9.5px] text-sky-700" role="status" aria-live="polite">جارٍ التشغيل محلياً بالتتابع: {abRunInfo?.models?.[abResult?.length || 0] || abA}…</p>}
               {!!abRunInfo && (
-                <div className="mt-2 rounded-lg border border-white/[0.06] bg-white/[0.02] p-2" aria-label="إعدادات تشغيل المقارنة">
-                  <p className="text-[9px] text-slate-400">ترتيب التشغيل: أ ثم ب · الحرارة: {abRunInfo.temperature} · السياق: {abRunInfo.numCtx.toLocaleString('en-US')} رمز · محلي عبر Ollama فقط، بلا fallback سحابي.</p>
+                <div className="mt-2 rounded-lg border border-black/[0.08] bg-black/[0.05] p-2" aria-label="إعدادات تشغيل المقارنة">
+                  <p className="text-[9px] text-slate-500">ترتيب التشغيل: أ ثم ب · الحرارة: {abRunInfo.temperature} · السياق: {abRunInfo.numCtx.toLocaleString('en-US')} رمز · محلي عبر Ollama فقط، بلا fallback سحابي.</p>
                   <p className="text-[9px] text-slate-500 mt-1">السؤال المستخدم:</p>
-                  <p className="text-[9.5px] text-slate-300 whitespace-pre-wrap" dir="auto">{abRunInfo.prompt}</p>
+                  <p className="text-[9.5px] text-slate-700 whitespace-pre-wrap" dir="auto">{abRunInfo.prompt}</p>
                 </div>
               )}
 
               {!!abResult?.length && (
                 <div className="grid sm:grid-cols-2 gap-2 mt-2" aria-live="polite" aria-busy={abBusy}>
                   {abResult.map((r) => (
-                    <div key={r.model} className={`rounded-xl border p-2 ${r.ok ? 'border-white/[0.08] bg-white/[0.025]' : 'border-rose-400/25 bg-rose-500/[0.07]'}`}>
+                    <div key={r.model} className={`rounded-xl border p-2 ${r.ok ? 'border-black/[0.08] bg-white/[0.025]' : 'border-rose-400/25 bg-rose-500/[0.07]'}`}>
                       <div className="flex items-center gap-1.5 mb-1">
-                        <Icon name="Cpu" size={10} className="text-indigo-300 shrink-0" />
-                        <span className="text-[10px] text-slate-200 truncate ltr flex-1" dir="ltr">{r.model}</span>
+                        <Icon name="Cpu" size={10} className="text-indigo-700 shrink-0" />
+                        <span className="text-[10px] text-slate-800 truncate ltr flex-1" dir="ltr">{r.model}</span>
                         <span className="text-[9px] text-slate-500 shrink-0">{r.ms ? `${(r.ms / 1000).toFixed(1)}ث · ≈${(Math.max(1, Math.round(r.text.length / 3)) / (r.ms / 1000)).toFixed(1)} رمز/ث` : 'فشل'}</span>
                       </div>
-                      {!r.ok && <p className="text-[9px] text-rose-300" role="alert">تعذّر تشغيل هذا النموذج.</p>}
-                      <pre className="codeblock text-[10px] text-slate-300 whitespace-pre-wrap max-h-[180px] overflow-y-auto scroll-thin" dir="auto">{r.text}</pre>
+                      {!r.ok && <p className="text-[9px] text-rose-600" role="alert">تعذّر تشغيل هذا النموذج.</p>}
+                      <pre className="codeblock text-[10px] text-slate-700 whitespace-pre-wrap max-h-[180px] overflow-y-auto scroll-thin" dir="auto">{r.text}</pre>
                     </div>
                   ))}
                   {abResult.length === 2 && abResult.every((r) => r.ok) && (
                     <div className="sm:col-span-2">
-                      <p className="text-[10px] text-slate-400">
-                        الأسرع: <span className="text-emerald-300 font-semibold" dir="ltr">{[...abResult].sort((a, b) => a.ms - b.ms)[0].model}</span>
-                        {' '}· الأطول رداً: <span className="text-sky-300 font-semibold" dir="ltr">{[...abResult].sort((a, b) => b.text.length - a.text.length)[0].model}</span>
+                      <p className="text-[10px] text-slate-500">
+                        الأسرع: <span className="text-emerald-700 font-semibold" dir="ltr">{[...abResult].sort((a, b) => a.ms - b.ms)[0].model}</span>
+                        {' '}· الأطول رداً: <span className="text-sky-700 font-semibold" dir="ltr">{[...abResult].sort((a, b) => b.text.length - a.text.length)[0].model}</span>
                       </p>
                     </div>
                   )}
-                  {!abBusy && <button onClick={() => { setAbResult(null); setAbRunInfo(null) }} className="sm:col-span-2 text-[9px] text-slate-400 hover:text-slate-200 text-right" aria-label="مسح نتائج المقارنة الظاهرة فقط">مسح نتائج المقارنة الظاهرة</button>}
+                  {!abBusy && <button onClick={() => { setAbResult(null); setAbRunInfo(null) }} className="sm:col-span-2 text-[9px] text-slate-500 hover:text-slate-800 text-right" aria-label="مسح نتائج المقارنة الظاهرة فقط">مسح نتائج المقارنة الظاهرة</button>}
                 </div>
               )}
             </Card>
 
             <Card>
-              <h2 className="text-[12px] font-bold text-slate-100 mb-2 flex items-center gap-1.5">
-                <Icon name="Sliders" size={13} className="text-violet-300" /> ضبط جاهز حسب المهمة
+              <h2 className="text-[12px] font-bold text-slate-900 mb-2 flex items-center gap-1.5">
+                <Icon name="Sliders" size={13} className="text-violet-700" /> ضبط جاهز حسب المهمة
               </h2>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                 {PRESETS.map((p) => {
@@ -488,12 +488,12 @@ export default function ModelLab() {
                     <button
                       key={p.id}
                       onClick={() => applyPreset(p)}
-                      className={`text-right p-2 rounded-xl border transition-all ${on ? 'border-violet-400/45 bg-violet-500/[0.14]' : 'border-white/[0.07] hover:bg-white/[0.05]'}`}
+                      className={`text-right p-2 rounded-xl border transition-all ${on ? 'border-violet-400/45 bg-violet-500/[0.14]' : 'border-black/[0.08] hover:bg-black/[0.05]'}`}
                     >
                       <span className="flex items-center gap-1.5 mb-0.5">
-                        <Icon name={p.icon} size={11} className={on ? 'text-violet-300' : 'text-slate-400'} />
-                        <span className="text-[11px] font-bold text-slate-100">{p.name}</span>
-                        {on && <Icon name="Check" size={10} className="text-violet-300 ms-auto" />}
+                        <Icon name={p.icon} size={11} className={on ? 'text-violet-700' : 'text-slate-500'} />
+                        <span className="text-[11px] font-bold text-slate-900">{p.name}</span>
+                        {on && <Icon name="Check" size={10} className="text-violet-700 ms-auto" />}
                       </span>
                       <span className="block text-[9px] text-slate-500 leading-relaxed">{p.desc}</span>
                     </button>
@@ -501,38 +501,38 @@ export default function ModelLab() {
                 })}
               </div>
               <p className="text-[9.5px] text-slate-500 mt-2 leading-relaxed">
-                الحرارة الحالية <span className="text-slate-300">{Number(settings.temperature || 0).toFixed(2)}</span> · السياق <span className="text-slate-300">{Number(settings.numCtx || 0).toLocaleString('en-US')}</span> رمز. تُطبّق على كل رد محلي.
+                الحرارة الحالية <span className="text-slate-700">{Number(settings.temperature || 0).toFixed(2)}</span> · السياق <span className="text-slate-700">{Number(settings.numCtx || 0).toLocaleString('en-US')}</span> رمز. تُطبّق على كل رد محلي.
               </p>
             </Card>
           </div>
 
           <div className="space-y-3">
             <Card>
-              <h2 className="text-[12px] font-bold text-slate-100 mb-2 flex items-center gap-1.5">
-                <Icon name="Cpu" size={13} className="text-indigo-300" /> جهازك والنماذج المناسبة
+              <h2 className="text-[12px] font-bold text-slate-900 mb-2 flex items-center gap-1.5">
+                <Icon name="Cpu" size={13} className="text-indigo-700" /> جهازك والنماذج المناسبة
               </h2>
               <div className="space-y-1 mb-2">
                 <div className="flex items-center justify-between text-[10.5px]">
-                  <span className="text-slate-400">ذاكرة الجهاز</span>
-                  <span className="text-slate-200 font-semibold">{device.mem ? `${device.mem} ج.ب` : 'غير متاحة للمتصفح'}</span>
+                  <span className="text-slate-500">ذاكرة الجهاز</span>
+                  <span className="text-slate-800 font-semibold">{device.mem ? `${device.mem} ج.ب` : 'غير متاحة للمتصفح'}</span>
                 </div>
                 <div className="flex items-center justify-between text-[10.5px]">
-                  <span className="text-slate-400">أنوية المعالج</span>
-                  <span className="text-slate-200 font-semibold">{device.cores || '—'}</span>
+                  <span className="text-slate-500">أنوية المعالج</span>
+                  <span className="text-slate-800 font-semibold">{device.cores || '—'}</span>
                 </div>
                 <div className="flex items-center justify-between text-[10.5px]">
-                  <span className="text-slate-400">إجمالي النماذج المثبّتة</span>
-                  <span className="text-slate-200 font-semibold">{formatBytes(totalSize)}</span>
+                  <span className="text-slate-500">إجمالي النماذج المثبّتة</span>
+                  <span className="text-slate-800 font-semibold">{formatBytes(totalSize)}</span>
                 </div>
               </div>
 
               {recommendation ? (
                 <div className="rounded-xl border border-emerald-400/25 bg-emerald-400/[0.07] p-2">
-                  <p className="text-[9.5px] text-emerald-200/80 mb-0.5">الأنسب لجهازك</p>
-                  <p className="text-[11.5px] font-bold text-emerald-100 ltr text-right truncate" dir="ltr">{recommendation.name}</p>
+                  <p className="text-[9.5px] text-emerald-700/80 mb-0.5">الأنسب لجهازك</p>
+                  <p className="text-[11.5px] font-bold text-emerald-700 ltr text-right truncate" dir="ltr">{recommendation.name}</p>
                   <button
                     onClick={() => { setSettings({ provider: 'local', localModel: recommendation.name }); pushToast(`اعتمدت ${recommendation.name}`, 'ok') }}
-                    className="mt-1.5 w-full text-[10.5px] font-semibold text-white btn-primary py-1.5 rounded-lg"
+                    className="mt-1.5 w-full text-[10.5px] font-semibold text-slate-900 btn-primary py-1.5 rounded-lg"
                   >
                     اعتمده كنموذج افتراضي
                   </button>
@@ -549,7 +549,7 @@ export default function ModelLab() {
                     const f = fitOf(m.size)
                     return (
                       <div key={m.name} className="flex items-center gap-1.5">
-                        <span className="text-[10px] text-slate-300 truncate ltr flex-1 text-right" dir="ltr">{m.name}</span>
+                        <span className="text-[10px] text-slate-700 truncate ltr flex-1 text-right" dir="ltr">{m.name}</span>
                         <span className={`text-[8.5px] px-1 py-0.5 rounded border shrink-0 ${toneCls[f.tone]}`}>{f.label}</span>
                       </div>
                     )
@@ -560,29 +560,29 @@ export default function ModelLab() {
 
             <Card>
               <div className="flex items-center gap-2 mb-2">
-                <h2 className="text-[12px] font-bold text-slate-100 flex items-center gap-1.5">
-                  <Icon name="Database" size={13} className="text-amber-300" /> الذاكرة المشغولة
+                <h2 className="text-[12px] font-bold text-slate-900 flex items-center gap-1.5">
+                  <Icon name="Database" size={13} className="text-amber-700" /> الذاكرة المشغولة
                 </h2>
-                <button onClick={refreshLoaded} disabled={memBusy} aria-label="تحديث النماذج المحمّلة في الذاكرة" className="ms-auto text-slate-500 hover:text-slate-200 p-1 disabled:opacity-50">
+                <button onClick={refreshLoaded} disabled={memBusy} aria-label="تحديث النماذج المحمّلة في الذاكرة" className="ms-auto text-slate-500 hover:text-slate-800 p-1 disabled:opacity-50">
                   <Icon name="RefreshCw" size={11} className={memBusy ? 'animate-spin' : ''} />
                 </button>
               </div>
               {memBusy && loaded.length === 0 ? (
-                <p className="text-[10px] text-slate-400" role="status" aria-live="polite">جارٍ فحص النماذج المحمّلة…</p>
+                <p className="text-[10px] text-slate-500" role="status" aria-live="polite">جارٍ فحص النماذج المحمّلة…</p>
               ) : memError ? (
-                <div role="alert"><p className="text-[10px] text-rose-300">{memError}</p><button onClick={refreshLoaded} className="text-[9px] text-sky-300 mt-1">إعادة المحاولة</button></div>
+                <div role="alert"><p className="text-[10px] text-rose-600">{memError}</p><button onClick={refreshLoaded} className="text-[9px] text-sky-700 mt-1">إعادة المحاولة</button></div>
               ) : loaded.length === 0 ? (
                 <p className="text-[10px] text-slate-500">لا نماذج محمّلة في الذاكرة الآن.</p>
               ) : (
                 <div className="space-y-1">
                   {loaded.map((l) => (
-                    <div key={l.name} className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-white/[0.025] border border-white/[0.05]">
+                    <div key={l.name} className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-white/[0.025] border border-black/[0.08]">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 dot-live shrink-0" />
-                      <span className="text-[10px] text-slate-200 truncate ltr flex-1 text-right" dir="ltr">{l.name}</span>
+                      <span className="text-[10px] text-slate-800 truncate ltr flex-1 text-right" dir="ltr">{l.name}</span>
                       <span className="text-[9px] text-slate-500 shrink-0">{formatBytes(l.size)}</span>
                       <button
                         onClick={async () => { const ok = await ollamaUnload(l.name); pushToast(ok ? 'حُرّر من الذاكرة' : 'تعذّر التحرير', ok ? 'ok' : 'warn'); refreshLoaded() }}
-                        className="p-1 rounded text-slate-500 hover:text-amber-300 shrink-0"
+                        className="p-1 rounded text-slate-500 hover:text-amber-700 shrink-0"
                         title="تحرير من الذاكرة"
                         aria-label={`تحرير ${l.name} من الذاكرة`}
                       >
@@ -596,7 +596,7 @@ export default function ModelLab() {
                       pushToast('حُرّرت كل النماذج من الذاكرة', 'ok')
                       refreshLoaded()
                     }}
-                    className="w-full mt-1 text-[10px] font-semibold text-amber-200 border border-amber-400/25 bg-amber-400/10 hover:bg-amber-400/20 py-1.5 rounded-lg"
+                    className="w-full mt-1 text-[10px] font-semibold text-amber-700 border border-amber-400/25 bg-amber-400/10 hover:bg-amber-400/20 py-1.5 rounded-lg"
                     aria-label="تحرير كل النماذج المحمّلة من الذاكرة"
                   >
                     تحرير الكل
@@ -606,16 +606,16 @@ export default function ModelLab() {
             </Card>
 
             <Card>
-              <h2 className="text-[12px] font-bold text-slate-100 mb-2 flex items-center gap-1.5">
-                <Icon name="ShieldCheck" size={13} className="text-emerald-300" /> صلابة التشغيل
+              <h2 className="text-[12px] font-bold text-slate-900 mb-2 flex items-center gap-1.5">
+                <Icon name="ShieldCheck" size={13} className="text-emerald-700" /> صلابة التشغيل
               </h2>
               <button
                 onClick={() => setSettings({ fallbackToCloud: settings.fallbackToCloud === false })}
                 aria-pressed={settings.fallbackToCloud === true}
-                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-white/[0.07] hover:bg-white/[0.04] mb-1.5"
+                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-black/[0.08] hover:bg-black/[0.05] mb-1.5"
               >
-                <span className="flex items-center gap-1.5 text-[10.5px] text-slate-200">
-                  <Icon name="Cloud" size={11} className="text-sky-300" /> إكمال الرد سحابياً عند فشل المحلي
+                <span className="flex items-center gap-1.5 text-[10.5px] text-slate-800">
+                  <Icon name="Cloud" size={11} className="text-sky-700" /> إكمال الرد سحابياً عند فشل المحلي
                 </span>
                 <span className={`rounded-full p-0.5 transition-colors ${settings.fallbackToCloud === true ? 'bg-emerald-500/70' : 'bg-slate-700'}`} style={{ width: 34, height: 18 }}>
                   <span className={`block w-3.5 h-3.5 rounded-full bg-white transition-transform ${settings.fallbackToCloud === true ? '-translate-x-3.5' : 'translate-x-0'}`} />
@@ -625,10 +625,10 @@ export default function ModelLab() {
               <button
                 onClick={() => setSettings({ autoUnloadAfter: !settings.autoUnloadAfter })}
                 aria-pressed={!!settings.autoUnloadAfter}
-                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-white/[0.07] hover:bg-white/[0.04]"
+                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg border border-black/[0.08] hover:bg-black/[0.05]"
               >
-                <span className="flex items-center gap-1.5 text-[10.5px] text-slate-200">
-                  <Icon name="Power" size={11} className="text-amber-300" /> تحرير النموذج من الرام بعد كل رد
+                <span className="flex items-center gap-1.5 text-[10.5px] text-slate-800">
+                  <Icon name="Power" size={11} className="text-amber-700" /> تحرير النموذج من الرام بعد كل رد
                 </span>
                 <span className={`rounded-full p-0.5 transition-colors ${settings.autoUnloadAfter ? 'bg-amber-500/70' : 'bg-slate-700'}`} style={{ width: 34, height: 18 }}>
                   <span className={`block w-3.5 h-3.5 rounded-full bg-white transition-transform ${settings.autoUnloadAfter ? '-translate-x-3.5' : 'translate-x-0'}`} />
@@ -637,31 +637,31 @@ export default function ModelLab() {
               <p className="text-[9px] text-slate-500 mt-1.5 leading-relaxed">
                 التحرير بعد كل رد يوفر الذاكرة لكنه يُبطئ الرد التالي (إعادة تحميل النموذج).
               </p>
-              <button onClick={exportConfig} className="w-full mt-2 text-[10.5px] font-semibold text-indigo-200 border border-indigo-400/25 bg-indigo-500/10 hover:bg-indigo-500/20 py-1.5 rounded-lg flex items-center justify-center gap-1.5">
+              <button onClick={exportConfig} className="w-full mt-2 text-[10.5px] font-semibold text-indigo-700 border border-indigo-400/25 bg-indigo-500/10 hover:bg-indigo-500/20 py-1.5 rounded-lg flex items-center justify-center gap-1.5">
                 <Icon name="Download" size={11} /> تصدير تهيئة النماذج
               </button>
             </Card>
 
             <Card>
-              <h2 className="text-[12px] font-bold text-slate-100 mb-2 flex items-center gap-1.5">
-                <Icon name="BarChart3" size={13} className="text-rose-300" /> استخدامك الفعلي
+              <h2 className="text-[12px] font-bold text-slate-900 mb-2 flex items-center gap-1.5">
+                <Icon name="BarChart3" size={13} className="text-rose-600" /> استخدامك الفعلي
               </h2>
               <div className="grid grid-cols-2 gap-2">
-                <div className="rounded-xl border border-white/[0.07] bg-white/[0.025] px-2 py-1.5">
+                <div className="rounded-xl border border-black/[0.08] bg-white/[0.025] px-2 py-1.5">
                   <p className="text-[9px] text-slate-500">ردود محلية</p>
-                  <p className="text-[14px] font-extrabold text-emerald-300 leading-none">{usage.local}</p>
+                  <p className="text-[14px] font-extrabold text-emerald-700 leading-none">{usage.local}</p>
                 </div>
-                <div className="rounded-xl border border-white/[0.07] bg-white/[0.025] px-2 py-1.5">
+                <div className="rounded-xl border border-black/[0.08] bg-white/[0.025] px-2 py-1.5">
                   <p className="text-[9px] text-slate-500">ردود سحابية</p>
-                  <p className="text-[14px] font-extrabold text-sky-300 leading-none">{usage.cloud}</p>
+                  <p className="text-[14px] font-extrabold text-sky-700 leading-none">{usage.cloud}</p>
                 </div>
-                <div className="rounded-xl border border-white/[0.07] bg-white/[0.025] px-2 py-1.5">
+                <div className="rounded-xl border border-black/[0.08] bg-white/[0.025] px-2 py-1.5">
                   <p className="text-[9px] text-slate-500">حروف مولّدة</p>
-                  <p className="text-[14px] font-extrabold text-slate-200 leading-none">{usage.chars > 1000 ? `${Math.round(usage.chars / 1000)}k` : usage.chars}</p>
+                  <p className="text-[14px] font-extrabold text-slate-800 leading-none">{usage.chars > 1000 ? `${Math.round(usage.chars / 1000)}k` : usage.chars}</p>
                 </div>
-                <div className="rounded-xl border border-white/[0.07] bg-white/[0.025] px-2 py-1.5">
+                <div className="rounded-xl border border-black/[0.08] bg-white/[0.025] px-2 py-1.5">
                   <p className="text-[9px] text-slate-500">الاستقلال المحلي</p>
-                  <p className="text-[14px] font-extrabold text-violet-300 leading-none">{usage.total ? `${Math.round((usage.local / usage.total) * 100)}%` : '—'}</p>
+                  <p className="text-[14px] font-extrabold text-violet-700 leading-none">{usage.total ? `${Math.round((usage.local / usage.total) * 100)}%` : '—'}</p>
                 </div>
               </div>
               <div className="bar mt-2">

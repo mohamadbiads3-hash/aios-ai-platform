@@ -336,7 +336,7 @@ export default function ModelHub() {
   const hasDevice = deviceKnown(device)
   const fitChip = (a) => {
     const t = FIT_TIERS[a.tier] || FIT_TIERS.unknown
-    const toneCls = t.tone === 'emerald' ? 'chip-on' : t.tone === 'rose' ? 'border border-rose-400/30 bg-rose-500/10 text-rose-200' : t.tone === 'amber' ? 'border border-amber-400/30 bg-amber-500/10 text-amber-200' : t.tone === 'sky' ? 'chip-accent' : ''
+    const toneCls = t.tone === 'emerald' ? 'chip-on' : t.tone === 'rose' ? 'border border-rose-400/30 bg-rose-500/10 text-rose-600' : t.tone === 'amber' ? 'border border-amber-400/30 bg-amber-500/10 text-amber-700' : t.tone === 'sky' ? 'chip-accent' : ''
     return <span className={`chip ${toneCls}`} title={a.reason}>{t.short}</span>
   }
   const currentAssessment = useMemo(() => {
@@ -353,33 +353,33 @@ export default function ModelHub() {
         {/* رأس */}
         <div className="flex items-start justify-between gap-3 mb-3">
           <div className="min-w-0">
-            <h1 className="text-lg md:text-xl font-extrabold text-white flex items-center gap-2">
+            <h1 className="text-lg md:text-xl font-extrabold text-slate-900 flex items-center gap-2">
               <span className="w-8 h-8 rounded-xl grad-primary flex items-center justify-center shrink-0">
-                <Icon name="HardDrive" size={16} className="text-white" />
+                <Icon name="HardDrive" size={16} className="text-slate-900" />
               </span>
               مركز النماذج المحلية
             </h1>
-            <p className="text-[11px] text-slate-400 mt-1.5">
+            <p className="text-[11px] text-slate-500 mt-1.5">
               يدير النماذج على مضيف Ollama المتصل؛ وعند استخدام الهاتف لا يعني ذلك تنزيل ملف النموذج مباشرة إلى الهاتف من المتصفح.
             </p>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               onClick={() => refresh()}
-              className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-[10.5px] font-semibold text-slate-300 transition-all"
+              className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-black/10 bg-black/[0.05] hover:bg-black/[0.05] text-[10.5px] font-semibold text-slate-700 transition-all"
             >
               <Icon name="RefreshCw" size={12} className={refreshing ? 'animate-spin' : ''} /> فحص
             </button>
             <button
               onClick={() => navigate('/status')}
-              className="p-2 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-slate-300"
+              className="p-2 rounded-xl border border-black/10 bg-black/[0.05] hover:bg-black/[0.05] text-slate-700"
               title="مركز الاتصال والتشخيص"
             >
               <Icon name="Sliders" size={13} />
             </button>
             <button
               onClick={() => navigate('/lab')}
-              className="p-2 rounded-xl border border-violet-400/25 bg-violet-500/10 hover:bg-violet-500/20 text-violet-200"
+              className="p-2 rounded-xl border border-violet-400/25 bg-violet-500/10 hover:bg-violet-500/20 text-violet-700"
               title="مختبر النماذج — قياس ومقارنة"
             >
               <Icon name="FlaskConical" size={13} />
@@ -390,17 +390,17 @@ export default function ModelHub() {
         {/* بطاقات الحالة */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">
           {[
-            { label: 'النماذج المثبّتة', value: ollama.models.length, icon: 'Layers', tone: 'text-indigo-300' },
-            { label: 'المساحة المستخدمة', value: formatBytes(totalSize), icon: 'HardDrive', tone: 'text-sky-300' },
-            { label: 'محمّل في الذاكرة', value: loaded.length, icon: 'Cpu', tone: 'text-emerald-300' },
-            { label: 'تنزيلات جارية', value: activePulls.length, icon: 'Download', tone: 'text-amber-300' },
+            { label: 'النماذج المثبّتة', value: ollama.models.length, icon: 'Layers', tone: 'text-indigo-700' },
+            { label: 'المساحة المستخدمة', value: formatBytes(totalSize), icon: 'HardDrive', tone: 'text-sky-700' },
+            { label: 'محمّل في الذاكرة', value: loaded.length, icon: 'Cpu', tone: 'text-emerald-700' },
+            { label: 'تنزيلات جارية', value: activePulls.length, icon: 'Download', tone: 'text-amber-700' },
           ].map((k) => (
-            <div key={k.label} className="rounded-xl border border-white/[0.07] bg-white/[0.025] px-2.5 py-2">
+            <div key={k.label} className="rounded-xl border border-black/[0.08] bg-white/[0.025] px-2.5 py-2">
               <div className="flex items-center gap-1.5 mb-1">
                 <Icon name={k.icon} size={11} className={k.tone} />
                 <span className="text-[9.5px] text-slate-500">{k.label}</span>
               </div>
-              <p className="text-[15px] font-extrabold text-slate-100 leading-none">{k.value}</p>
+              <p className="text-[15px] font-extrabold text-slate-900 leading-none">{k.value}</p>
             </div>
           ))}
         </div>
@@ -410,19 +410,19 @@ export default function ModelHub() {
           <div className="flex items-center gap-2.5">
             <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${ollamaConnected ? 'bg-emerald-400 dot-live' : 'bg-amber-400'}`} />
             <div className="flex-1 min-w-0">
-              <p className="text-[12px] font-bold text-slate-100">
+              <p className="text-[12px] font-bold text-slate-900">
                 {ollamaConnected
                   ? `Ollama متصل${version ? ` · v${version}` : ''} — ${ollama.models.length ? `${ollama.models.length} نموذج مثبّت` : 'لا توجد نماذج مثبّتة بعد'}`
                   : ollama.status === 'checking' ? 'جارٍ فحص Ollama…' : 'Ollama غير متصل على هذا الجهاز'}
               </p>
-              <p className="text-[10px] text-slate-400 mt-0.5 leading-relaxed">
+              <p className="text-[10px] text-slate-500 mt-0.5 leading-relaxed">
                 {ollamaConnected
                   ? `${ollama.models.length ? 'قائمة النماذج منفصلة عن حالة الاتصال.' : 'الاتصال يعمل ويمكنك تنزيل نموذج للبدء.'} يُقرأ مباشرة من ${getEndpoints().ollamaEffective}${getEndpoints().relay ? ' (عبر الجسر)' : ''}`
                   : ollama.error || 'شغّل Ollama واسمح بمنشأ هذا الموقع — التفاصيل في مركز الاتصال.'}
               </p>
             </div>
             {!ollamaConnected && (
-              <button onClick={() => navigate('/status')} className="shrink-0 text-[10.5px] font-semibold px-2.5 py-1.5 rounded-lg btn-primary text-white flex items-center gap-1">
+              <button onClick={() => navigate('/status')} className="shrink-0 text-[10.5px] font-semibold px-2.5 py-1.5 rounded-lg btn-primary text-slate-900 flex items-center gap-1">
                 <Icon name="Wrench" size={11} /> حلّها
               </button>
             )}
@@ -433,7 +433,7 @@ export default function ModelHub() {
                 <button
                   key={c}
                   onClick={() => { navigator.clipboard.writeText(c); pushToast('تم النسخ', 'ok') }}
-                  className="codeblock text-[10px] text-indigo-200 bg-[#060A13] border border-white/[0.07] rounded-lg px-2 py-1.5 hover:border-indigo-400/40 transition-colors text-left ltr"
+                  className="codeblock text-[10px] text-indigo-700 bg-[#f8fafc] border border-black/[0.08] rounded-lg px-2 py-1.5 hover:border-indigo-400/40 transition-colors text-left ltr"
                   dir="ltr"
                 >
                   {c}
@@ -446,7 +446,7 @@ export default function ModelHub() {
             <button
               onClick={runDiag}
               disabled={diagBusy}
-              className="text-[10.5px] px-2.5 py-1.5 rounded-lg border border-indigo-400/30 bg-indigo-500/10 text-indigo-200 hover:bg-indigo-500/20 flex items-center gap-1.5 disabled:opacity-50"
+              className="text-[10.5px] px-2.5 py-1.5 rounded-lg border border-indigo-400/30 bg-indigo-500/10 text-indigo-700 hover:bg-indigo-500/20 flex items-center gap-1.5 disabled:opacity-50"
             >
               {diagBusy ? <Icon name="Loader2" size={11} className="animate-spin" /> : <Icon name="Stethoscope" size={11} />}
               تشخيص دقيق للمشكلة
@@ -457,10 +457,10 @@ export default function ModelHub() {
           </div>
 
           {diag && (
-            <div className="mt-2 rounded-xl border border-white/[0.08] bg-[#060A13]/80 p-2.5">
+            <div className="mt-2 rounded-xl border border-black/[0.08] bg-[#f8fafc]/80 p-2.5">
               <div className="flex items-center gap-1.5 mb-1.5">
-                <Icon name={diag.ok ? 'CheckCircle2' : 'AlertTriangle'} size={12} className={diag.ok ? 'text-emerald-400' : 'text-amber-400'} />
-                <span className="text-[11px] font-bold text-slate-100">
+                <Icon name={diag.ok ? 'CheckCircle2' : 'AlertTriangle'} size={12} className={diag.ok ? 'text-emerald-600' : 'text-amber-600'} />
+                <span className="text-[11px] font-bold text-slate-900">
                   {diag.ok
                     ? (diag.viaBridge ? 'تم الحل عبر جسر التحكم — كل شيء جاهز' : 'الاتصال المباشر يعمل')
                     : diag.corsBlocked ? 'Ollama يعمل، لكن المتصفح يمنع قراءة رده' : 'لم أجد Ollama على هذا الجهاز'}
@@ -469,8 +469,8 @@ export default function ModelHub() {
               <div className="space-y-1">
                 {diag.steps.map((s, i) => (
                   <div key={i} className="flex gap-1.5 text-[10px]">
-                    <Icon name={s.ok ? 'Check' : 'X'} size={9} className={`shrink-0 mt-0.5 ${s.ok ? 'text-emerald-400' : 'text-rose-400'}`} />
-                    <span className="text-slate-400"><span className="text-slate-300">{s.label}: </span>{s.detail}</span>
+                    <Icon name={s.ok ? 'Check' : 'X'} size={9} className={`shrink-0 mt-0.5 ${s.ok ? 'text-emerald-600' : 'text-rose-600'}`} />
+                    <span className="text-slate-500"><span className="text-slate-700">{s.label}: </span>{s.detail}</span>
                   </div>
                 ))}
               </div>
@@ -482,18 +482,18 @@ export default function ModelHub() {
                       key={h}
                       onClick={() => { navigator.clipboard.writeText(h); pushToast('تم النسخ', 'ok') }}
                       dir="ltr"
-                      className="codeblock w-full text-left text-[10px] text-indigo-200 bg-[#04060C] border border-white/[0.07] rounded-lg px-2 py-1.5 hover:border-indigo-400/40 ltr"
+                      className="codeblock w-full text-left text-[10px] text-indigo-700 bg-[#f1f5f9] border border-black/[0.08] rounded-lg px-2 py-1.5 hover:border-indigo-400/40 ltr"
                     >
                       {h}
                     </button>
                   ))}
-                  <p className="text-[9.5px] text-emerald-300/80 leading-relaxed">
+                  <p className="text-[9.5px] text-emerald-700/80 leading-relaxed">
                     الأسهل: شغّل جسر التحكم من مركز التحكم بالكمبيوتر مرة واحدة — يمرّر Ollama تلقائياً بلا أي أمر إضافي.
                   </p>
                 </div>
               )}
               {relayState() === 'active' && (
-                <p className="text-[9.5px] text-emerald-300/80 mt-1.5">التمرير التلقائي عبر الجسر مُفعّل الآن.</p>
+                <p className="text-[9.5px] text-emerald-700/80 mt-1.5">التمرير التلقائي عبر الجسر مُفعّل الآن.</p>
               )}
             </div>
           )}
@@ -502,8 +502,8 @@ export default function ModelHub() {
         {/* ملاءمة الجهاز */}
         <Card className="mb-3" aria-label="ملاءمة النماذج لقدرات الجهاز">
           <div className="flex flex-wrap items-center gap-2 mb-2">
-            <Icon name="Gauge" size={13} className="text-emerald-300" />
-            <h2 className="text-[12px] font-bold text-slate-100">ملاءمة النماذج لجهازك</h2>
+            <Icon name="Gauge" size={13} className="text-emerald-700" />
+            <h2 className="text-[12px] font-bold text-slate-900">ملاءمة النماذج لجهازك</h2>
             <span className={`chip ${hasDevice ? 'chip-on' : ''}`}>{hasDevice ? (device.source === 'bridge' ? 'بيانات حقيقية من الجهاز' : 'بيانات المتصفح التقريبية') : 'جهاز غير مكتشف بعد'}</span>
             <div className="flex-1" />
             <div className="flex items-center gap-1" role="group" aria-label="وضع الذاكرة">
@@ -512,7 +512,7 @@ export default function ModelHub() {
                   key={id}
                   onClick={() => changeMemMode(id)}
                   aria-pressed={memMode === id}
-                  className={`text-[9.5px] px-2 py-1 rounded-lg border ${memMode === id ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-100' : 'border-white/[0.07] text-slate-400 hover:bg-white/[0.05]'}`}
+                  className={`text-[9.5px] px-2 py-1 rounded-lg border ${memMode === id ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-700' : 'border-black/[0.08] text-slate-500 hover:bg-black/[0.05]'}`}
                 >
                   {m.label}
                 </button>
@@ -520,29 +520,29 @@ export default function ModelHub() {
             </div>
           </div>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-1.5 text-[10.5px]">
-            <div className="rounded-lg bg-white/[0.03] border border-white/[0.06] px-2 py-1.5"><span className="text-slate-500 block text-[9px]">المعالج</span><b className="text-slate-100">{device.cores ? `‎${device.cores}‎ خيطًا` : '—'}</b>{device.cpuName ? <span className="block text-[9px] text-slate-500 truncate" title={device.cpuName}>{device.cpuName}</span> : null}</div>
-            <div className="rounded-lg bg-white/[0.03] border border-white/[0.06] px-2 py-1.5"><span className="text-slate-500 block text-[9px]">الذاكرة (RAM)</span><b className="text-slate-100">{device.ramGB ? `‎${device.ramGB}‎ ج.ب كلّية` : '—'}</b>{device.freeRamGB != null ? <span className="block text-[9px] text-slate-500">حر الآن ‎{device.freeRamGB}‎ ج.ب</span> : null}</div>
-            <div className="rounded-lg bg-white/[0.03] border border-white/[0.06] px-2 py-1.5"><span className="text-slate-500 block text-[9px]">كرت الشاشة</span><b className="text-slate-100 truncate block" title={device.gpuName || ''}>{device.gpuName || '—'}</b>{device.vramGB ? <span className="block text-[9px] text-slate-500">VRAM ‏‎{device.vramGB}‎ ج.ب{device.freeVramGB != null ? ` · حر ‎${device.freeVramGB}‎ ج.ب` : ''}</span> : null}</div>
-            <div className="rounded-lg bg-white/[0.03] border border-white/[0.06] px-2 py-1.5"><span className="text-slate-500 block text-[9px]">آخر اكتشاف</span><b className="text-slate-100">{device.probedAt ? new Date(device.probedAt).toLocaleString('ar-EG-u-nu-latn') : '—'}</b><span className="block text-[9px] text-slate-500">{MEMORY_MODES[memMode].desc}</span></div>
+            <div className="rounded-lg bg-black/[0.05] border border-black/[0.08] px-2 py-1.5"><span className="text-slate-500 block text-[9px]">المعالج</span><b className="text-slate-900">{device.cores ? `‎${device.cores}‎ خيطًا` : '—'}</b>{device.cpuName ? <span className="block text-[9px] text-slate-500 truncate" title={device.cpuName}>{device.cpuName}</span> : null}</div>
+            <div className="rounded-lg bg-black/[0.05] border border-black/[0.08] px-2 py-1.5"><span className="text-slate-500 block text-[9px]">الذاكرة (RAM)</span><b className="text-slate-900">{device.ramGB ? `‎${device.ramGB}‎ ج.ب كلّية` : '—'}</b>{device.freeRamGB != null ? <span className="block text-[9px] text-slate-500">حر الآن ‎{device.freeRamGB}‎ ج.ب</span> : null}</div>
+            <div className="rounded-lg bg-black/[0.05] border border-black/[0.08] px-2 py-1.5"><span className="text-slate-500 block text-[9px]">كرت الشاشة</span><b className="text-slate-900 truncate block" title={device.gpuName || ''}>{device.gpuName || '—'}</b>{device.vramGB ? <span className="block text-[9px] text-slate-500">VRAM ‏‎{device.vramGB}‎ ج.ب{device.freeVramGB != null ? ` · حر ‎${device.freeVramGB}‎ ج.ب` : ''}</span> : null}</div>
+            <div className="rounded-lg bg-black/[0.05] border border-black/[0.08] px-2 py-1.5"><span className="text-slate-500 block text-[9px]">آخر اكتشاف</span><b className="text-slate-900">{device.probedAt ? new Date(device.probedAt).toLocaleString('ar-EG-u-nu-latn') : '—'}</b><span className="block text-[9px] text-slate-500">{MEMORY_MODES[memMode].desc}</span></div>
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            <button onClick={detectDevice} disabled={deviceBusy} className="text-[10.5px] px-2.5 py-1.5 rounded-lg border border-emerald-400/30 bg-emerald-500/10 text-emerald-100 hover:bg-emerald-500/20 flex items-center gap-1.5 disabled:opacity-50">
+            <button onClick={detectDevice} disabled={deviceBusy} className="text-[10.5px] px-2.5 py-1.5 rounded-lg border border-emerald-400/30 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 flex items-center gap-1.5 disabled:opacity-50">
               {deviceBusy ? <Icon name="Loader2" size={11} className="animate-spin" /> : <Icon name="Cpu" size={11} />} اكتشاف قدرات الجهاز
             </button>
-            <button onClick={() => applyRecommendation()} disabled={!ollama.models.length} className="text-[10.5px] px-2.5 py-1.5 rounded-lg btn-primary text-white font-semibold flex items-center gap-1.5 disabled:opacity-40">
+            <button onClick={() => applyRecommendation()} disabled={!ollama.models.length} className="text-[10.5px] px-2.5 py-1.5 rounded-lg btn-primary text-slate-900 font-semibold flex items-center gap-1.5 disabled:opacity-40">
               <Icon name="Sparkles" size={11} /> اختر الأنسب لجهازي تلقائيًا
             </button>
-            <button onClick={freeNow} className="text-[10.5px] px-2.5 py-1.5 rounded-lg border border-amber-400/30 bg-amber-500/10 text-amber-100 hover:bg-amber-500/20 flex items-center gap-1.5">
+            <button onClick={freeNow} className="text-[10.5px] px-2.5 py-1.5 rounded-lg border border-amber-400/30 bg-amber-500/10 text-amber-700 hover:bg-amber-500/20 flex items-center gap-1.5">
               <Icon name="Trash2" size={11} /> تفريغ ذاكرة النماذج الآن
             </button>
-            <button onClick={measureLatency} disabled={latencyBusy} className="text-[10.5px] px-2.5 py-1.5 rounded-lg border border-sky-400/30 bg-sky-500/10 text-sky-100 hover:bg-sky-500/20 flex items-center gap-1.5 disabled:opacity-50">
+            <button onClick={measureLatency} disabled={latencyBusy} className="text-[10.5px] px-2.5 py-1.5 rounded-lg border border-sky-400/30 bg-sky-500/10 text-sky-700 hover:bg-sky-500/20 flex items-center gap-1.5 disabled:opacity-50">
               {latencyBusy ? <Icon name="Loader2" size={11} className="animate-spin" /> : <Icon name="Timer" size={11} />} قياس زمن استجابة النموذج الحالي
             </button>
-            {latencyText && <span className="w-full text-[10px] text-sky-200" role="status">{latencyText}</span>}
+            {latencyText && <span className="w-full text-[10px] text-sky-700" role="status">{latencyText}</span>}
             <span className="text-[9.5px] text-slate-500">يختار أكبر نموذج مثبّت يتسع بأمان في ذاكرتك، ويضبط طول السياق معه. التقدير محافظ ويتغير مع البرامج المفتوحة (ComfyUI/الألعاب).</span>
           </div>
           {currentAssessment && (currentAssessment.tier === 'tight' || currentAssessment.tier === 'risk' || currentAssessment.tier === 'reduced') && (
-            <p className="mt-2 rounded-lg border border-amber-400/30 bg-amber-500/[0.08] px-2.5 py-1.5 text-[10.5px] text-amber-100" role="alert">
+            <p className="mt-2 rounded-lg border border-amber-400/30 bg-amber-500/[0.08] px-2.5 py-1.5 text-[10.5px] text-amber-700" role="alert">
               النموذج الحالي ‎{settings.localModel}‎ ‎{FIT_TIERS[currentAssessment.tier].label}‎ — {currentAssessment.reason}
             </p>
           )}
@@ -551,19 +551,19 @@ export default function ModelHub() {
         {(activePulls.length > 0 || failedPulls.length > 0 || cancelledPulls.length > 0) && (
           <Card className="mb-3">
             <div className="flex flex-wrap items-center gap-2 mb-2">
-              <Icon name="Download" size={13} className="text-amber-300" />
-              <h2 className="text-[12px] font-bold text-slate-100">طابور التنزيلات</h2>
+              <Icon name="Download" size={13} className="text-amber-700" />
+              <h2 className="text-[12px] font-bold text-slate-900">طابور التنزيلات</h2>
               <span className="chip">{activePulls.length} جارٍ · {failedPulls.length} فشل · {cancelledPulls.length} ملغى</span>
               <div className="flex-1" />
               {activePulls.length > 0 && (
-                <button onClick={cancelAll} className="text-[10px] text-rose-300 hover:text-rose-200 border border-rose-400/25 bg-rose-500/10 px-2 py-1 rounded-lg">
+                <button onClick={cancelAll} className="text-[10px] text-rose-600 hover:text-rose-600 border border-rose-400/25 bg-rose-500/10 px-2 py-1 rounded-lg">
                   إلغاء الكل
                 </button>
               )}
               {failedPulls.length + cancelledPulls.length > 0 && (
                 <button
                   onClick={() => [...failedPulls, ...cancelledPulls].forEach(([name, p]) => retryPull(name, { title: p.title }))}
-                  className="text-[10px] text-indigo-300 hover:text-indigo-200 border border-indigo-400/25 bg-indigo-500/10 px-2 py-1 rounded-lg"
+                  className="text-[10px] text-indigo-700 hover:text-indigo-700 border border-indigo-400/25 bg-indigo-500/10 px-2 py-1 rounded-lg"
                 >
                   إعادة المحاولة للمتوقف
                 </button>
@@ -573,7 +573,7 @@ export default function ModelHub() {
               {[...activePulls, ...failedPulls, ...cancelledPulls].map(([name, p]) => (
                 <div key={name}>
                   <div className="flex items-center gap-1.5 mb-0.5">
-                    <span className="text-[10px] text-slate-300 truncate ltr flex-1 text-right" dir="ltr">{name}</span>
+                    <span className="text-[10px] text-slate-700 truncate ltr flex-1 text-right" dir="ltr">{name}</span>
                     <span className="text-[9px] text-slate-500 shrink-0">{p.active ? `${p.percent || 0}%` : p.cancelled ? 'ملغى' : 'فشل'}</span>
                   </div>
                   <PullBar pull={p} onCancel={() => cancelPull(name)} onRetry={() => retryPull(name, { title: p.title })} />
@@ -590,8 +590,8 @@ export default function ModelHub() {
         {/* تنزيل بنموذج مخصص */}
         <Card className="mb-3">
           <div className="flex items-center gap-2 mb-2">
-            <Icon name="Download" size={13} className="text-indigo-300" />
-            <h2 className="text-[12px] font-bold text-slate-100">تنزيل أي نموذج بالاسم</h2>
+            <Icon name="Download" size={13} className="text-indigo-700" />
+            <h2 className="text-[12px] font-bold text-slate-900">تنزيل أي نموذج بالاسم</h2>
             <span className="text-[9.5px] text-slate-500 ms-auto">من مكتبة Ollama</span>
           </div>
           <div className="flex gap-1.5">
@@ -602,12 +602,12 @@ export default function ModelHub() {
               onKeyDown={(e) => { if (e.key === 'Enter') startPull(customName, { autoSelect: true }) }}
               placeholder="mistral:7b أو qwen2.5:14b أو أي اسم بالوسم"
               dir="ltr"
-              className="field rounded-lg flex-1 px-2.5 py-2 text-[11.5px] text-slate-100 outline-none ltr text-left"
+              className="field rounded-lg flex-1 px-2.5 py-2 text-[11.5px] text-slate-900 outline-none ltr text-left"
             />
             <button
               onClick={() => startPull(customName, { autoSelect: true })}
               disabled={!customName.trim() || (activePulls.length >= MAX_CONCURRENT_PULLS && !pulls[customName.trim()]?.active)}
-              className="btn-primary text-white text-[11px] font-semibold px-3 rounded-lg flex items-center gap-1 disabled:opacity-40"
+              className="btn-primary text-slate-900 text-[11px] font-semibold px-3 rounded-lg flex items-center gap-1 disabled:opacity-40"
             >
               <Icon name="Download" size={11} /> تنزيل
             </button>
@@ -624,8 +624,8 @@ export default function ModelHub() {
         {/* المثبّتة */}
         <Card className="mb-3">
           <div className="flex flex-wrap items-center gap-2 mb-2">
-            <h2 className="text-[12px] font-bold text-slate-100 flex items-center gap-1.5">
-              <Icon name="Check" size={13} className="text-emerald-300" /> النماذج المثبّتة
+            <h2 className="text-[12px] font-bold text-slate-900 flex items-center gap-1.5">
+              <Icon name="Check" size={13} className="text-emerald-700" /> النماذج المثبّتة
             </h2>
             <span className="chip">{ollama.models.length}</span>
             <div className="flex-1" />
@@ -636,13 +636,13 @@ export default function ModelHub() {
                 aria-label="البحث في النماذج المثبّتة"
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="بحث…"
-                className="bg-transparent outline-none w-full text-[11px] text-slate-200 placeholder:text-slate-500"
+                className="bg-transparent outline-none w-full text-[11px] text-slate-800 placeholder:text-slate-500"
               />
             </div>
             <select
               value={sort}
               onChange={(e) => setSort(e.target.value)}
-              className="field rounded-lg px-1.5 py-1 text-[10.5px] text-slate-300 bg-[#060A13] outline-none"
+              className="field rounded-lg px-1.5 py-1 text-[10.5px] text-slate-700 bg-[#f8fafc] outline-none"
             >
               <option value="name">بالاسم</option>
               <option value="size">بالحجم</option>
@@ -652,14 +652,14 @@ export default function ModelHub() {
 
           {ollama.models.length === 0 ? (
             <div className="text-center py-7">
-              <div className="w-12 h-12 rounded-2xl border border-white/10 bg-white/[0.03] flex items-center justify-center mx-auto mb-2">
+              <div className="w-12 h-12 rounded-2xl border border-black/10 bg-black/[0.05] flex items-center justify-center mx-auto mb-2">
                 <Icon name="Cpu" size={20} className="text-slate-600" />
               </div>
-              <p className="text-[11.5px] text-slate-300 font-semibold">لا نماذج مثبّتة بعد</p>
+              <p className="text-[11.5px] text-slate-700 font-semibold">لا نماذج مثبّتة بعد</p>
               <p className="text-[10px] text-slate-500 mt-1 max-w-[300px] mx-auto leading-relaxed">
-                ابدأ بنموذج خفيف مثل <span dir="ltr" className="ltr text-indigo-300">llama3.2:3b</span> — أقل من ٢ ج.ب ويعمل على معظم الأجهزة.
+                ابدأ بنموذج خفيف مثل <span dir="ltr" className="ltr text-indigo-700">llama3.2:3b</span> — أقل من ٢ ج.ب ويعمل على معظم الأجهزة.
               </p>
-              <button onClick={() => startPull('llama3.2:3b', { autoSelect: true })} className="mt-2.5 btn-primary text-white text-[11px] font-semibold px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5">
+              <button onClick={() => startPull('llama3.2:3b', { autoSelect: true })} className="mt-2.5 btn-primary text-slate-900 text-[11px] font-semibold px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5">
                 <Icon name="Download" size={11} /> تنزيل نموذج البداية
               </button>
             </div>
@@ -672,12 +672,12 @@ export default function ModelHub() {
                 const inRam = loaded.find((l) => l.name === m.name)
                 const fitA = assessModel(m, device, { numCtx: settings.numCtx, mode: memMode })
                 return (
-                  <div key={m.name} className="group flex items-center gap-2 px-2.5 py-2 rounded-xl border border-white/[0.06] bg-white/[0.02] hover:bg-white/[0.04] transition-colors">
-                    <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border ${isActive ? 'bg-indigo-500/20 border-indigo-400/30 text-indigo-300' : 'bg-white/[0.04] border-white/[0.07] text-slate-400'}`}>
+                  <div key={m.name} className="group flex items-center gap-2 px-2.5 py-2 rounded-xl border border-black/[0.08] bg-black/[0.05] hover:bg-black/[0.05] transition-colors">
+                    <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border ${isActive ? 'bg-indigo-500/20 border-indigo-400/30 text-indigo-700' : 'bg-black/[0.05] border-black/[0.08] text-slate-500'}`}>
                       <Icon name="Cpu" size={13} />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="text-[11.5px] font-semibold text-slate-100 truncate ltr text-right" dir="ltr">{m.name}</p>
+                      <p className="text-[11.5px] font-semibold text-slate-900 truncate ltr text-right" dir="ltr">{m.name}</p>
                       <p className="text-[9.5px] text-slate-500">
                         {formatBytes(m.size)}
                         {m.params ? ` · ${m.params}` : ''}
@@ -690,13 +690,13 @@ export default function ModelHub() {
                     {hasDevice && fitChip(fitA)}
                     {isActive && <span className="chip chip-accent">نشط</span>}
                     {inRam && (
-                      <button onClick={() => unload(m.name)} className="p-1.5 rounded-lg text-slate-500 hover:text-amber-300 hover:bg-amber-500/10" title="تحرير من الذاكرة" aria-label={`تحرير ${m.name} من الذاكرة`}>
+                      <button onClick={() => unload(m.name)} className="p-1.5 rounded-lg text-slate-500 hover:text-amber-700 hover:bg-amber-500/10" title="تحرير من الذاكرة" aria-label={`تحرير ${m.name} من الذاكرة`}>
                         <Icon name="Power" size={12} />
                       </button>
                     )}
                     <button
                       onClick={() => { navigator.clipboard.writeText(m.name); pushToast('نُسخ اسم النموذج', 'ok') }}
-                      className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.07] opacity-0 group-hover:opacity-100"
+                      className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-black/[0.05] opacity-0 group-hover:opacity-100"
                       title="نسخ الاسم"
                       aria-label={`نسخ اسم ${m.name}`}
                     >
@@ -705,7 +705,7 @@ export default function ModelHub() {
                     <button
                       onClick={() => selectModelSafe(m)}
                       disabled={isActive}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-300 hover:bg-indigo-500/10 disabled:opacity-30"
+                      className="p-1.5 rounded-lg text-slate-500 hover:text-indigo-700 hover:bg-indigo-500/10 disabled:opacity-30"
                       title="استخدام"
                       aria-label={`استخدام ${m.name}`}
                     >
@@ -714,13 +714,13 @@ export default function ModelHub() {
                     {confirmDelete === m.name ? (
                       <div role="group" aria-label={`تأكيد حذف ${m.name}`} className="flex items-center gap-1">
                         <span className="sr-only">سيُحذف النموذج نهائياً من القرص: {m.name}</span>
-                        <button onClick={() => removeModel(m.name)} className="text-[9.5px] px-1.5 py-1 rounded bg-rose-500/25 text-rose-200 hover:bg-rose-500/40" aria-label={`تأكيد حذف ${m.name} من القرص`}>حذف</button>
-                        <button onClick={() => setConfirmDelete(null)} className="text-[9.5px] px-1.5 py-1 rounded bg-white/10 text-slate-300">إلغاء</button>
+                        <button onClick={() => removeModel(m.name)} className="text-[9.5px] px-1.5 py-1 rounded bg-rose-500/25 text-rose-600 hover:bg-rose-500/40" aria-label={`تأكيد حذف ${m.name} من القرص`}>حذف</button>
+                        <button onClick={() => setConfirmDelete(null)} className="text-[9.5px] px-1.5 py-1 rounded bg-black/[0.06] text-slate-700">إلغاء</button>
                       </div>
                     ) : (
                       <button
                         onClick={() => setConfirmDelete(m.name)}
-                        className="p-1.5 rounded-lg text-slate-500 hover:text-rose-300 hover:bg-rose-500/10"
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-500/10"
                         title="حذف من القرص"
                         aria-label={`حذف ${m.name} من القرص`}
                       >
@@ -737,8 +737,8 @@ export default function ModelHub() {
         {/* الكتالوج */}
         <Card>
           <div className="flex flex-wrap items-center gap-1.5 mb-2">
-            <h2 className="text-[12px] font-bold text-slate-100 flex items-center gap-1.5">
-              <Icon name="Download" size={13} className="text-indigo-300" /> كتالوج النماذج
+            <h2 className="text-[12px] font-bold text-slate-900 flex items-center gap-1.5">
+              <Icon name="Download" size={13} className="text-indigo-700" /> كتالوج النماذج
             </h2>
             <div className="field rounded-lg flex items-center gap-1.5 px-2 py-1 w-[140px] sm:w-[180px]">
               <Icon name="Search" size={11} className="text-slate-500 shrink-0" />
@@ -747,7 +747,7 @@ export default function ModelHub() {
                 onChange={(e) => setCatalogQuery(e.target.value)}
                 aria-label="البحث في كتالوج النماذج"
                 placeholder="بحث في الكتالوج…"
-                className="bg-transparent outline-none w-full text-[11px] text-slate-200 placeholder:text-slate-500"
+                className="bg-transparent outline-none w-full text-[11px] text-slate-800 placeholder:text-slate-500"
               />
             </div>
             <div className="flex-1" />
@@ -757,7 +757,7 @@ export default function ModelHub() {
                   key={t}
                   onClick={() => setTag(t)}
                   aria-pressed={tag === t}
-                  className={`shrink-0 text-[10px] px-2 py-1 rounded-lg border transition-colors ${tag === t ? 'border-indigo-400/40 bg-indigo-500/15 text-indigo-200' : 'border-white/[0.07] text-slate-400 hover:bg-white/[0.05]'}`}
+                  className={`shrink-0 text-[10px] px-2 py-1 rounded-lg border transition-colors ${tag === t ? 'border-indigo-400/40 bg-indigo-500/15 text-indigo-700' : 'border-black/[0.08] text-slate-500 hover:bg-black/[0.05]'}`}
                 >
                   {t}
                 </button>
@@ -773,18 +773,18 @@ export default function ModelHub() {
               const installed = isInstalled(c.name)
               const fitA = assessModel({ name: c.name, gb: c.gb }, device, { numCtx: settings.numCtx, mode: memMode })
               return (
-                <div key={c.name} className="rounded-xl border border-white/[0.07] bg-white/[0.025] p-2.5 flex flex-col">
+                <div key={c.name} className="rounded-xl border border-black/[0.08] bg-white/[0.025] p-2.5 flex flex-col">
                   <div className="flex items-start gap-1.5">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-[11.5px] font-bold text-slate-100">{c.title}</span>
+                        <span className="text-[11.5px] font-bold text-slate-900">{c.title}</span>
                         <span className="chip chip-accent">{c.tag}</span>
                       </div>
                       <p className="text-[9.5px] text-slate-500 mt-0.5 ltr text-right" dir="ltr">{c.name}</p>
                     </div>
-                    {installed && <Icon name="Check" size={13} className="text-emerald-400 shrink-0" />}
+                    {installed && <Icon name="Check" size={13} className="text-emerald-600 shrink-0" />}
                   </div>
-                  <p className="text-[10px] text-slate-400 leading-relaxed mt-1.5 flex-1">{c.desc}</p>
+                  <p className="text-[10px] text-slate-500 leading-relaxed mt-1.5 flex-1">{c.desc}</p>
                   <div className="flex items-center gap-1.5 mt-1.5 mb-1.5">
                     <span className="chip" title="حجم تقريبي للتنزيل"><Icon name="HardDrive" size={8} /> نحو {c.gb} ج.ب</span>
                     <span className="chip" title="تقدير تقريبي لذاكرة التشغيل؛ يتغير بحسب التكميم والسياق"><Icon name="Cpu" size={8} /> RAM نحو {c.ram}</span>
@@ -804,7 +804,7 @@ export default function ModelHub() {
                         startPull(c.name, { title: c.title, skipFitConfirm: true })
                       }}
                       disabled={installed || (activePulls.length >= MAX_CONCURRENT_PULLS && !pull?.active)}
-                      className={`w-full py-1.5 rounded-lg text-[10.5px] font-semibold flex items-center justify-center gap-1 transition-all ${installed ? 'bg-white/[0.04] text-slate-500 cursor-default' : 'btn-primary text-white'}`}
+                      className={`w-full py-1.5 rounded-lg text-[10.5px] font-semibold flex items-center justify-center gap-1 transition-all ${installed ? 'bg-black/[0.05] text-slate-500 cursor-default' : 'btn-primary text-slate-900'}`}
                     >
                       <Icon name={installed ? 'Check' : 'Download'} size={11} />
                       {installed ? 'مثبّت' : 'تنزيل النموذج'}
@@ -820,9 +820,9 @@ export default function ModelHub() {
             تقدير الذاكرة المعروض تقريبي ويتغير بحسب التكميم وطول السياق والإعدادات؛ لا يضمن ملاءمة النموذج لكل جهاز.
           </p>
 
-          <div className="mt-2.5 rounded-xl border border-white/[0.07] bg-[#060A13]/60 p-2.5">
-            <p className="text-[10.5px] font-bold text-slate-200 mb-1.5 flex items-center gap-1.5">
-              <Icon name="Info" size={11} className="text-amber-300" /> لماذا لا يتنزّل النموذج؟
+          <div className="mt-2.5 rounded-xl border border-black/[0.08] bg-[#f8fafc]/60 p-2.5">
+            <p className="text-[10.5px] font-bold text-slate-800 mb-1.5 flex items-center gap-1.5">
+              <Icon name="Info" size={11} className="text-amber-700" /> لماذا لا يتنزّل النموذج؟
             </p>
             <ul className="space-y-1">
               {[
@@ -831,8 +831,8 @@ export default function ModelHub() {
                 'Ollama مغلق — تحقق من ظهور أيقونته بجانب الساعة ثم أعد الفحص.',
                 'الشبكة تنقطع أثناء التنزيل الكبير — أعد المحاولة أو نزّل نموذجاً أصغر.',
               ].map((t) => (
-                <li key={t} className="text-[9.5px] text-slate-400 leading-relaxed flex gap-1.5">
-                  <span className="text-indigo-400 shrink-0">•</span>
+                <li key={t} className="text-[9.5px] text-slate-500 leading-relaxed flex gap-1.5">
+                  <span className="text-indigo-600 shrink-0">•</span>
                   <span className="flex-1">{t}</span>
                 </li>
               ))}
@@ -842,21 +842,21 @@ export default function ModelHub() {
 
         {/* السحابة */}
         <Card className="mt-3">
-          <h2 className="text-[12px] font-bold text-slate-100 mb-2 flex items-center gap-1.5">
-            <Icon name="Cloud" size={13} className="text-sky-300" /> النماذج السحابية
+          <h2 className="text-[12px] font-bold text-slate-900 mb-2 flex items-center gap-1.5">
+            <Icon name="Cloud" size={13} className="text-sky-700" /> النماذج السحابية
           </h2>
-          <div className={`rounded-xl border p-2.5 flex items-center gap-2 ${settings.provider === 'cloudkey' && settings.cloudProvider === 'puter' ? 'border-sky-400/30 bg-sky-400/[0.08]' : 'border-white/[0.07] bg-white/[0.02]'}`}>
-            <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-sky-500/30 to-indigo-500/20 border border-white/10 flex items-center justify-center shrink-0">
-              <Icon name="Cloud" size={14} className="text-sky-300" />
+          <div className={`rounded-xl border p-2.5 flex items-center gap-2 ${settings.provider === 'cloudkey' && settings.cloudProvider === 'puter' ? 'border-sky-400/30 bg-sky-400/[0.08]' : 'border-black/[0.08] bg-black/[0.05]'}`}>
+            <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-sky-500/30 to-indigo-500/20 border border-black/10 flex items-center justify-center shrink-0">
+              <Icon name="Cloud" size={14} className="text-sky-700" />
             </span>
             <div className="min-w-0 flex-1">
-              <p className="text-[11.5px] font-bold text-slate-100">السحابي المجاني · Puter</p>
-              <p className="text-[9.5px] text-slate-400">أكثر من 500 نموذج مجانًا بتوكن حساب Puter الخاص بك — يُحفظ في متصفحك فقط، أو استخدم «مفتاحي» مع مزوّدك الخاص.</p>
+              <p className="text-[11.5px] font-bold text-slate-900">السحابي المجاني · Puter</p>
+              <p className="text-[9.5px] text-slate-500">أكثر من 500 نموذج مجانًا بتوكن حساب Puter الخاص بك — يُحفظ في متصفحك فقط، أو استخدم «مفتاحي» مع مزوّدك الخاص.</p>
             </div>
             {settings.provider === 'cloudkey' && settings.cloudProvider === 'puter' ? (
               <span className="chip chip-on">نشط</span>
             ) : (
-              <button onClick={() => setSettings({ provider: 'cloudkey', cloudProvider: 'puter', cloudModel: 'gpt-4o-mini' })} className="text-[10px] px-2 py-1 rounded-lg btn-primary text-white font-semibold">
+              <button onClick={() => setSettings({ provider: 'cloudkey', cloudProvider: 'puter', cloudModel: 'gpt-4o-mini' })} className="text-[10px] px-2 py-1 rounded-lg btn-primary text-slate-900 font-semibold">
                 استخدام
               </button>
             )}
@@ -878,13 +878,13 @@ function PullBar({ pull, onCancel, onRetry }) {
   return (
     <div className="mt-1" aria-live="polite">
       <div className="flex items-center justify-between text-[9.5px] mb-1 gap-1">
-        <span className={`truncate ${err ? 'text-rose-300' : done ? 'text-emerald-300' : 'text-slate-400'}`}>
+        <span className={`truncate ${err ? 'text-rose-600' : done ? 'text-emerald-700' : 'text-slate-500'}`}>
           {pull.error || (pull.status === 'success' ? 'اكتمل' : pull.status)}
           {pull.total ? ` — ${formatBytes(pull.completed)} / ${formatBytes(pull.total)}` : ''}
         </span>
-        <span className="font-mono text-indigo-300 shrink-0">{pull.percent || 0}%</span>
+        <span className="font-mono text-indigo-700 shrink-0">{pull.percent || 0}%</span>
       </div>
-      {!!pull.hint && <p className="text-[9px] text-amber-200/80 leading-relaxed mb-1" role="alert">{pull.hint}</p>}
+      {!!pull.hint && <p className="text-[9px] text-amber-700/80 leading-relaxed mb-1" role="alert">{pull.hint}</p>}
       <div className="bar" role="progressbar" aria-label={`تقدم تنزيل ${pull.title || 'النموذج'}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.max(0, pull.percent || 0))}>
         <span style={{ width: `${Math.max(pull.percent || 0, 2)}%`, backgroundImage: err ? 'none' : undefined, backgroundColor: err ? '#E11D48' : undefined }} />
       </div>
@@ -893,12 +893,12 @@ function PullBar({ pull, onCancel, onRetry }) {
           {pull.active && pull.speed ? `${formatSpeed(pull.speed)} · متبقٍ ${formatEta(pull.eta)}` : pull.active ? 'جارٍ الاتصال…' : ''}
         </span>
         {pull.active && (
-          <button onClick={onCancel} className="text-[9.5px] text-rose-300 hover:text-rose-200 flex items-center gap-1">
+          <button onClick={onCancel} className="text-[9.5px] text-rose-600 hover:text-rose-600 flex items-center gap-1">
             <Icon name="X" size={9} /> إلغاء
           </button>
         )}
         {(err || pull.cancelled) && onRetry && (
-          <button onClick={onRetry} className="text-[9.5px] text-indigo-300 hover:text-indigo-200 flex items-center gap-1">
+          <button onClick={onRetry} className="text-[9.5px] text-indigo-700 hover:text-indigo-700 flex items-center gap-1">
             <Icon name="RefreshCw" size={9} /> إعادة المحاولة
           </button>
         )}

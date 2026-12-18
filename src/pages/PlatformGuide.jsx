@@ -126,15 +126,15 @@ const SHORTCUTS = [
   { keys: 'Esc', label: 'إغلاق نافذة أو إيقاف التوليد؛ يعتمد السلوك على السياق' },
 ]
 
-function Card({ icon, title, desc, children, tone = 'text-indigo-300' }) {
+function Card({ icon, title, desc, children, tone = 'text-indigo-700' }) {
   return (
-    <section className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-3 md:p-4">
+    <section className="rounded-2xl border border-black/[0.08] bg-white/[0.025] p-3 md:p-4">
       <div className="flex items-center gap-2 mb-2">
         <Icon name={icon} size={13} className={tone} />
-        <h2 className="text-[12.5px] font-bold text-slate-100 flex-1 min-w-0 truncate">{title}</h2>
+        <h2 className="text-[12.5px] font-bold text-slate-900 flex-1 min-w-0 truncate">{title}</h2>
         {children}
       </div>
-      {desc && <p className="text-[10.5px] text-slate-400 leading-relaxed">{desc}</p>}
+      {desc && <p className="text-[10.5px] text-slate-500 leading-relaxed">{desc}</p>}
     </section>
   )
 }
@@ -175,18 +175,18 @@ export default function PlatformGuide() {
       <div className="max-w-6xl mx-auto px-3 md:px-6 py-4 pb-[calc(env(safe-area-inset-bottom,0px)+30px)]">
         <div className="flex items-start justify-between gap-3 mb-3">
           <div className="min-w-0">
-            <h1 className="text-lg md:text-xl font-extrabold text-white flex items-center gap-2">
+            <h1 className="text-lg md:text-xl font-extrabold text-slate-900 flex items-center gap-2">
               <span className="w-8 h-8 rounded-xl grad-primary flex items-center justify-center shrink-0">
-                <Icon name="BookOpen" size={16} className="text-white" />
+                <Icon name="BookOpen" size={16} className="text-slate-900" />
               </span>
               دليل المنصة
             </h1>
-            <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">
+            <p className="text-[11px] text-slate-500 mt-1.5 leading-relaxed">
               كل ما يحتويه التطبيق في مكان واحد: الأقسام، القدرات ({CAPABILITY_COUNT})، النماذج، الاتصال، والحدود الصريحة.
             </p>
           </div>
-          <div className="shrink-0 text-center rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-1.5">
-            <p className="text-[15px] font-extrabold text-indigo-300 leading-none">{CAPABILITY_COUNT}</p>
+          <div className="shrink-0 text-center rounded-xl border border-black/[0.08] bg-black/[0.05] px-3 py-1.5">
+            <p className="text-[15px] font-extrabold text-indigo-700 leading-none">{CAPABILITY_COUNT}</p>
             <p className="text-[8.5px] text-slate-500 mt-0.5">قدرة</p>
           </div>
         </div>
@@ -194,11 +194,11 @@ export default function PlatformGuide() {
         {/* اسم المستخدم */}
         <div className="rounded-2xl border border-indigo-400/25 bg-indigo-500/[0.07] p-3 mb-3">
           <div className="flex items-center gap-2 mb-1.5">
-            <Icon name="UserCheck" size={13} className="text-indigo-300" />
-            <span className="text-[11.5px] font-bold text-slate-100 flex-1">من أنت؟</span>
+            <Icon name="UserCheck" size={13} className="text-indigo-700" />
+            <span className="text-[11.5px] font-bold text-slate-900 flex-1">من أنت؟</span>
             {settings.userName && <span className="chip">المساعد يعرف اسمك</span>}
           </div>
-          <p className="text-[10.5px] text-slate-400 leading-relaxed mb-2">
+          <p className="text-[10.5px] text-slate-500 leading-relaxed mb-2">
             اكتب اسمك ليستخدمه المساعد في مخاطبتك؛ يُحفظ الاسم ضمن إعدادات التطبيق.
           </p>
           <div className="flex gap-1.5">
@@ -208,9 +208,9 @@ export default function PlatformGuide() {
               onChange={(e) => setName(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') saveName() }}
               placeholder="اسمك أو اسم فريقك"
-              className="field rounded-lg flex-1 px-2.5 py-1.5 text-[11.5px] text-slate-100 outline-none"
+              className="field rounded-lg flex-1 px-2.5 py-1.5 text-[11.5px] text-slate-900 outline-none"
             />
-            <button type="button" onClick={saveName} className="btn-primary text-white text-[11px] font-semibold px-3 rounded-lg flex items-center gap-1">
+            <button type="button" onClick={saveName} className="btn-primary text-slate-900 text-[11px] font-semibold px-3 rounded-lg flex items-center gap-1">
               <Icon name="Save" size={11} /> حفظ
             </button>
           </div>
@@ -225,17 +225,17 @@ export default function PlatformGuide() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="ابحث في القدرات وأوصافها والأقسام… (مثال: اختبار، طقس، ترجمة)"
-            className="bg-transparent outline-none w-full text-[12px] text-slate-200"
+            className="bg-transparent outline-none w-full text-[12px] text-slate-800"
           />
           {query && (
-            <button type="button" aria-label="مسح البحث" onClick={() => setQuery('')} className="text-slate-500 hover:text-slate-300 shrink-0">
+            <button type="button" aria-label="مسح البحث" onClick={() => setQuery('')} className="text-slate-500 hover:text-slate-700 shrink-0">
               <Icon name="X" size={12} />
             </button>
           )}
         </div>
 
         {q && (
-          <section className="rounded-2xl border border-white/[0.08] bg-white/[0.02] p-3 mb-3">
+          <section className="rounded-2xl border border-black/[0.08] bg-black/[0.05] p-3 mb-3">
             <p className="section-label mb-1.5" aria-live="polite">
               قدرات مطابقة: {caps.length}{caps.length > 40 ? ' (تُعرض أول ٤٠ نتيجة)' : ''}
             </p>
@@ -250,7 +250,7 @@ export default function PlatformGuide() {
                     onClick={() => navigate('/chat')}
                     aria-label={`افتح المحادثة لاستخدام «${c.title}»؛ اختر القدرة من لوحة القدرات`}
                     title="يفتح المحادثة؛ اختر القدرة من لوحة القدرات هناك"
-                    className="chip hover:border-indigo-400/40 hover:text-indigo-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-300"
+                    className="chip hover:border-indigo-400/40 hover:text-indigo-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-300"
                   >
                     {c.title}
                   </button>
@@ -268,21 +268,21 @@ export default function PlatformGuide() {
             {q && <p className="text-[9.5px] text-slate-500 px-1" aria-live="polite">{sections.length} قسم مطابق من أصل {SECTIONS.length}</p>}
             {q && sections.length === 0 && <p className="text-[10px] text-slate-500 px-1">لا توجد أقسام مطابقة.</p>}
             {sections.map((s) => (
-              <div key={s.path} className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-3">
+              <div key={s.path} className="rounded-2xl border border-black/[0.08] bg-white/[0.025] p-3">
                 <div className="flex items-center gap-2 mb-1">
-                  <span className="w-6 h-6 rounded-lg bg-white/[0.06] flex items-center justify-center shrink-0">
-                    <Icon name={s.icon} size={12} className="text-indigo-300" />
+                  <span className="w-6 h-6 rounded-lg bg-black/[0.05] flex items-center justify-center shrink-0">
+                    <Icon name={s.icon} size={12} className="text-indigo-700" />
                   </span>
-                  <span className="text-[11.5px] font-bold text-slate-100 flex-1">{s.title}</span>
-                  <button type="button" onClick={() => navigate(s.path)} aria-label={`افتح قسم ${s.title}`} className="text-[9.5px] px-2 py-0.5 rounded bg-white/[0.06] text-slate-300 hover:bg-white/[0.12] focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-300">
+                  <span className="text-[11.5px] font-bold text-slate-900 flex-1">{s.title}</span>
+                  <button type="button" onClick={() => navigate(s.path)} aria-label={`افتح قسم ${s.title}`} className="text-[9.5px] px-2 py-0.5 rounded bg-black/[0.05] text-slate-700 hover:bg-black/[0.08] focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-300">
                     افتح
                   </button>
                 </div>
-                <p className="text-[10px] text-slate-400 leading-relaxed mb-1.5">{s.desc}</p>
+                <p className="text-[10px] text-slate-500 leading-relaxed mb-1.5">{s.desc}</p>
                 <ul className="space-y-0.5">
                   {s.points.map((p, i) => (
                     <li key={i} className="text-[9.5px] text-slate-500 leading-relaxed flex gap-1">
-                      <Icon name="Check" size={8} className="text-emerald-400/70 shrink-0 mt-1" />
+                      <Icon name="Check" size={8} className="text-emerald-600/70 shrink-0 mt-1" />
                       <span>{p}</span>
                     </li>
                   ))}
@@ -293,16 +293,16 @@ export default function PlatformGuide() {
 
           <div className="space-y-2.5">
             {/* حزم القدرات */}
-            <section className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-3">
+            <section className="rounded-2xl border border-black/[0.08] bg-white/[0.025] p-3">
               <div className="flex items-center gap-2 mb-2">
-                <Icon name="Blocks" size={13} className="text-violet-300" />
-                <span className="text-[11.5px] font-bold text-slate-100 flex-1">حزم القدرات ({CAPABILITY_TABS.length})</span>
+                <Icon name="Blocks" size={13} className="text-violet-700" />
+                <span className="text-[11.5px] font-bold text-slate-900 flex-1">حزم القدرات ({CAPABILITY_TABS.length})</span>
               </div>
               <div className="space-y-1.5">
                 {CAPABILITY_TABS.map((t) => (
                   <div key={t.id} className="flex items-center gap-2">
-                    <Icon name={t.icon} size={11} className="text-slate-400 shrink-0" />
-                    <span className="text-[10.5px] text-slate-300 flex-1">{t.title}</span>
+                    <Icon name={t.icon} size={11} className="text-slate-500 shrink-0" />
+                    <span className="text-[10.5px] text-slate-700 flex-1">{t.title}</span>
                     <span className="chip">{t.items.length}</span>
                   </div>
                 ))}
@@ -313,28 +313,28 @@ export default function PlatformGuide() {
             </section>
 
             {/* النماذج */}
-            <section className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-3">
+            <section className="rounded-2xl border border-black/[0.08] bg-white/[0.025] p-3">
               <div className="flex items-center gap-2 mb-2">
-                <Icon name="HardDrive" size={13} className="text-emerald-300" />
-                <span className="text-[11.5px] font-bold text-slate-100 flex-1">النماذج</span>
+                <Icon name="HardDrive" size={13} className="text-emerald-700" />
+                <span className="text-[11.5px] font-bold text-slate-900 flex-1">النماذج</span>
               </div>
               <div className="space-y-1.5 mb-2">
                 <div className="flex items-start gap-2">
-                  <Icon name="Cpu" size={11} className="text-slate-400 shrink-0 mt-0.5" />
-                  <p className="text-[10px] text-slate-400 leading-relaxed">
-                    <span className="text-slate-200 font-semibold">محلي عبر Ollama:</span> تُرسل الطلبات إلى خدمة Ollama التي ضبطتها؛ العنوان الافتراضي {DEFAULTS.ollama}. الخصوصية مرتبطة بإعداد الاتصال ومكوّناتك المحلية.
+                  <Icon name="Cpu" size={11} className="text-slate-500 shrink-0 mt-0.5" />
+                  <p className="text-[10px] text-slate-500 leading-relaxed">
+                    <span className="text-slate-800 font-semibold">محلي عبر Ollama:</span> تُرسل الطلبات إلى خدمة Ollama التي ضبطتها؛ العنوان الافتراضي {DEFAULTS.ollama}. الخصوصية مرتبطة بإعداد الاتصال ومكوّناتك المحلية.
                   </p>
                 </div>
                 <div className="flex items-start gap-2">
-                  <Icon name="Cloud" size={11} className="text-slate-400 shrink-0 mt-0.5" />
-                  <p className="text-[10px] text-slate-400 leading-relaxed">
-                    <span className="text-slate-200 font-semibold">سحابي بمفتاحك أو مجاني:</span> Puter المجاني بتوكن حسابك، وباقي المزودين بمفتاحك الشخصي عبر الخادم الآمن. تتوفر أساليب رد ({CLOUD_PROFILES.length}).
+                  <Icon name="Cloud" size={11} className="text-slate-500 shrink-0 mt-0.5" />
+                  <p className="text-[10px] text-slate-500 leading-relaxed">
+                    <span className="text-slate-800 font-semibold">سحابي بمفتاحك أو مجاني:</span> Puter المجاني بتوكن حسابك، وباقي المزودين بمفتاحك الشخصي عبر الخادم الآمن. تتوفر أساليب رد ({CLOUD_PROFILES.length}).
                   </p>
                 </div>
                 <div className="flex items-start gap-2">
-                  <Icon name="Key" size={11} className="text-slate-400 shrink-0 mt-0.5" />
-                  <p className="text-[10px] text-slate-400 leading-relaxed">
-                    <span className="text-slate-200 font-semibold">مزوّد بمفتاحك:</span> {CLOUD_PROVIDERS.map((p) => p.name).join('، ')} — المفتاح يبقى في ذاكرة الصفحة مؤقتاً، ويُرسل من خلالها إلى خادم التطبيق ثم للمزوّد عند الطلب؛ ليس مخزناً في إعدادات التطبيق أو قاعدة بياناتها.
+                  <Icon name="Key" size={11} className="text-slate-500 shrink-0 mt-0.5" />
+                  <p className="text-[10px] text-slate-500 leading-relaxed">
+                    <span className="text-slate-800 font-semibold">مزوّد بمفتاحك:</span> {CLOUD_PROVIDERS.map((p) => p.name).join('، ')} — المفتاح يبقى في ذاكرة الصفحة مؤقتاً، ويُرسل من خلالها إلى خادم التطبيق ثم للمزوّد عند الطلب؛ ليس مخزناً في إعدادات التطبيق أو قاعدة بياناتها.
                   </p>
                 </div>
               </div>
@@ -346,7 +346,7 @@ export default function PlatformGuide() {
             </section>
 
             {/* الاتصال */}
-            <Card icon="Plug" title="ما يعمل على حاسوبك" tone="text-amber-300">
+            <Card icon="Plug" title="ما يعمل على حاسوبك" tone="text-amber-700">
               <div className="space-y-1 mt-1">
                 {[
                   { name: 'Ollama', port: DEFAULTS.ollama, use: 'النماذج المحلية' },
@@ -354,7 +354,7 @@ export default function PlatformGuide() {
                   { name: 'الجسر', port: DEFAULTS.pc, use: 'التحكم بالكمبيوتر والملفات' },
                 ].map((s) => (
                   <div key={s.name} className="flex items-center gap-2">
-                    <span className="text-[10.5px] text-slate-300 w-16 shrink-0">{s.name}</span>
+                    <span className="text-[10.5px] text-slate-700 w-16 shrink-0">{s.name}</span>
                     <span dir="ltr" className="ltr text-[9.5px] text-slate-500 flex-1 truncate text-left">{s.port}</span>
                     <span className="text-[9px] text-slate-600">{s.use}</span>
                   </div>
@@ -371,13 +371,13 @@ export default function PlatformGuide() {
                   return (
                     <div key={service.key} className="flex items-center gap-2 text-[9.5px]">
                       <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${!checked ? 'bg-slate-600' : available ? 'bg-emerald-400' : 'bg-rose-400'}`} aria-hidden="true" />
-                      <span className="text-slate-400">{service.label}:</span>
+                      <span className="text-slate-500">{service.label}:</span>
                       <span className="text-slate-500">{!checked ? 'جارٍ التحقق أو لم يكتمل بعد' : available ? 'متاح حسب آخر فحص' : 'غير متاح حسب آخر فحص'}</span>
                     </div>
                   )
                 })}
               </div>
-              <button type="button" onClick={refreshServices} disabled={checkingServices} aria-busy={checkingServices} className="mt-2 text-[9.5px] px-2 py-1 rounded bg-white/[0.06] text-slate-300 hover:bg-white/[0.12] disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-300">
+              <button type="button" onClick={refreshServices} disabled={checkingServices} aria-busy={checkingServices} className="mt-2 text-[9.5px] px-2 py-1 rounded bg-black/[0.05] text-slate-700 hover:bg-black/[0.08] disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-300">
                 {checkingServices ? 'جارٍ فحص الخدمات…' : 'إعادة فحص الخدمات'}
               </button>
               <p className="text-[9.5px] text-slate-500 mt-2 leading-relaxed">
@@ -386,23 +386,23 @@ export default function PlatformGuide() {
             </Card>
 
             {/* اختصارات */}
-            <Card icon="Command" title="اختصارات لوحة المفاتيح" tone="text-slate-300">
+            <Card icon="Command" title="اختصارات لوحة المفاتيح" tone="text-slate-700">
               <div className="space-y-1 mt-1">
                 {SHORTCUTS.map((s) => (
                   <div key={s.keys} className="flex items-center gap-2">
-                    <span dir="ltr" className="ltr text-[9.5px] px-1.5 py-0.5 rounded bg-white/[0.06] text-slate-300 shrink-0">{s.keys}</span>
-                    <span className="text-[10px] text-slate-400 flex-1">{s.label}</span>
+                    <span dir="ltr" className="ltr text-[9.5px] px-1.5 py-0.5 rounded bg-black/[0.05] text-slate-700 shrink-0">{s.keys}</span>
+                    <span className="text-[10px] text-slate-500 flex-1">{s.label}</span>
                   </div>
                 ))}
               </div>
             </Card>
 
             {/* الحدود */}
-            <Card icon="ShieldCheck" title="حدود صريحة" tone="text-rose-300">
+            <Card icon="ShieldCheck" title="حدود صريحة" tone="text-rose-600">
               <ul className="space-y-1 mt-1">
                 {LIMITS.map((l, i) => (
-                  <li key={i} className="text-[9.5px] text-slate-400 leading-relaxed flex gap-1.5">
-                    <Icon name="AlertTriangle" size={9} className="text-amber-400/70 shrink-0 mt-0.5" />
+                  <li key={i} className="text-[9.5px] text-slate-500 leading-relaxed flex gap-1.5">
+                    <Icon name="AlertTriangle" size={9} className="text-amber-600/70 shrink-0 mt-0.5" />
                     <span>{l}</span>
                   </li>
                 ))}

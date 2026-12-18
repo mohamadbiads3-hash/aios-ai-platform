@@ -50,7 +50,7 @@ const SettingsPage = lazyRetry(() => import('./pages/SettingsPage'))
 function PageLoading() {
   return (
     <div className="flex h-full items-center justify-center p-6">
-      <div className="flex items-center gap-2 text-[12px] text-slate-400">
+      <div className="flex items-center gap-2 text-[12px] text-slate-500">
         <span className="h-4 w-4 animate-spin rounded-full border-2 border-indigo-400/30 border-t-indigo-300" />
         جارٍ تحميل الصفحة…
       </div>
@@ -77,10 +77,10 @@ function Toasts() {
   if (!toasts.length) return null
   const mount = document.getElementById('app-shell') || document.body
   const tone = {
-    ok: 'border-emerald-400/35 bg-emerald-500/[0.14] text-emerald-100',
-    warn: 'border-amber-400/35 bg-amber-500/[0.14] text-amber-100',
-    error: 'border-rose-400/35 bg-rose-500/[0.14] text-rose-100',
-    info: 'border-indigo-400/35 bg-indigo-500/[0.14] text-indigo-100',
+    ok: 'border-emerald-400/35 bg-emerald-500/[0.14] text-emerald-700',
+    warn: 'border-amber-400/35 bg-amber-500/[0.14] text-amber-700',
+    error: 'border-rose-400/35 bg-rose-500/[0.14] text-rose-600',
+    info: 'border-indigo-400/35 bg-indigo-500/[0.14] text-indigo-700',
   }
   return createPortal(
     <div className="fixed z-[95] left-1/2 -translate-x-1/2 bottom-[calc(env(safe-area-inset-bottom,0px)+84px)] md:bottom-6 w-[calc(100%-24px)] max-w-sm space-y-1.5 pointer-events-none">
@@ -313,11 +313,11 @@ function Shell() {
 
   if (pinHash && !pinUnlocked) {
     return (
-      <div dir="rtl" className="fixed inset-0 z-[120] flex items-center justify-center bg-[#070A12] p-5">
-        <div className="w-full max-w-sm rounded-3xl border border-white/[0.09] bg-white/[0.03] p-6 text-center shadow-2xl">
+      <div dir="rtl" className="fixed inset-0 z-[120] flex items-center justify-center bg-[#f8f9fa] p-5">
+        <div className="w-full max-w-sm rounded-3xl border border-black/[0.08] bg-black/[0.05] p-6 text-center shadow-2xl">
           <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-400 text-[#3a2a00]"><Icon name="Lock" size={24} /></span>
-          <h1 className="mt-4 text-[18px] font-black text-white">التطبيق مقفل</h1>
-          <p className="mt-1 text-[12px] text-slate-400">أدخل رمز PIN للمتابعة إلى منصتك</p>
+          <h1 className="mt-4 text-[18px] font-black text-slate-900">التطبيق مقفل</h1>
+          <p className="mt-1 text-[12px] text-slate-500">أدخل رمز PIN للمتابعة إلى منصتك</p>
           <input
             type="password"
             inputMode="numeric"
@@ -326,9 +326,9 @@ function Shell() {
             onChange={(e) => setPinEntry(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') unlockPin() }}
             aria-label="رمز PIN"
-            className="field mx-auto mt-4 w-full rounded-xl px-3 py-2.5 text-center text-[15px] tracking-[0.3em] text-slate-100 outline-none"
+            className="field mx-auto mt-4 w-full rounded-xl px-3 py-2.5 text-center text-[15px] tracking-[0.3em] text-slate-900 outline-none"
           />
-          {!!pinError && <p role="alert" className="mt-2 text-[11.5px] font-bold text-rose-300">{pinError}</p>}
+          {!!pinError && <p role="alert" className="mt-2 text-[11.5px] font-bold text-rose-600">{pinError}</p>}
           <button type="button" onClick={unlockPin} className="mt-4 w-full rounded-xl bg-emerald-400 px-4 py-2.5 text-[13px] font-extrabold text-[#052e22] shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-300">فتح التطبيق</button>
         </div>
       </div>
@@ -336,7 +336,7 @@ function Shell() {
   }
 
   return (
-    <div dir="rtl" className="h-full w-full flex overflow-hidden bg-[#070A12] text-slate-200 relative">
+    <div dir="rtl" className="h-full w-full flex overflow-hidden bg-[#f8f9fa] text-[#1a1a1a] relative">
       <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:right-3 focus:top-3 focus:z-[130] focus:rounded-lg focus:bg-emerald-400 focus:px-3 focus:py-2 focus:text-[12px] focus:font-extrabold focus:text-[#052e22]">تخطَّ إلى المحتوى الرئيسي</a>
       <div className="app-atmosphere" />
       <div className="app-grid" />
@@ -389,7 +389,7 @@ function Shell() {
 
           {/* شريط التنقل للهواتف */}
           {!hideNav && !focusMode && (
-            <nav className="md:hidden shrink-0 border-t border-white/[0.07] bg-[#080C16]/95 backdrop-blur-xl pb-[env(safe-area-inset-bottom,0px)]">
+            <nav className="md:hidden shrink-0 border-t border-black/[0.08] bg-[#ffffff]/95 backdrop-blur-xl pb-[env(safe-area-inset-bottom,0px)]">
               <div className="flex items-stretch">
                 {MOBILE_NAV.map((n) => {
                   const active = location.pathname === n.to
@@ -397,7 +397,7 @@ function Shell() {
                     <button
                       key={n.to}
                       onClick={() => navigate(n.to)}
-                      className={`flex-1 flex flex-col items-center gap-1 py-2.5 transition-colors ${active ? 'text-indigo-300' : 'text-slate-500'}`}
+                      className={`flex-1 flex flex-col items-center gap-1 py-2.5 transition-colors ${active ? 'text-indigo-700' : 'text-slate-500'}`}
                     >
                       <Icon name={n.icon} size={17} />
                       <span className="text-[9px] font-medium">{n.label}</span>
@@ -415,7 +415,7 @@ function Shell() {
       {focusMode && (
         <button
           onClick={() => setFocusMode(false)}
-          className="fixed z-[70] bottom-[calc(env(safe-area-inset-bottom,0px)+14px)] left-3 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl glass text-[10.5px] font-semibold text-slate-200 hover:text-white anim-pop"
+          className="fixed z-[70] bottom-[calc(env(safe-area-inset-bottom,0px)+14px)] left-3 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl glass text-[10.5px] font-semibold text-slate-800 hover:text-slate-900 anim-pop"
           title="خروج من التركيز (Ctrl + .)"
         >
           <Icon name="Minimize2" size={12} /> خروج من التركيز
@@ -427,11 +427,11 @@ function Shell() {
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
       <ShortcutsSheet open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       {dragActive && (
-        <div className="pointer-events-none fixed inset-0 z-[120] flex items-center justify-center bg-[#070A12]/85 backdrop-blur-sm">
+        <div className="pointer-events-none fixed inset-0 z-[120] flex items-center justify-center bg-[#f8f9fa]/85 backdrop-blur-sm">
           <div className="rounded-3xl border-2 border-dashed border-emerald-300/50 bg-emerald-400/[0.08] px-8 py-6 text-center">
-            <Icon name="UploadCloud" size={34} className="mx-auto text-emerald-300" />
-            <p className="mt-2 text-[15px] font-extrabold text-emerald-100">أفلت الملفات هنا</p>
-            <p className="mt-1 text-[11.5px] text-slate-300">صور وفيديو ← المحادثة · ملفات نصية وكود ← الاستوديو</p>
+            <Icon name="UploadCloud" size={34} className="mx-auto text-emerald-700" />
+            <p className="mt-2 text-[15px] font-extrabold text-emerald-700">أفلت الملفات هنا</p>
+            <p className="mt-1 text-[11.5px] text-slate-700">صور وفيديو ← المحادثة · ملفات نصية وكود ← الاستوديو</p>
           </div>
         </div>
       )}

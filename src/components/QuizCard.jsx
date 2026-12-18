@@ -83,10 +83,10 @@ export default function QuizCard({ raw, streaming }) {
   if (!questions.length) {
     return (
       <div className="my-3 rounded-2xl border border-indigo-400/25 bg-indigo-500/[0.07] p-4">
-        <div className="flex items-center gap-2 text-indigo-200 text-sm">
+        <div className="flex items-center gap-2 text-indigo-700 text-sm">
           <Icon name="Loader2" size={16} className="animate-spin" /> جارٍ تكوين الاختبار التفاعلي…
         </div>
-        {!streaming && <p className="text-xs text-slate-400 mt-1">لم أستطع قراءة بيانات الاختبار. اطلب إعادة التوليد.</p>}
+        {!streaming && <p className="text-xs text-slate-500 mt-1">لم أستطع قراءة بيانات الاختبار. اطلب إعادة التوليد.</p>}
       </div>
     )
   }
@@ -146,30 +146,30 @@ export default function QuizCard({ raw, streaming }) {
       <div className="flex items-center justify-between gap-2 mb-2.5">
         <div className="flex items-center gap-2 min-w-0">
           <span className="w-8 h-8 rounded-xl grad-primary flex items-center justify-center shrink-0">
-            <Icon name="ListChecks" size={16} className="text-white" />
+            <Icon name="ListChecks" size={16} className="text-slate-900" />
           </span>
           <div className="min-w-0">
-            <h4 className="text-[13.5px] font-bold text-slate-100 truncate">{data?.title || 'اختبار تفاعلي'}</h4>
-            <p className="text-[10.5px] text-slate-400">
+            <h4 className="text-[13.5px] font-bold text-slate-900 truncate">{data?.title || 'اختبار تفاعلي'}</h4>
+            <p className="text-[10.5px] text-slate-500">
               {questions.length} أسئلة · {questions.filter((q) => q.type === 'open').length} مفتوحة
             </p>
           </div>
         </div>
         <div className="flex items-center gap-1 shrink-0">
-          <button onClick={shuffle} className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-300 hover:bg-white/[0.06]" title="خلط الترتيب">
+          <button onClick={shuffle} className="p-1.5 rounded-lg text-slate-500 hover:text-indigo-700 hover:bg-black/[0.05]" title="خلط الترتيب">
             <Icon name="Repeat" size={13} />
           </button>
           {checked && (
-            <div className="text-center px-2.5 py-1 rounded-xl bg-white/[0.06] border border-white/10">
+            <div className="text-center px-2.5 py-1 rounded-xl bg-black/[0.05] border border-black/10">
               {openQuestions.length ? (
                 <>
-                  <div className="text-[10px] font-bold text-emerald-200 leading-tight">آلي {autoScore}/{closedQuestions.length}</div>
-                  <div className="text-[9px] text-slate-400 mt-0.5">ذاتي {selfScore}/{openQuestions.length}</div>
+                  <div className="text-[10px] font-bold text-emerald-700 leading-tight">آلي {autoScore}/{closedQuestions.length}</div>
+                  <div className="text-[9px] text-slate-500 mt-0.5">ذاتي {selfScore}/{openQuestions.length}</div>
                 </>
               ) : (
                 <>
-                  <div className="text-[15px] font-extrabold text-emerald-300 leading-none">{autoScore}/{closedQuestions.length}</div>
-                  <div className="text-[9px] text-slate-400 mt-0.5">النتيجة</div>
+                  <div className="text-[15px] font-extrabold text-emerald-700 leading-none">{autoScore}/{closedQuestions.length}</div>
+                  <div className="text-[9px] text-slate-500 mt-0.5">النتيجة</div>
                 </>
               )}
             </div>
@@ -179,7 +179,7 @@ export default function QuizCard({ raw, streaming }) {
 
       {/* التقدّم */}
       <div className="flex items-center gap-2 mb-2.5">
-        <div className="flex-1 h-1 rounded-full bg-white/[0.07] overflow-hidden">
+        <div className="flex-1 h-1 rounded-full bg-black/[0.05] overflow-hidden">
           <div className="h-full grad-primary transition-all duration-300" style={{ width: `${checked ? 100 : pct}%` }} />
         </div>
         <span className="text-[9.5px] text-slate-500 font-mono">{answeredCount}/{seq.length}</span>
@@ -195,10 +195,10 @@ export default function QuizCard({ raw, streaming }) {
               key={qi}
               onClick={() => { setActive(qi); document.getElementById(`q-${qi}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }}
               className={`w-6 h-6 rounded-md text-[9.5px] font-bold border transition-all ${
-                state === 'ok' ? 'border-emerald-400/60 bg-emerald-400/20 text-emerald-200'
-                  : state === 'bad' ? 'border-rose-400/60 bg-rose-400/20 text-rose-200'
-                    : state === 'done' ? 'border-indigo-400/50 bg-indigo-400/15 text-indigo-200'
-                      : 'border-white/10 text-slate-500'
+                state === 'ok' ? 'border-emerald-400/60 bg-emerald-400/20 text-emerald-700'
+                  : state === 'bad' ? 'border-rose-400/60 bg-rose-400/20 text-rose-600'
+                    : state === 'done' ? 'border-indigo-400/50 bg-indigo-400/15 text-indigo-700'
+                      : 'border-black/10 text-slate-500'
               }`}
             >
               {n + 1}
@@ -216,10 +216,10 @@ export default function QuizCard({ raw, streaming }) {
             <div
               key={qi}
               id={`q-${qi}`}
-              className={`rounded-xl bg-[#0A1020]/70 border p-2.5 transition-colors ${checked ? (q.type === 'open' && selfGrade[qi] === undefined ? 'border-indigo-400/30' : correct ? 'border-emerald-400/30' : 'border-rose-400/30') : active === qi ? 'border-indigo-400/35' : 'border-white/[0.07]'}`}
+              className={`rounded-xl bg-[#ffffff]/70 border p-2.5 transition-colors ${checked ? (q.type === 'open' && selfGrade[qi] === undefined ? 'border-indigo-400/30' : correct ? 'border-emerald-400/30' : 'border-rose-400/30') : active === qi ? 'border-indigo-400/35' : 'border-black/[0.08]'}`}
             >
               <div className="flex items-center gap-1.5 mb-1.5">
-                <span className="text-[10px] font-bold text-indigo-300">{n + 1}.</span>
+                <span className="text-[10px] font-bold text-indigo-700">{n + 1}.</span>
                 <span className={`chip ${meta.cls}`}>
                   <Icon name={meta.icon} size={8} /> {meta.text}
                 </span>
@@ -231,7 +231,7 @@ export default function QuizCard({ raw, streaming }) {
                 )}
               </div>
 
-              <p className="text-[13px] text-slate-100 leading-relaxed mb-2">{q.q}</p>
+              <p className="text-[13px] text-slate-900 leading-relaxed mb-2">{q.q}</p>
 
               {q.type === 'mcq' && (
                 <div className="grid gap-1.5">
@@ -246,17 +246,17 @@ export default function QuizCard({ raw, streaming }) {
                         onClick={() => setPicked((p) => ({ ...p, [qi]: ci }))}
                         className={[
                           'text-right text-[12px] px-2.5 py-1.5 rounded-lg border transition-all duration-150 flex items-center gap-2',
-                          isRight ? 'border-emerald-400/60 bg-emerald-400/12 text-emerald-200'
-                            : isWrong ? 'border-rose-400/60 bg-rose-400/12 text-rose-200'
-                              : isPicked ? 'border-indigo-400/60 bg-indigo-400/12 text-indigo-100'
-                                : 'border-white/[0.08] bg-white/[0.02] text-slate-300 hover:border-white/20 hover:bg-white/[0.05]',
+                          isRight ? 'border-emerald-400/60 bg-emerald-400/12 text-emerald-700'
+                            : isWrong ? 'border-rose-400/60 bg-rose-400/12 text-rose-600'
+                              : isPicked ? 'border-indigo-400/60 bg-indigo-400/12 text-indigo-700'
+                                : 'border-black/[0.08] bg-black/[0.05] text-slate-700 hover:border-black/15 hover:bg-black/[0.05]',
                         ].join(' ')}
                       >
                         <span className={[
                           'w-5 h-5 rounded-md flex items-center justify-center text-[10px] shrink-0 border',
                           isRight ? 'border-emerald-400/60 bg-emerald-400/20'
                             : isWrong ? 'border-rose-400/60 bg-rose-400/20'
-                              : isPicked ? 'border-indigo-400/60 bg-indigo-400/20' : 'border-white/15',
+                              : isPicked ? 'border-indigo-400/60 bg-indigo-400/20' : 'border-black/10',
                         ].join(' ')}>
                           {String.fromCharCode(65 + ci)}
                         </span>
@@ -282,10 +282,10 @@ export default function QuizCard({ raw, streaming }) {
                         onClick={() => setPicked((p) => ({ ...p, [qi]: val }))}
                         className={[
                           'text-[12px] py-2 rounded-lg border transition-all flex items-center justify-center gap-1.5 font-semibold',
-                          isRight ? 'border-emerald-400/60 bg-emerald-400/12 text-emerald-200'
-                            : isWrong ? 'border-rose-400/60 bg-rose-400/12 text-rose-200'
-                              : isPicked ? 'border-indigo-400/60 bg-indigo-400/12 text-indigo-100'
-                                : 'border-white/[0.08] bg-white/[0.02] text-slate-300 hover:border-white/20 hover:bg-white/[0.05]',
+                          isRight ? 'border-emerald-400/60 bg-emerald-400/12 text-emerald-700'
+                            : isWrong ? 'border-rose-400/60 bg-rose-400/12 text-rose-600'
+                              : isPicked ? 'border-indigo-400/60 bg-indigo-400/12 text-indigo-700'
+                                : 'border-black/[0.08] bg-black/[0.05] text-slate-700 hover:border-black/15 hover:bg-black/[0.05]',
                         ].join(' ')}
                       >
                         <Icon name={val ? 'Check' : 'X'} size={12} /> {val ? 'صح' : 'خطأ'}
@@ -303,14 +303,14 @@ export default function QuizCard({ raw, streaming }) {
                     disabled={checked}
                     rows={2}
                     placeholder="اكتب إجابتك هنا…"
-                    className="field rounded-lg w-full px-2.5 py-1.5 text-[16px] sm:text-[12px] text-slate-100 outline-none resize-y"
+                    className="field rounded-lg w-full px-2.5 py-1.5 text-[16px] sm:text-[12px] text-slate-900 outline-none resize-y"
                   />
                   {checked && (
                     <div className="mt-2 rounded-lg border border-emerald-400/25 bg-emerald-400/[0.06] p-2">
-                      <p className="text-[10px] font-bold text-emerald-300 mb-1 flex items-center gap-1">
+                      <p className="text-[10px] font-bold text-emerald-700 mb-1 flex items-center gap-1">
                         <Icon name="Lightbulb" size={9} /> الإجابة النموذجية
                       </p>
-                      <p className="text-[11.5px] text-slate-200 leading-relaxed whitespace-pre-wrap">{q.answer || '—'}</p>
+                      <p className="text-[11.5px] text-slate-800 leading-relaxed whitespace-pre-wrap">{q.answer || '—'}</p>
                       {q.keywords.length > 0 && (
                         <div className="flex flex-wrap gap-1 mt-1.5">
                           {q.keywords.map((k) => (
@@ -319,16 +319,16 @@ export default function QuizCard({ raw, streaming }) {
                         </div>
                       )}
                       <div className="flex items-center gap-1.5 mt-2">
-                        <span className="text-[9.5px] text-slate-400">قيّم نفسك:</span>
+                        <span className="text-[9.5px] text-slate-500">قيّم نفسك:</span>
                         <button
                           onClick={() => setSelfGrade((g) => ({ ...g, [qi]: true }))}
-                          className={`text-[10px] px-2 py-0.5 rounded border ${selfGrade[qi] === true ? 'border-emerald-400/60 bg-emerald-400/20 text-emerald-200' : 'border-white/10 text-slate-300'}`}
+                          className={`text-[10px] px-2 py-0.5 rounded border ${selfGrade[qi] === true ? 'border-emerald-400/60 bg-emerald-400/20 text-emerald-700' : 'border-black/10 text-slate-700'}`}
                         >
                           أجبت صح
                         </button>
                         <button
                           onClick={() => setSelfGrade((g) => ({ ...g, [qi]: false }))}
-                          className={`text-[10px] px-2 py-0.5 rounded border ${selfGrade[qi] === false ? 'border-rose-400/60 bg-rose-400/20 text-rose-200' : 'border-white/10 text-slate-300'}`}
+                          className={`text-[10px] px-2 py-0.5 rounded border ${selfGrade[qi] === false ? 'border-rose-400/60 bg-rose-400/20 text-rose-600' : 'border-black/10 text-slate-700'}`}
                         >
                           لم أُجب
                         </button>
@@ -340,8 +340,8 @@ export default function QuizCard({ raw, streaming }) {
               )}
 
               {checked && q.explain && (
-                <p className="mt-2 text-[11px] text-slate-400 border-t border-white/[0.06] pt-2 leading-relaxed">
-                  <span className="text-indigo-300 font-semibold">الشرح: </span>{q.explain}
+                <p className="mt-2 text-[11px] text-slate-500 border-t border-black/[0.08] pt-2 leading-relaxed">
+                  <span className="text-indigo-700 font-semibold">الشرح: </span>{q.explain}
                 </p>
               )}
             </div>
@@ -354,7 +354,7 @@ export default function QuizCard({ raw, streaming }) {
           <button
             onClick={() => setChecked(true)}
             disabled={!answeredAll}
-            className="btn-primary flex-1 text-[12px] font-semibold text-white py-2 rounded-xl disabled:opacity-40"
+            className="btn-primary flex-1 text-[12px] font-semibold text-slate-900 py-2 rounded-xl disabled:opacity-40"
           >
             {answeredAll ? 'صحّح الاختبار' : `أجب عن جميع الأسئلة (${answeredCount}/${seq.length})`}
           </button>
@@ -362,13 +362,13 @@ export default function QuizCard({ raw, streaming }) {
           <>
             <button
               onClick={() => reset(true)}
-              className="flex-1 text-[12px] font-semibold text-slate-200 py-2 rounded-xl border border-white/12 hover:bg-white/[0.06] transition-colors"
+              className="flex-1 text-[12px] font-semibold text-slate-800 py-2 rounded-xl border border-black/10 hover:bg-black/[0.05] transition-colors"
             >
               أعِد الأسئلة الخاطئة
             </button>
             <button
               onClick={() => reset(false)}
-              className="flex-1 text-[12px] font-semibold text-white py-2 rounded-xl btn-primary"
+              className="flex-1 text-[12px] font-semibold text-slate-900 py-2 rounded-xl btn-primary"
             >
               إعادة الاختبار كاملاً
             </button>
