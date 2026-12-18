@@ -181,7 +181,7 @@ function cleanMessages(system, input) {
     }
     const content = item.content.trim()
     totalChars += content.length
-    if (!content || content.length > 24_000 || totalChars > 48_000) throw new ProviderError('تجاوزت المحادثة حدّ الحجم المسموح.', 'MESSAGE_LIMIT', 400)
+    if (!content || content.length > 24_000 || totalChars > 64_000) throw new ProviderError('تجاوزت المحادثة حدّ الحجم المسموح.', 'MESSAGE_LIMIT', 400)
     messages.push({ role: item.role, content })
   }
   if (!messages.some((message) => message.role === 'user')) throw new ProviderError('تتطلب المحادثة رسالة مستخدم واحدة على الأقل.', 'BAD_MESSAGES', 400)

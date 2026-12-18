@@ -949,11 +949,20 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
           patchAssistant(convId, assistantMsg.id, { content: finalText, streaming: false })
         }
       } else {
-        const history = nextMessages
+        // نفس سقف المحلي: آخر 18 رسالة + ملخص مضغوط للأقدم، وقصّ إجمالي
+        // آمن تحت حد الخادم (64 ألف حرف) — الفرع السحابي سابقًا أرسل كل
+        // المحادثة الخام فانكسر عند ~52KB برسالة MESSAGE_LIMIT.
+        const allHistory = nextMessages
           .filter((m) => m.id !== assistantMsg.id)
-          .map((m) => ({ role: m.role, content: m.content }))
-          .filter((m) => m.content && m.content.trim())
-
+          .filter((m) => (m.role === 'user' || m.role === 'assistant') && m.content && String(m.content).trim())
+        const olderContext = allHistory.length > 18
+          ? `\n\n[ملخص سياق قديم مضغوط — رسائل سابقة مختصرة]\n${allHistory.slice(0, -18).slice(-12).map((m) => `${m.role === 'user' ? 'المستخدم' : 'المساعد'}: ${String(m.content).slice(0, 220)}`).join('\n')}`
+          : ''
+        const history = allHistory.slice(-18).map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.content }))
+        // قصّ كل رسالة قديمة بلا مساس بالأخيرة (التي تحمل الطلب الحالي + أدلة الويب)
+        for (let i = 0; i < history.length - 1; i += 1) {
+          if (history[i].content.length > 4000) history[i] = { ...history[i], content: `${String(history[i].content).slice(0, 4000)}…[اقتُطع]` }
+        }
         if (history.length && history[history.length - 1].role === 'user') {
           const trimmedNotes = notes ? notes.slice(0, 9000) : ''
           const extra = trimmedNotes ? `\n\n[معلومات حديثة من الويب — اعتمدها كمصدر موثوق واذكر تاريخها. أجب عن كل جزء من سؤال المستخدم من المصادر المرفقة؛ إن غاب جزء عن المصادر فاذكر ذلك صراحة ولا تخترع رقمًا، وإن وُجدت المعلومة في مصدر ما فاستخدمها واذكر مصدرها]\n${trimmedNotes}` : ''
@@ -976,12 +985,12 @@ export default function Chat({ capabilityId, setCapabilityId, droppedFiles, onDr
             ? await keyedCloudChat({
               provider: settings.cloudProvider,
               model: settings.cloudModel,
-              system: buildSystem(activeCaps),
+              system: buildSystem(activeCaps) + olderContext,
               messages: history,
               signal: abortRef.current.signal,
               grounding: !!settings.googleGrounding,
             })
-            : await cloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: buildSystem(activeCaps), messages: history, profile: settings.cloudProfile, onToken: () => {}, signal: abortRef.current.signal, grounding: !!settings.googleGrounding })
+            : await cloudChat({ provider: settings.cloudProvider, model: settings.cloudModel, system: buildSystem(activeCaps) + olderContext, messages: history, profile: settings.cloudProfile, onToken: () => {}, signal: abortRef.current.signal, grounding: !!settings.googleGrounding })
           setStage(convId, assistantMsg.id, STAGE_LABEL.think, 'done')
           if (cancelRef.current) {
             const partial = messagesRef.current.find((m) => m.id === assistantMsg.id)?.content || ''
