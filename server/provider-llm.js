@@ -53,12 +53,13 @@ const MAX_KEY_LENGTH = 4096
 const MAX_RESPONSE_LENGTH = 1_000_000
 
 // Output cap for user-key providers, configurable via
-// PROVIDER_MAX_OUTPUT_TOKENS (default 32768, clamped 1024..131072). Large
-// generated apps need far more than the previous fixed 2048; individual
-// providers may still cap below this per-model.
+// PROVIDER_MAX_OUTPUT_TOKENS (default 4096, clamped 1024..32768). The old
+// 32768 default made SambaNova-class endpoints (small per-model output caps)
+// reject EVERY request with a generic 400 (verified live). Generated-app
+// builds that truly need huge outputs should set the env explicitly.
 export function maxOutputTokens() {
-  const configured = Number.parseInt(process.env.PROVIDER_MAX_OUTPUT_TOKENS || '32768', 10)
-  return Math.max(1024, Math.min(Number.isFinite(configured) ? configured : 32768, 131072))
+  const configured = Number.parseInt(process.env.PROVIDER_MAX_OUTPUT_TOKENS || '4096', 10)
+  return Math.max(1024, Math.min(Number.isFinite(configured) ? configured : 4096, 32768))
 }
 
 export class ProviderError extends Error {
@@ -96,13 +97,14 @@ async function requestJson(url, init, provider, timeoutMs = 20_000) {
       throw new ProviderError('أعاد المزوّد استجابة غير صالحة.', 'PROVIDER_BAD_RESPONSE', 502)
     }
     if (!response.ok || data?.error) {
+      const detail = providerDetailFrom(data)
       const status = response.status === 401 || response.status === 403 ? 401
         : response.status === 429 ? 429
           : response.status >= 500 ? 502 : 400
-      const message = status === 401 ? 'رفض المزوّد المفتاح أو الصلاحيات.'
+      const base = status === 401 ? 'رفض المزوّد المفتاح أو الصلاحيات.'
         : status === 429 ? 'فرض المزوّد حداً مؤقتاً للطلبات.'
           : 'رفض المزوّد الطلب؛ تحقق من المفتاح والنموذج.'
-      throw new ProviderError(message, 'PROVIDER_REJECTED', status)
+      throw new ProviderError(detail ? `${base} (${detail})` : base, 'PROVIDER_REJECTED', status)
     }
     return data
   } catch (error) {
@@ -188,16 +190,36 @@ function cleanMessages(system, input) {
   return messages
 }
 
+const PROVIDER_DETAIL_MAX = 220
+
+/** سبب رفض المزود الحقيقي (مقصوص آمنًا) — لرسائل خطأ قابلة للتشخيص بدل الغموض. */
+function providerDetailFrom(data) {
+  const candidates = [
+    data?.error?.message,
+    data?.error?.code,
+    data?.message,
+    typeof data?.error === 'string' ? data.error : '',
+    data?.detail,
+  ]
+  for (const c of candidates) {
+    const s = String(c || '').trim()
+    if (s && s.length >= 8) return s.replace(/[\s_]+/g, ' ').slice(0, PROVIDER_DETAIL_MAX)
+  }
+  return ''
+}
+
 async function providerErrorFromResponse(response) {
   const raw = await response.text().catch(() => '')
   if (raw.length > MAX_RESPONSE_LENGTH) return new ProviderError('رد المزوّد أكبر من الحد المسموح.', 'PROVIDER_RESPONSE_TOO_LARGE', 502)
+  let detail = ''
+  try { detail = providerDetailFrom(raw ? JSON.parse(raw) : {}) } catch { detail = '' }
   const status = response.status === 401 || response.status === 403 ? 401
     : response.status === 429 ? 429
       : response.status >= 500 ? 502 : 400
-  const message = status === 401 ? 'رفض المزوّد المفتاح أو الصلاحيات.'
+  const base = status === 401 ? 'رفض المزوّد المفتاح أو الصلاحيات.'
     : status === 429 ? 'فرض المزوّد حداً مؤقتاً للطلبات.'
       : 'رفض المزوّد الطلب؛ تحقق من المفتاح والنموذج.'
-  return new ProviderError(message, 'PROVIDER_REJECTED', status)
+  return new ProviderError(detail ? `${base} (${detail})` : base, 'PROVIDER_REJECTED', status)
 }
 
 async function* readSseTexts(body, extract) {

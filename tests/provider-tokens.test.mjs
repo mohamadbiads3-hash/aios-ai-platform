@@ -11,15 +11,32 @@ afterEach(() => {
   else process.env.PROVIDER_MAX_OUTPUT_TOKENS = originalEnv
 })
 
-test('maxOutputTokens defaults to 32768 and clamps to 1024..131072', () => {
+test('maxOutputTokens defaults to 4096 and clamps to 1024..32768', () => {
   delete process.env.PROVIDER_MAX_OUTPUT_TOKENS
-  assert.equal(maxOutputTokens(), 32768)
+  assert.equal(maxOutputTokens(), 4096)
   process.env.PROVIDER_MAX_OUTPUT_TOKENS = '12345'
   assert.equal(maxOutputTokens(), 12345)
   process.env.PROVIDER_MAX_OUTPUT_TOKENS = '999999'
-  assert.equal(maxOutputTokens(), 131072)
-  process.env.PROVIDER_MAX_OUTPUT_TOKENS = 'not-a-number'
   assert.equal(maxOutputTokens(), 32768)
+  process.env.PROVIDER_MAX_OUTPUT_TOKENS = 'not-a-number'
+  assert.equal(maxOutputTokens(), 4096)
+})
+
+test('provider rejection surfaces the upstream reason in the error message', async () => {
+  globalThis.fetch = async () => ({
+    ok: false,
+    status: 400,
+    headers: { get: () => 'application/json' },
+    text: async () => JSON.stringify({ error: { message: 'max_tokens must be <= 8192 for this model' } }),
+  })
+  await assert.rejects(
+    () => completeWithUserKey({ provider: 'sambanova', apiKey: 'test-key', model: 'GLM-5.3', messages: [{ role: 'user', content: 'مرحبا، ما عاصمة أستراليا؟' }] }),
+    (err) => {
+      assert.match(err.message, /max tokens must be <= 8192/)
+      assert.equal(err.code, 'PROVIDER_REJECTED')
+      return true
+    },
+  )
 })
 
 test('server GEMINI_API_KEY env is used when no user key is supplied', async () => {

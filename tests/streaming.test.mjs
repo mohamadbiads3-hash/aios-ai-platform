@@ -54,7 +54,7 @@ test('streamWithUserKey yields deltas from an OpenAI-compatible SSE provider', a
   }
   assert.deepEqual(parts, ['Hel', 'lo', ' world'])
   assert.equal(captured.body.stream, true)
-  assert.equal(captured.body.max_tokens, 32768)
+  assert.equal(captured.body.max_tokens, 4096)
 })
 
 test('streamWithUserKey yields deltas from Gemini alt=sse', async () => {
